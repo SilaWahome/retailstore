@@ -164,9 +164,16 @@
                         v-for="item in filteredMenuItems"
                         :key="item.id"
                         @click="handleMenuItemClick(item)"
-                        class="p-4 bg-white rounded-2xl border border-slate-200 shadow-sm hover:border-emerald-500 active:scale-95 transition text-left flex flex-col justify-between min-h-[104px]"
+                        class="p-3.5 bg-white rounded-2xl border border-slate-200 shadow-sm hover:border-emerald-500 active:scale-95 transition text-left flex flex-col justify-between min-h-[112px]"
                     >
                         <div>
+                            <img
+                                v-if="item.image_path"
+                                :src="appUrl('/storage/' + item.image_path)"
+                                :alt="item.name"
+                                class="w-full h-24 object-cover rounded-xl mb-2.5 bg-slate-100"
+                                loading="lazy"
+                            />
                             <div class="flex items-start justify-between gap-2">
                                 <span class="font-bold text-slate-900 text-sm leading-snug">{{ item.name }}</span>
                                 <span

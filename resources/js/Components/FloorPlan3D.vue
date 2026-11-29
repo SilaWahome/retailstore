@@ -1,8 +1,47 @@
 <template>
     <div class="flex flex-col lg:flex-row gap-4">
-        <!-- 3D Viewport -->
+        <!-- 3D Viewport (with automatic 2D fallback on older MacBooks/GPUs) -->
         <div class="flex-1 relative bg-slate-900 rounded-2xl overflow-hidden border border-slate-700 shadow-lg min-h-[520px] h-[64vh]">
             <div ref="canvasHost" class="w-full h-full cursor-grab active:cursor-grabbing"></div>
+            <div v-if="webglUnsupported" class="absolute inset-0 bg-slate-900 text-white p-5 flex flex-col justify-between overflow-auto z-10">
+                <div class="pt-10">
+                    <div class="text-sm font-bold text-amber-300">2D Compatibility Floor Plan</div>
+                    <div class="text-xs text-slate-300">3D WebGL is unavailable on this browser/GPU — tap any table to open its order or arrange it on the 2D map.</div>
+                </div>
+                <div class="relative flex-1 my-4 bg-slate-800/80 border border-slate-700 rounded-xl overflow-hidden min-h-[340px]">
+                    <div
+                        v-for="z in localZones"
+                        :key="'fbz-' + z.id"
+                        class="absolute rounded border border-slate-500 bg-slate-700/80 text-[11px] font-bold text-slate-200 flex items-center justify-center"
+                        :style="{
+                            left: ((z.pos_x - z.width_m / 2) / areaWidth * 100) + '%',
+                            top: ((z.pos_z - z.depth_m / 2) / areaLength * 100) + '%',
+                            width: (z.width_m / areaWidth * 100) + '%',
+                            height: (z.depth_m / areaLength * 100) + '%',
+                        }"
+                    >{{ z.name }}</div>
+                    <button
+                        v-for="t in localTables"
+                        :key="'fbt-' + t.id"
+                        type="button"
+                        @click="$emit('select-table', t)"
+                        class="absolute rounded-lg border-2 border-white/80 text-white text-xs font-extrabold flex flex-col items-center justify-center shadow cursor-pointer"
+                        :class="[
+                            t.shape === 'round' ? 'rounded-full' : '',
+                            t.status === 'occupied' ? 'bg-amber-500' : (t.status === 'cleaning' ? 'bg-yellow-500' : (t.status === 'reserved' ? 'bg-purple-500' : 'bg-emerald-500'))
+                        ]"
+                        :style="{
+                            left: ((t.pos_x - (t.width_m || 1.2) / 2) / areaWidth * 100) + '%',
+                            top: ((t.pos_z - (t.depth_m || 1.2) / 2) / areaLength * 100) + '%',
+                            width: ((t.width_m || 1.2) / areaWidth * 100) + '%',
+                            height: ((t.depth_m || 1.2) / areaLength * 100) + '%',
+                        }"
+                    >
+                        <span>T-{{ t.table_number }}</span>
+                        <span class="text-[10px] font-normal opacity-90">{{ t.seating_capacity }}p</span>
+                    </button>
+                </div>
+            </div>
 
             <!-- Top-left HUD -->
             <div class="absolute top-3 left-3 flex flex-wrap items-center gap-2 pointer-events-none">
@@ -298,6 +337,7 @@ const localZones = ref((props.area.zones || []).map(z => ({
 
 const selectedTableId = ref(null);
 const selectedZoneId = ref(null);
+const webglUnsupported = ref(false);
 const selectedTable = computed(() => localTables.value.find(t => t.id === selectedTableId.value) || null);
 const selectedZone = computed(() => localZones.value.find(z => z.id === selectedZoneId.value) || null);
 
@@ -337,9 +377,25 @@ const makeLabelSprite = (text, subtext = '', bg = '#0f172a') => {
     const ctx = canvas.getContext('2d');
 
     ctx.fillStyle = bg;
-    ctx.beginPath();
-    ctx.roundRect(8, 8, 240, 80, 18);
-    ctx.fill();
+    if (typeof ctx.roundRect === 'function') {
+        ctx.beginPath();
+        ctx.roundRect(8, 8, 240, 80, 18);
+        ctx.fill();
+    } else {
+        const x = 8, y = 8, w = 240, h = 80, r = 18;
+        ctx.beginPath();
+        ctx.moveTo(x + r, y);
+        ctx.lineTo(x + w - r, y);
+        ctx.quadraticCurveTo(x + w, y, x + w, y + r);
+        ctx.lineTo(x + w, y + h - r);
+        ctx.quadraticCurveTo(x + w, y + h, x + w - r, y + h);
+        ctx.lineTo(x + r, y + h);
+        ctx.quadraticCurveTo(x, y + h, x, y + h - r);
+        ctx.lineTo(x, y + r);
+        ctx.quadraticCurveTo(x, y, x + r, y);
+        ctx.closePath();
+        ctx.fill();
+    }
 
     ctx.fillStyle = '#ffffff';
     ctx.font = 'bold 28px sans-serif';
@@ -870,36 +926,51 @@ watch(() => props.area, (newArea) => {
 
 onMounted(() => {
     const host = canvasHost.value;
-    scene = new THREE.Scene();
-    scene.background = new THREE.Color(0x0f172a);
+    if (!host) return;
 
-    camera = new THREE.PerspectiveCamera(45, host.clientWidth / host.clientHeight, 0.1, 200);
-    renderer = new THREE.WebGLRenderer({ antialias: true });
-    renderer.setSize(host.clientWidth, host.clientHeight);
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
-    renderer.shadowMap.enabled = true;
-    host.appendChild(renderer.domElement);
+    try {
+        scene = new THREE.Scene();
+        scene.background = new THREE.Color(0x0f172a);
 
-    controls = new OrbitControls(camera, renderer.domElement);
-    controls.enableDamping = true;
-    controls.maxPolarAngle = Math.PI / 2.15;
-    controls.minDistance = 4;
-    controls.maxDistance = 60;
+        camera = new THREE.PerspectiveCamera(45, (host.clientWidth || 800) / (host.clientHeight || 560), 0.1, 200);
 
-    renderer.domElement.addEventListener('pointerdown', onPointerDown, { capture: true });
-    window.addEventListener('pointermove', onPointerMove);
-    window.addEventListener('pointerup', onPointerUp);
-    window.addEventListener('pointercancel', onPointerUp);
+        try {
+            renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'default' });
+        } catch (e1) {
+            renderer = new THREE.WebGLRenderer({ antialias: false, failIfMajorPerformanceCaveat: false });
+        }
 
-    rebuildScene();
-    resetCamera();
+        renderer.setSize(host.clientWidth || 800, host.clientHeight || 560);
+        renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
+        renderer.shadowMap.enabled = false;
+        host.appendChild(renderer.domElement);
 
-    const animate = () => {
-        animId = requestAnimationFrame(animate);
-        controls.update();
-        renderer.render(scene, camera);
-    };
-    animate();
+        controls = new OrbitControls(camera, renderer.domElement);
+        controls.enableDamping = true;
+        controls.maxPolarAngle = Math.PI / 2.15;
+        controls.minDistance = 4;
+        controls.maxDistance = 60;
+
+        renderer.domElement.addEventListener('pointerdown', onPointerDown, { capture: true });
+        window.addEventListener('pointermove', onPointerMove);
+        window.addEventListener('pointerup', onPointerUp);
+        window.addEventListener('pointercancel', onPointerUp);
+
+        rebuildScene();
+        resetCamera();
+
+        const animate = () => {
+            animId = requestAnimationFrame(animate);
+            controls.update();
+            renderer.render(scene, camera);
+        };
+        animate();
+    } catch (err) {
+        console.warn('3D WebGL unavailable, falling back to 2D view:', err);
+        webglUnsupported.value = true;
+        scene = null;
+        renderer = null;
+    }
 });
 
 onUnmounted(() => {

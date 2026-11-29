@@ -70,6 +70,19 @@ class RestaurantController extends Controller
             ->orderBy('name')
             ->get();
 
+        if ($tenant) {
+            $productImages = Product::where('tenant_id', $tenant->id)
+                ->whereNotNull('image_path')
+                ->where('image_path', '!=', '')
+                ->get()
+                ->mapWithKeys(fn ($p) => [mb_strtolower(trim($p->name)) => $p->image_path]);
+
+            foreach ($menuItems as $item) {
+                $key = mb_strtolower(trim($item->name));
+                $item->setAttribute('image_path', $productImages[$key] ?? null);
+            }
+        }
+
         $checkedInRooms = [];
         if ($tenant && $tenant->canAccess('charge_to_room')) {
             $checkedInRooms = Booking::with('room')
