@@ -47,6 +47,9 @@
                     <th>Description</th>
                     <th>Logged By</th>
                     <th>Amount</th>
+                    @if(in_array(auth()->user()->role, ['admin', 'manager', 'accountant']))
+                        <th>Actions</th>
+                    @endif
                 </tr>
             </thead>
             <tbody>
@@ -72,10 +75,21 @@
                         <td style="font-weight: 600; color: #fca5a5;">
                             {{ number_format($expense->amount, 2) }}
                         </td>
+                        @if(in_array(auth()->user()->role, ['admin', 'manager', 'accountant']))
+                            <td>
+                                <form action="{{ route('expenses.destroy', $expense) }}" method="POST" onsubmit="return confirm('Delete this expense ({{ number_format($expense->amount, 2) }})?');" style="margin: 0;">
+                                    @csrf
+                                    @method('DELETE')
+                                    <button type="submit" class="btn-secondary" style="color: #ef4444; border-color: rgba(239, 68, 68, 0.3); padding: 0.3rem 0.6rem; font-size: 0.78rem; cursor: pointer;">
+                                        Delete
+                                    </button>
+                                </form>
+                            </td>
+                        @endif
                     </tr>
                 @empty
                     <tr>
-                        <td colspan="6" style="text-align: center; color: var(--text-muted); padding: 2rem;">
+                        <td colspan="{{ in_array(auth()->user()->role, ['admin', 'manager', 'accountant']) ? 7 : 6 }}" style="text-align: center; color: var(--text-muted); padding: 2rem;">
                             No expenses logged yet. Add your first expense below!
                         </td>
                     </tr>

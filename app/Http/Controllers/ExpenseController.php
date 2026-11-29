@@ -68,4 +68,19 @@ class ExpenseController extends Controller
 
         return redirect()->route('expenses.index')->with('success', 'Expense recorded successfully!');
     }
+
+    public function destroy(Expense $expense)
+    {
+        if ($expense->tenant_id !== auth()->user()->tenant_id) {
+            abort(403);
+        }
+
+        if (!in_array(auth()->user()->role, ['admin', 'manager', 'accountant'])) {
+            abort(403, 'Only admins, managers, or accountants can delete expenses.');
+        }
+
+        $expense->delete();
+
+        return redirect()->route('expenses.index')->with('success', 'Expense deleted successfully.');
+    }
 }

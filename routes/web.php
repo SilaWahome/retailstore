@@ -153,6 +153,7 @@ Route::middleware(['auth', CheckSubscription::class])->group(function () {
     // Daily Expenses
     Route::get('/expenses', [ExpenseController::class, 'index'])->name('expenses.index');
     Route::post('/expenses', [ExpenseController::class, 'store'])->name('expenses.store');
+    Route::delete('/expenses/{expense}', [ExpenseController::class, 'destroy'])->middleware('can:view-reports')->name('expenses.destroy');
 
     // Branch Switcher (Auth users)
     Route::match(['get', 'post'], '/switch-branch', [BranchController::class, 'switchBranch'])->name('branches.switch');
