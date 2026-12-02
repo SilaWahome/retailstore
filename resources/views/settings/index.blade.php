@@ -245,7 +245,7 @@
                     <tbody>
                         @foreach($currencies as $currency)
                             <tr>
-                                <td><strong style="color: #fff;">{{ $currency->code }}</strong></td>
+                                <td><strong style="color: var(--text-main);">{{ $currency->code }}</strong></td>
                                 <td><code>{{ $currency->symbol }}</code></td>
                                 <td>
                                     @if($currency->is_base)

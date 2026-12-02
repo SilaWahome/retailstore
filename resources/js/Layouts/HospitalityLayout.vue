@@ -160,17 +160,27 @@
             </nav>
 
             <!-- Sidebar Footer -->
-            <div class="p-3 border-t border-slate-800 flex items-center justify-between gap-2">
-                <div class="min-w-0">
-                    <div class="text-xs font-semibold text-white truncate">{{ user?.name }}</div>
-                    <div class="text-[11px] text-slate-400 uppercase">{{ user?.role }}</div>
-                </div>
-                <a
-                    :href="appUrl('/logout')"
-                    class="px-3 py-1.5 rounded-lg text-xs font-semibold bg-rose-500/15 hover:bg-rose-500/25 text-rose-300 transition shrink-0"
+            <div class="p-3 border-t border-slate-800 space-y-2">
+                <button
+                    type="button"
+                    @click="toggleTheme"
+                    class="w-full min-h-[40px] px-3 py-2 rounded-xl text-xs font-semibold bg-slate-800 hover:bg-slate-700 text-slate-200 flex items-center justify-center gap-2 active:scale-[0.98] touch-manipulation transition"
                 >
-                    Sign Out
-                </a>
+                    <span>{{ isDark ? '☀️' : '🌙' }}</span>
+                    <span>{{ isDark ? 'Switch to Light Mode' : 'Switch to Dark Mode' }}</span>
+                </button>
+                <div class="flex items-center justify-between gap-2">
+                    <div class="min-w-0">
+                        <div class="text-xs font-semibold text-white truncate">{{ user?.name }}</div>
+                        <div class="text-[11px] text-slate-400 uppercase">{{ user?.role }}</div>
+                    </div>
+                    <a
+                        :href="appUrl('/logout')"
+                        class="min-h-[36px] inline-flex items-center px-3 py-1.5 rounded-lg text-xs font-semibold bg-rose-500/15 hover:bg-rose-500/25 text-rose-300 transition shrink-0"
+                    >
+                        Sign Out
+                    </a>
+                </div>
             </div>
         </aside>
 
@@ -234,6 +244,30 @@ const tenant = computed(() => page.props.auth?.tenant);
 const flash = computed(() => page.props.flash);
 
 const mobileOpen = ref(false);
+const isDark = ref((typeof localStorage !== 'undefined' ? localStorage.getItem('theme') : 'dark') !== 'light');
+
+const applyThemeClass = (dark) => {
+    if (typeof document === 'undefined') return;
+    if (dark) {
+        document.documentElement.classList.add('dark');
+        document.documentElement.classList.remove('light-theme', 'light');
+        document.body.classList.add('dark');
+        document.body.classList.remove('light-theme', 'light');
+    } else {
+        document.documentElement.classList.add('light-theme', 'light');
+        document.documentElement.classList.remove('dark');
+        document.body.classList.add('light-theme', 'light');
+        document.body.classList.remove('dark');
+    }
+};
+
+const toggleTheme = () => {
+    isDark.value = !isDark.value;
+    localStorage.setItem('theme', isDark.value ? 'dark' : 'light');
+    applyThemeClass(isDark.value);
+};
+
+applyThemeClass(isDark.value);
 const openGroups = reactive({
     hotel: true,
     restaurant: true,

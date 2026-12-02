@@ -66,7 +66,7 @@
                             @endif
                         </td>
                         <td>
-                            <span class="badge" style="background: rgba(255,255,255,0.05); color: #fff; border: 1px solid var(--card-border);">
+                            <span class="badge" style="background: rgba(139, 92, 246, 0.12); color: var(--text-main); border: 1px solid var(--card-border);">
                                 {{ strtoupper($expense->category) }}
                             </span>
                         </td>

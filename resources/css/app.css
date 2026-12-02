@@ -1,5 +1,7 @@
 @import 'tailwindcss';
 
+@custom-variant dark (&:where(.dark, .dark *));
+
 @source '../../vendor/laravel/framework/src/Illuminate/Pagination/resources/views/*.blade.php';
 @source '../../storage/framework/views/*.php';
 @source '../**/*.blade.php';
@@ -20,4 +22,49 @@
         touch-action: manipulation;
         -webkit-tap-highlight-color: transparent;
     }
+}
+
+/* Unified Dark Mode Support for Hospitality / Inertia Views */
+html.dark body {
+    background-color: #020617;
+    color: #f1f5f9;
+}
+
+html.dark .bg-white {
+    background-color: #0f172a !important;
+    color: #f1f5f9;
+}
+
+html.dark .bg-slate-50 {
+    background-color: #020617 !important;
+}
+
+html.dark .bg-slate-100 {
+    background-color: #1e293b !important;
+}
+
+html.dark .border-slate-200,
+html.dark .border-slate-300 {
+    border-color: #1e293b !important;
+}
+
+html.dark .text-slate-900 {
+    color: #f8fafc !important;
+}
+
+html.dark .text-slate-700,
+html.dark .text-slate-600 {
+    color: #cbd5e1 !important;
+}
+
+html.dark .text-slate-500 {
+    color: #94a3b8 !important;
+}
+
+html.dark input:not([type="checkbox"]):not([type="radio"]),
+html.dark select,
+html.dark textarea {
+    background-color: #1e293b !important;
+    color: #f8fafc !important;
+    border-color: #334155 !important;
 }
