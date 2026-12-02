@@ -501,8 +501,11 @@ select, select option {
 }
 
 .product-image-container {
-    height: 170px;
     width: 100%;
+    max-width: 300px;
+    max-height: 300px;
+    aspect-ratio: 1 / 1;
+    margin: 0 auto 0.5rem auto;
     border-radius: var(--radius-sm);
     overflow: hidden;
     background: rgba(255, 255, 255, 0.02);
@@ -510,13 +513,12 @@ select, select option {
     align-items: center;
     justify-content: center;
     position: relative;
-    margin-bottom: 0.5rem;
 }
 
 .product-img {
     width: 100%;
     height: 100%;
-    object-fit: cover;
+    object-fit: contain;
 }
 
 .product-placeholder-icon {

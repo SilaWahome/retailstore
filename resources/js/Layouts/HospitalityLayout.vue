@@ -122,38 +122,47 @@
                     <button
                         type="button"
                         @click.stop="openGroups.backoffice = !openGroups.backoffice"
-                        class="w-full min-h-[40px] flex items-center justify-between px-2.5 py-2 text-[11px] font-bold uppercase tracking-wider text-slate-400 hover:text-slate-200 active:scale-[0.98] touch-manipulation"
+                        class="w-full min-h-[40px] flex items-center justify-between px-2.5 py-2 rounded-lg text-[11px] font-bold uppercase tracking-wider text-slate-400 hover:text-slate-100 hover:bg-slate-800/60 active:scale-[0.98] touch-manipulation transition"
                     >
                         <span>Back Office & Reports</span>
-                        <span>{{ openGroups.backoffice ? '▾' : '▸' }}</span>
+                        <svg class="w-3.5 h-3.5 transition-transform duration-200" :class="openGroups.backoffice ? 'rotate-90' : ''" viewBox="0 0 20 20" fill="currentColor"><path fill-rule="evenodd" d="M7.21 14.77a.75.75 0 01.02-1.06L11.168 10 7.23 6.29a.75.75 0 111.04-1.08l4.5 4.25a.75.75 0 010 1.08l-4.5 4.25a.75.75 0 01-1.06-.02z" clip-rule="evenodd" /></svg>
                     </button>
-                    <div v-show="openGroups.backoffice" class="mt-1 space-y-1">
-                        <a v-if="isAdminOrManager" :href="appUrl('/sales')" class="min-h-[44px] flex items-center gap-2.5 px-3 py-2.5 rounded-xl text-sm font-medium text-slate-300 hover:bg-slate-800 hover:text-white active:scale-[0.98] touch-manipulation transition">
-                            <span>📊</span><span>Sales Overview</span>
+                    <div v-show="openGroups.backoffice" class="mt-1.5 ml-3 pl-2.5 border-l border-slate-700/80 space-y-0.5">
+                        <a v-if="isAdminOrManager" :href="appUrl('/sales')" class="min-h-[38px] flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-[13px] font-medium text-slate-300 hover:bg-slate-800 hover:text-white active:scale-[0.98] touch-manipulation transition">
+                            <svg class="w-4 h-4 text-slate-400 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8"><path stroke-linecap="round" stroke-linejoin="round" d="M3 13h4v8H3v-8zm7-5h4v13h-4V8zm7-5h4v18h-4V3z"/></svg>
+                            <span>Sales Overview</span>
                         </a>
-                        <a v-if="canViewReports" :href="appUrl('/reports')" class="min-h-[44px] flex items-center gap-2.5 px-3 py-2.5 rounded-xl text-sm font-medium text-slate-300 hover:bg-slate-800 hover:text-white active:scale-[0.98] touch-manipulation transition">
-                            <span>📈</span><span>Reports & Exports</span>
+                        <a v-if="canViewReports" :href="appUrl('/reports')" class="min-h-[38px] flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-[13px] font-medium text-slate-300 hover:bg-slate-800 hover:text-white active:scale-[0.98] touch-manipulation transition">
+                            <svg class="w-4 h-4 text-slate-400 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8"><path stroke-linecap="round" stroke-linejoin="round" d="M9 17v-6m4 6V7m4 10v-3M5 21h14a2 2 0 002-2V5a2 2 0 00-2-2H5a2 2 0 00-2 2v14a2 2 0 002 2z"/></svg>
+                            <span>TPLA & Reports</span>
                         </a>
-                        <a v-if="isAdminOrManager" :href="appUrl('/products')" class="min-h-[44px] flex items-center gap-2.5 px-3 py-2.5 rounded-xl text-sm font-medium text-slate-300 hover:bg-slate-800 hover:text-white active:scale-[0.98] touch-manipulation transition">
-                            <span>📦</span><span>Stock & Products</span>
+                        <a v-if="isAdminOrManager" :href="appUrl('/products')" class="min-h-[38px] flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-[13px] font-medium text-slate-300 hover:bg-slate-800 hover:text-white active:scale-[0.98] touch-manipulation transition">
+                            <svg class="w-4 h-4 text-slate-400 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8"><path stroke-linecap="round" stroke-linejoin="round" d="M20 7l-8-4-8 4m16 0l-8 4m8-4v10l-8 4m0-10L4 7m8 4v10"/></svg>
+                            <span>Stock & Products</span>
                         </a>
-                        <a v-if="canViewReports" :href="appUrl('/purchase-orders')" class="min-h-[44px] flex items-center gap-2.5 px-3 py-2.5 rounded-xl text-sm font-medium text-slate-300 hover:bg-slate-800 hover:text-white active:scale-[0.98] touch-manipulation transition">
-                            <span>🧾</span><span>Purchase Orders</span>
+                        <a v-if="canViewReports" :href="appUrl('/purchase-orders')" class="min-h-[38px] flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-[13px] font-medium text-slate-300 hover:bg-slate-800 hover:text-white active:scale-[0.98] touch-manipulation transition">
+                            <svg class="w-4 h-4 text-slate-400 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8"><path stroke-linecap="round" stroke-linejoin="round" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/></svg>
+                            <span>Purchase Orders</span>
                         </a>
-                        <a v-if="canViewReports" :href="appUrl('/expenses')" class="min-h-[44px] flex items-center gap-2.5 px-3 py-2.5 rounded-xl text-sm font-medium text-slate-300 hover:bg-slate-800 hover:text-white active:scale-[0.98] touch-manipulation transition">
-                            <span>💸</span><span>Daily Expenses</span>
+                        <a v-if="canViewReports" :href="appUrl('/expenses')" class="min-h-[38px] flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-[13px] font-medium text-slate-300 hover:bg-slate-800 hover:text-white active:scale-[0.98] touch-manipulation transition">
+                            <svg class="w-4 h-4 text-slate-400 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8"><path stroke-linecap="round" stroke-linejoin="round" d="M12 8c-1.657 0-3 .895-3 2s1.343 2 3 2 3 .895 3 2-1.343 2-3 2m0-8V6m0 12v-2"/></svg>
+                            <span>Daily Expenses</span>
                         </a>
-                        <a v-if="isAdmin" :href="appUrl('/users')" class="min-h-[44px] flex items-center gap-2.5 px-3 py-2.5 rounded-xl text-sm font-medium text-slate-300 hover:bg-slate-800 hover:text-white active:scale-[0.98] touch-manipulation transition">
-                            <span>👥</span><span>Staff & Users</span>
+                        <a v-if="isAdmin" :href="appUrl('/users')" class="min-h-[38px] flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-[13px] font-medium text-slate-300 hover:bg-slate-800 hover:text-white active:scale-[0.98] touch-manipulation transition">
+                            <svg class="w-4 h-4 text-slate-400 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8"><path stroke-linecap="round" stroke-linejoin="round" d="M17 20h5v-2a3 3 0 00-5.356-1.857M17 20H7m10 0v-2c0-.656-.126-1.283-.356-1.857M7 20H2v-2a3 3 0 015.356-1.857M7 20v-2c0-.656.126-1.283.356-1.857m0 0a5.002 5.002 0 019.288 0M15 7a3 3 0 11-6 0 3 3 0 016 0z"/></svg>
+                            <span>Staff & Users</span>
                         </a>
-                        <a v-if="isAdmin" :href="appUrl('/branches')" class="min-h-[44px] flex items-center gap-2.5 px-3 py-2.5 rounded-xl text-sm font-medium text-slate-300 hover:bg-slate-800 hover:text-white active:scale-[0.98] touch-manipulation transition">
-                            <span>🏢</span><span>Branches</span>
+                        <a v-if="isAdmin" :href="appUrl('/branches')" class="min-h-[38px] flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-[13px] font-medium text-slate-300 hover:bg-slate-800 hover:text-white active:scale-[0.98] touch-manipulation transition">
+                            <svg class="w-4 h-4 text-slate-400 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8"><path stroke-linecap="round" stroke-linejoin="round" d="M19 21V5a2 2 0 00-2-2H7a2 2 0 00-2 2v16m14 0h2m-2 0h-5m-9 0H3m2 0h5M9 7h1m-1 4h1m4-4h1m-1 4h1m-5 10v-5a1 1 0 011-1h2a1 1 0 011 1v5m-4 0h4"/></svg>
+                            <span>Branches</span>
                         </a>
-                        <a v-if="isAdmin" :href="appUrl('/settings')" class="min-h-[44px] flex items-center gap-2.5 px-3 py-2.5 rounded-xl text-sm font-medium text-slate-300 hover:bg-slate-800 hover:text-white active:scale-[0.98] touch-manipulation transition">
-                            <span>⚙️</span><span>Settings</span>
+                        <a v-if="isAdmin" :href="appUrl('/settings')" class="min-h-[38px] flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-[13px] font-medium text-slate-300 hover:bg-slate-800 hover:text-white active:scale-[0.98] touch-manipulation transition">
+                            <svg class="w-4 h-4 text-slate-400 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8"><path stroke-linecap="round" stroke-linejoin="round" d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z"/><path stroke-linecap="round" stroke-linejoin="round" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"/></svg>
+                            <span>Settings</span>
                         </a>
-                        <a :href="appUrl('/support')" class="min-h-[44px] flex items-center gap-2.5 px-3 py-2.5 rounded-xl text-sm font-medium text-slate-300 hover:bg-slate-800 hover:text-white active:scale-[0.98] touch-manipulation transition">
-                            <span>💬</span><span>Support & Billing</span>
+                        <a :href="appUrl('/support')" class="min-h-[38px] flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-[13px] font-medium text-slate-300 hover:bg-slate-800 hover:text-white active:scale-[0.98] touch-manipulation transition">
+                            <svg class="w-4 h-4 text-slate-400 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8"><path stroke-linecap="round" stroke-linejoin="round" d="M8 10h.01M12 10h.01M16 10h.01M9 16H5a2 2 0 01-2-2V6a2 2 0 012-2h14a2 2 0 012 2v8a2 2 0 01-2 2h-5l-5 5v-5z"/></svg>
+                            <span>Support & Billing</span>
                         </a>
                     </div>
                 </div>

@@ -34,6 +34,15 @@
                         <option value="bar">Bar / Drinks (Direct Receipt — No Kitchen Ticket)</option>
                         <option value="pastry" :disabled="!canMultiStation">Pastry Station {{ !canMultiStation ? '(Pro)' : '' }}</option>
                     </select>
+                    <div>
+                        <label class="block text-xs font-bold text-slate-600 mb-1">Product Photo (Optional)</label>
+                        <input
+                            type="file"
+                            accept="image/*"
+                            @change="itemForm.image = $event.target.files?.[0] || null"
+                            class="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs bg-white"
+                        />
+                    </div>
                     <div v-if="modifierGroups.length" class="space-y-1">
                         <div class="text-xs font-bold text-slate-600">Modifier Groups</div>
                         <label v-for="g in modifierGroups" :key="g.id" class="flex items-center gap-2 text-xs">
@@ -48,6 +57,7 @@
                     <table class="w-full text-sm text-left">
                         <thead class="bg-slate-50 text-xs uppercase text-slate-500">
                             <tr>
+                                <th class="px-4 py-3">Photo</th>
                                 <th class="px-4 py-3">Item</th>
                                 <th class="px-4 py-3">Station</th>
                                 <th class="px-4 py-3">Price</th>
@@ -56,6 +66,20 @@
                         </thead>
                         <tbody class="divide-y divide-slate-100">
                             <tr v-for="m in menuItems" :key="m.id">
+                                <td class="px-4 py-3">
+                                    <label class="inline-flex items-center gap-2 cursor-pointer group" title="Click to upload or change photo">
+                                        <img
+                                            v-if="m.image_path"
+                                            :src="appUrl('/storage/' + m.image_path)"
+                                            :alt="m.name"
+                                            class="w-10 h-10 rounded-full object-cover border border-slate-200"
+                                        />
+                                        <span v-else class="w-10 h-10 rounded-full bg-slate-100 border border-dashed border-slate-300 flex items-center justify-center text-xs text-slate-500 group-hover:border-emerald-500">
+                                            📷
+                                        </span>
+                                        <input type="file" accept="image/*" class="hidden" @change="uploadItemImage(m, $event)" />
+                                    </label>
+                                </td>
                                 <td class="px-4 py-3 font-bold">{{ m.name }}</td>
                                 <td class="px-4 py-3">
                                     <select
@@ -182,7 +206,7 @@ const tabs = [
     { key: 'printers', label: 'KOT Network Printers' },
 ];
 
-const itemForm = reactive({ name: '', category_id: '', price_ugx: '', station: 'kitchen', modifier_group_ids: [] });
+const itemForm = reactive({ name: '', category_id: '', price_ugx: '', station: 'kitchen', modifier_group_ids: [], image: null });
 const modForm = reactive({ name: '', min_selections: 0, max_selections: 1, options: [{ name: '', extra_price: 0 }] });
 const ingForm = reactive({ name: '', unit: 'g', stock_qty: 0 });
 const recipeForm = reactive({ menu_item_id: '', ingredient_id: '', quantity_required: '' });
@@ -199,7 +223,20 @@ const printerForms = reactive({
     }
 });
 
-const submitMenuItem = () => router.post(appUrl('/restaurant/menu-items'), itemForm, { onSuccess: () => { itemForm.name = ''; itemForm.price_ugx = ''; } });
+const submitMenuItem = () => router.post(appUrl('/restaurant/menu-items'), itemForm, {
+    forceFormData: true,
+    onSuccess: () => { itemForm.name = ''; itemForm.price_ugx = ''; itemForm.image = null; }
+});
+const uploadItemImage = async (item, event) => {
+    const file = event.target.files?.[0];
+    if (!file) return;
+    const fd = new FormData();
+    fd.append('image', file);
+    const { data } = await axios.post(appUrl(`/restaurant/menu-items/${item.id}/image`), fd, {
+        headers: { 'Content-Type': 'multipart/form-data' }
+    });
+    item.image_path = data.image_path;
+};
 const changeStation = async (item, station) => {
     await axios.patch(appUrl(`/restaurant/menu-items/${item.id}/station`), { station });
     item.station = station;

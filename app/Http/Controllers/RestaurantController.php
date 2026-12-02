@@ -89,18 +89,7 @@ class RestaurantController extends Controller
             ->orderBy('name')
             ->get();
 
-        if ($tenant) {
-            $productImages = Product::where('tenant_id', $tenant->id)
-                ->whereNotNull('image_path')
-                ->where('image_path', '!=', '')
-                ->get()
-                ->mapWithKeys(fn ($p) => [mb_strtolower(trim($p->name)) => $p->image_path]);
-
-            foreach ($menuItems as $item) {
-                $key = mb_strtolower(trim($item->name));
-                $item->setAttribute('image_path', $productImages[$key] ?? null);
-            }
-        }
+        $this->attachProductImages($menuItems, $tenant?->id);
 
         $checkedInRooms = [];
         if ($tenant && $tenant->canAccess('charge_to_room')) {
@@ -562,9 +551,12 @@ class RestaurantController extends Controller
             }
         }
 
+        $menuItems = MenuItem::with(['category', 'modifierGroups.modifiers', 'recipes.ingredient'])->orderBy('name')->get();
+        $this->attachProductImages($menuItems, $tenant?->id);
+
         return Inertia::render('Restaurant/MenuSetup', [
             'categories' => Category::orderBy('name')->get(),
-            'menuItems' => MenuItem::with(['category', 'modifierGroups.modifiers', 'recipes.ingredient'])->orderBy('name')->get(),
+            'menuItems' => $menuItems,
             'modifierGroups' => MenuModifierGroup::with('modifiers')->orderBy('name')->get(),
             'ingredients' => Ingredient::orderBy('name')->get(),
             'stationPrinters' => StationPrinter::all(),
@@ -583,6 +575,7 @@ class RestaurantController extends Controller
             'color_tag' => 'nullable|string|max:30',
             'description' => 'nullable|string',
             'modifier_group_ids' => 'nullable|array',
+            'image' => 'nullable|image|mimes:jpeg,png,jpg,svg,webp|max:2048',
         ]);
 
         $item = MenuItem::create([
@@ -600,7 +593,73 @@ class RestaurantController extends Controller
             $item->modifierGroups()->sync($data['modifier_group_ids']);
         }
 
+        if ($request->hasFile('image')) {
+            $imagePath = $request->file('image')->store('products', 'public');
+            $this->syncMenuItemImageToProduct($item, $imagePath);
+        }
+
         return back()->with('success', 'Menu item created.');
+    }
+
+    public function updateMenuItemImage(Request $request, MenuItem $menuItem)
+    {
+        if ($menuItem->tenant_id !== auth()->user()->tenant_id) {
+            abort(403);
+        }
+
+        $request->validate([
+            'image' => 'required|image|mimes:jpeg,png,jpg,svg,webp|max:2048',
+        ]);
+
+        $imagePath = $request->file('image')->store('products', 'public');
+        $this->syncMenuItemImageToProduct($menuItem, $imagePath);
+
+        return response()->json(['image_path' => $imagePath]);
+    }
+
+    private function attachProductImages($menuItems, ?int $tenantId): void
+    {
+        if (!$tenantId) {
+            return;
+        }
+
+        $productImages = Product::where('tenant_id', $tenantId)
+            ->whereNotNull('image_path')
+            ->where('image_path', '!=', '')
+            ->get()
+            ->mapWithKeys(fn ($p) => [mb_strtolower(trim($p->name)) => $p->image_path]);
+
+        foreach ($menuItems as $item) {
+            $key = mb_strtolower(trim($item->name));
+            $item->setAttribute('image_path', $productImages[$key] ?? null);
+        }
+    }
+
+    private function syncMenuItemImageToProduct(MenuItem $item, string $imagePath): void
+    {
+        $existing = Product::where('tenant_id', $item->tenant_id)
+            ->whereRaw('LOWER(TRIM(name)) = ?', [mb_strtolower(trim($item->name))])
+            ->first();
+
+        if ($existing) {
+            $existing->update(['image_path' => $imagePath]);
+            return;
+        }
+
+        Product::create([
+            'tenant_id' => $item->tenant_id,
+            'name' => $item->name,
+            'category' => $item->category?->name ?? 'General',
+            'sold_by' => 'unit',
+            'base_unit' => 'pcs',
+            'sku' => 'MENU-' . strtoupper(substr(md5($item->name . $item->id), 0, 8)),
+            'price' => $item->price_ugx,
+            'cost' => 0,
+            'quantity' => 0,
+            'low_stock_threshold' => 0,
+            'is_active' => true,
+            'image_path' => $imagePath,
+        ]);
     }
 
     public function updateMenuItemStation(Request $request, MenuItem $menuItem)

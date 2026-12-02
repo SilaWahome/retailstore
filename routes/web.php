@@ -229,6 +229,7 @@ Route::middleware(['auth', CheckSubscription::class])->group(function () {
         Route::middleware('role:admin,manager')->group(function () {
             Route::get('/menu-setup', [RestaurantController::class, 'menuSetup'])->name('menu-setup');
             Route::post('/menu-items', [RestaurantController::class, 'storeMenuItem'])->name('menu-items.store');
+            Route::post('/menu-items/{menuItem}/image', [RestaurantController::class, 'updateMenuItemImage'])->name('menu-items.image');
             Route::patch('/menu-items/{menuItem}/station', [RestaurantController::class, 'updateMenuItemStation'])->name('menu-items.station');
             Route::post('/modifier-groups', [RestaurantController::class, 'storeModifierGroup'])->name('modifier-groups.store');
             Route::post('/station-printers', [RestaurantController::class, 'saveStationPrinter'])->name('station-printers.save');

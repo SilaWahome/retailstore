@@ -187,7 +187,7 @@
                                         v-if="item.image_path"
                                         :src="appUrl('/storage/' + item.image_path)"
                                         :alt="item.name"
-                                        class="w-20 h-20 object-cover rounded-full mb-2.5 border border-slate-100 shadow-sm bg-slate-100"
+                                        class="w-full max-w-[300px] max-h-[300px] aspect-square object-contain mx-auto rounded-xl mb-2.5 border border-slate-100 bg-slate-50"
                                         loading="lazy"
                                     />
                                     <div

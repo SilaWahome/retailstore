@@ -32,10 +32,12 @@
             --brand-primary: {{ $brandColor }};
             --brand-secondary: {{ $brandSecondary }};
         }
-        .bg-emerald-600 { background-color: var(--brand-primary) !important; }
-        .hover\:bg-emerald-700:hover { background-color: color-mix(in srgb, var(--brand-primary) 88%, black) !important; }
-        .text-emerald-700 { color: var(--brand-primary) !important; }
-        .border-emerald-500 { border-color: var(--brand-primary) !important; }
+        .bg-emerald-600, .bg-indigo-600 { background-color: var(--brand-primary) !important; }
+        .hover\:bg-emerald-700:hover, .hover\:bg-indigo-700:hover { background-color: color-mix(in srgb, var(--brand-primary) 88%, black) !important; }
+        .text-emerald-700, .text-emerald-600 { color: var(--brand-primary) !important; }
+        .border-emerald-500, .border-emerald-600 { border-color: var(--brand-primary) !important; }
+        .bg-amber-600 { background-color: var(--brand-secondary) !important; }
+        .text-amber-600 { color: var(--brand-secondary) !important; }
         .bg-brand-primary { background-color: var(--brand-primary) !important; }
         .bg-brand-primary-soft { background-color: color-mix(in srgb, var(--brand-primary) 12%, transparent) !important; }
         .border-brand-primary { border-color: var(--brand-primary) !important; }

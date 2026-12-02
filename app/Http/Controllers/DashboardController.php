@@ -604,13 +604,18 @@ class DashboardController extends Controller
 
     public function exportBalanceSheet(Request $request)
     {
+        $tenant = auth()->user()->tenant;
+        $tenantId = auth()->user()->tenant_id;
+        $baseCurrency = Currency::activeForTenant($tenantId);
+        $shopName = $tenant?->name ?: 'Retail Store';
+
         $cashOnHand = (float) Sale::sum('total') - (float) Expense::sum('amount');
         $inventoryAssetValue = (float) Product::sum(DB::raw('quantity * cost'));
         $totalAssets = $cashOnHand + $inventoryAssetValue;
         $supplierLiabilities = (float) PurchaseOrder::where('status', 'pending')->sum('total_cost');
         $ownerEquity = $totalAssets - $supplierLiabilities;
 
-        $filename = "Luxeshop_Balance_Sheet_" . date('Ymd_His') . ".csv";
+        $filename = preg_replace('/[^A-Za-z0-9_\-]/', '_', $shopName) . "_Balance_Sheet_" . date('Ymd_His') . ".csv";
 
         $headers = [
             "Content-type"        => "text/csv",
@@ -620,14 +625,14 @@ class DashboardController extends Controller
             "Expires"             => "0"
         ];
 
-        $callback = function() use ($cashOnHand, $inventoryAssetValue, $totalAssets, $supplierLiabilities, $ownerEquity) {
+        $callback = function() use ($shopName, $baseCurrency, $cashOnHand, $inventoryAssetValue, $totalAssets, $supplierLiabilities, $ownerEquity) {
             $file = fopen('php://output', 'w');
             
-            fputcsv($file, ['Luxeshop Retail Store - Balance Sheet']);
+            fputcsv($file, [$shopName . ' - Balance Sheet']);
             fputcsv($file, ['Generated At', date('Y-m-d H:i:s')]);
             fputcsv($file, []);
             
-            fputcsv($file, ['ASSETS', 'Amount (USD)']);
+            fputcsv($file, ['ASSETS', 'Amount (' . $baseCurrency->code . ')']);
             fputcsv($file, ['Cash on Hand (Sales minus Expenses)', number_format($cashOnHand, 2)]);
             fputcsv($file, ['Inventory Valuation (Products cost in warehouse)', number_format($inventoryAssetValue, 2)]);
             fputcsv($file, ['TOTAL ASSETS', number_format($totalAssets, 2)]);
@@ -850,6 +855,7 @@ class DashboardController extends Controller
                 
                 $query = DB::table('sales')
                     ->join('users', 'sales.user_id', '=', 'users.id')
+                    ->where('sales.tenant_id', auth()->user()->tenant_id)
                     ->whereNull('sales.deleted_at')
                     ->select(
                         'users.name as staff_name',
