@@ -160,6 +160,11 @@
                             <span class="menu-bullet"></span> User & Staff Management
                         </a>
                     </li>
+                    <li>
+                        <a href="{{ route('attendance.biometrics.index') }}" class="menu-link {{ request()->routeIs('attendance.biometrics.*') ? 'active' : '' }}">
+                            <span class="menu-bullet"></span> Biometrics &amp; QR Attendance
+                        </a>
+                    </li>
                     @endif
                     
                     @if(Auth::check() && in_array(Auth::user()->role, ['admin', 'manager']))
@@ -235,6 +240,11 @@
                 <li>
                     <a href="{{ route('saas') }}" class="menu-link {{ request()->routeIs('saas') ? 'active' : '' }}">
                         <span class="menu-bullet"></span> SaaS Dashboard
+                    </a>
+                </li>
+                <li>
+                    <a href="{{ route('attendance.biometrics.index') }}" class="menu-link {{ request()->routeIs('attendance.biometrics.*') ? 'active' : '' }}">
+                        <span class="menu-bullet"></span> Biometrics &amp; QR Attendance
                     </a>
                 </li>
                 @endif

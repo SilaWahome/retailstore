@@ -18,6 +18,7 @@ use App\Http\Controllers\DisbursementController;
 use App\Http\Controllers\RestaurantController;
 use App\Http\Controllers\HotelController;
 use App\Http\Controllers\SubscriptionBillingController;
+use App\Http\Controllers\BiometricAttendanceController;
 use App\Http\Middleware\CheckSubscription;
 
 // Redirect homepage based on role & business type
@@ -157,6 +158,14 @@ Route::middleware(['auth', CheckSubscription::class])->group(function () {
 
     // Branch Switcher (Auth users)
     Route::match(['get', 'post'], '/switch-branch', [BranchController::class, 'switchBranch'])->name('branches.switch');
+
+    // Biometrics (AFIS), QR Attendance & Shop Geofence
+    Route::get('/attendance/biometrics', [BiometricAttendanceController::class, 'index'])->name('attendance.biometrics.index');
+    Route::post('/attendance/biometrics/enroll', [BiometricAttendanceController::class, 'enrollFingerprint'])->name('attendance.biometrics.enroll');
+    Route::post('/attendance/biometrics/{template}/revoke', [BiometricAttendanceController::class, 'toggleRevoke'])->name('attendance.biometrics.revoke');
+    Route::post('/attendance/biometrics/fingerprint-clock-in', [BiometricAttendanceController::class, 'fingerprintClockIn'])->name('attendance.biometrics.clock_in');
+    Route::post('/attendance/biometrics/branches/{branch}/geofence', [BiometricAttendanceController::class, 'updateBranchGeofence'])->name('attendance.biometrics.geofence');
+    Route::post('/attendance/qr-scan', [BiometricAttendanceController::class, 'qrScan'])->name('attendance.qr_scan');
 
     // Currency Switcher (Auth users — session-based display currency)
     Route::match(['get', 'post'], '/switch-currency', [SettingController::class, 'switchCurrency'])->name('currency.switch');

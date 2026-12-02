@@ -43,4 +43,13 @@ return [
         'wallet_id' => env('IOTEC_WALLET_ID'),
     ],
 
+    'afis' => [
+        'url' => env('AFIS_URL', 'http://127.0.0.1:9050'),
+        'timeout' => (int) env('AFIS_TIMEOUT', 10),
+    ],
+
+    'google_maps' => [
+        'api_key' => env('GOOGLE_MAPS_API_KEY'),
+    ],
+
 ];

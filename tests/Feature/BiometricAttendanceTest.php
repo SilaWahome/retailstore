@@ -1,0 +1,155 @@
+<?php
+
+namespace Tests\Feature;
+
+use App\Models\Attendance;
+use App\Models\AttendanceScanLog;
+use App\Models\Branch;
+use App\Models\FingerprintTemplate;
+use App\Models\Tenant;
+use App\Models\User;
+use App\Services\AfisService;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\UploadedFile;
+use Mockery;
+use Tests\TestCase;
+
+class BiometricAttendanceTest extends TestCase
+{
+    use RefreshDatabase;
+
+    public function test_admin_can_enroll_and_revoke_fingerprint_and_staff_can_clock_in_with_shift_start(): void
+    {
+        $tenant = Tenant::create([
+            'name' => 'Test Store',
+            'business_type' => 'retail',
+            'subscription_status' => 'active',
+        ]);
+
+        $admin = User::factory()->create([
+            'tenant_id' => $tenant->id,
+            'role' => 'admin',
+        ]);
+
+        $staff = User::factory()->create([
+            'tenant_id' => $tenant->id,
+            'role' => 'cashier',
+            'name' => 'John Cashier',
+        ]);
+
+        $mockAfis = Mockery::mock(AfisService::class);
+        $mockAfis->shouldReceive('extract')->twice()->andReturn([
+            'template' => [
+                'template_base64' => base64_encode('fake-template-bytes'),
+                'hash_sha256' => 'fakehash123',
+            ],
+        ]);
+        $mockAfis->shouldReceive('identify')->once()->andReturn([
+            'best_match' => [
+                'id' => '1',
+                'score' => 62.5,
+                'decision' => 'MATCH',
+            ],
+        ]);
+        $this->app->instance(AfisService::class, $mockAfis);
+
+        $this->actingAs($admin)
+            ->post(route('attendance.biometrics.enroll'), [
+                'person_name' => 'John Cashier',
+                'user_id' => $staff->id,
+                'fingerprint_image' => UploadedFile::fake()->image('finger.png'),
+            ])
+            ->assertRedirect();
+
+        $template = FingerprintTemplate::first();
+        $this->assertNotNull($template);
+        $this->assertSame('John Cashier', $template->person_name);
+        $this->assertFalse($template->is_revoked);
+
+        $this->actingAs($staff)
+            ->postJson(route('attendance.biometrics.clock_in'), [
+                'fingerprint_image' => UploadedFile::fake()->image('probe.png'),
+            ])
+            ->assertOk()
+            ->assertJsonPath('decision', 'MATCH')
+            ->assertJsonPath('person_name', 'John Cashier');
+
+        $attendance = Attendance::where('user_id', $staff->id)->first();
+        $this->assertNotNull($attendance);
+        $this->assertSame('fingerprint', $attendance->clock_in_method);
+        $this->assertNotNull($attendance->shift_started_at);
+
+        // Admin revokes fingerprint access
+        $this->actingAs($admin)
+            ->post(route('attendance.biometrics.revoke', $template))
+            ->assertRedirect();
+
+        $this->assertTrue($template->fresh()->is_revoked);
+    }
+
+    public function test_qr_scan_enforces_shop_geofence_and_logs_out_of_premise_coordinates(): void
+    {
+        $tenant = Tenant::create([
+            'name' => 'Geo Store',
+            'business_type' => 'retail',
+            'subscription_status' => 'active',
+        ]);
+
+        $branch = Branch::create([
+            'tenant_id' => $tenant->id,
+            'name' => 'Main Branch',
+            'code' => 'MAIN',
+            'latitude' => 0.3475964,
+            'longitude' => 32.5825197,
+            'geofence_radius_meters' => 100,
+            'qr_token' => 'BR-TESTTOKEN12345678901234',
+            'is_active' => true,
+        ]);
+
+        $staff = User::factory()->create([
+            'tenant_id' => $tenant->id,
+            'branch_id' => $branch->id,
+            'role' => 'cashier',
+        ]);
+
+        // 1. Scan from far away (outside geofence) -> 403 + coordinates logged
+        $this->actingAs($staff)
+            ->postJson(route('attendance.qr_scan'), [
+                'qr_token' => $branch->qr_token,
+                'latitude' => 0.4000000,
+                'longitude' => 32.6200000,
+            ])
+            ->assertStatus(403)
+            ->assertJsonPath('status', 'rejected_outside_geofence');
+
+        $rejectedLog = AttendanceScanLog::where('action', 'rejected_outside_geofence')->first();
+        $this->assertNotNull($rejectedLog);
+        $this->assertEqualsWithDelta(0.4000000, $rejectedLog->latitude, 0.0001);
+        $this->assertFalse($rejectedLog->within_geofence);
+
+        // 2. Scan inside premise -> Clock In
+        $this->actingAs($staff)
+            ->postJson(route('attendance.qr_scan'), [
+                'qr_token' => $branch->qr_token,
+                'latitude' => 0.3476000,
+                'longitude' => 32.5825200,
+            ])
+            ->assertOk()
+            ->assertJsonPath('status', 'clocked_in');
+
+        // 3. Scan again inside premise -> Clock Out + hours_worked recorded
+        $this->actingAs($staff)
+            ->postJson(route('attendance.qr_scan'), [
+                'qr_token' => $branch->qr_token,
+                'latitude' => 0.3476000,
+                'longitude' => 32.5825200,
+            ])
+            ->assertOk()
+            ->assertJsonPath('status', 'clocked_out');
+
+        $attendance = Attendance::where('user_id', $staff->id)->first();
+        $this->assertNotNull($attendance->check_in);
+        $this->assertNotNull($attendance->check_out);
+        $this->assertNotNull($attendance->hours_worked);
+    }
+}

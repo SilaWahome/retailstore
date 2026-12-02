@@ -13,11 +13,36 @@ class Attendance extends Model
         'tenant_id',
         'branch_id',
         'user_id',
+        'fingerprint_template_id',
         'date',
         'check_in',
         'check_out',
         'status',
+        'clock_in_method',
+        'clock_out_method',
+        'shift_started_at',
+        'clock_in_lat',
+        'clock_in_lng',
+        'clock_in_distance_m',
+        'clock_in_within_geofence',
+        'clock_out_lat',
+        'clock_out_lng',
+        'clock_out_distance_m',
+        'clock_out_within_geofence',
+        'hours_worked',
     ];
+
+    protected $casts = [
+        'shift_started_at' => 'datetime',
+        'clock_in_within_geofence' => 'boolean',
+        'clock_out_within_geofence' => 'boolean',
+        'hours_worked' => 'float',
+    ];
+
+    public function fingerprintTemplate()
+    {
+        return $this->belongsTo(FingerprintTemplate::class);
+    }
 
     public function tenant()
     {

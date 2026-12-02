@@ -1,0 +1,435 @@
+<?php
+
+namespace App\Http\Controllers;
+
+use App\Models\Attendance;
+use App\Models\AttendanceScanLog;
+use App\Models\Branch;
+use App\Models\FingerprintTemplate;
+use App\Models\Tenant;
+use App\Models\User;
+use App\Services\AfisService;
+use Carbon\Carbon;
+use Illuminate\Http\Request;
+use Illuminate\Support\Str;
+use Throwable;
+
+class BiometricAttendanceController extends Controller
+{
+    public function index(Request $request)
+    {
+        $user = auth()->user();
+        $isSuperadmin = $user->role === 'superadmin';
+        $tenantId = $isSuperadmin ? $request->input('tenant_id') : $user->tenant_id;
+
+        $templatesQuery = FingerprintTemplate::with(['user', 'branch', 'tenant', 'enrolledBy', 'revokedBy'])
+            ->orderByDesc('created_at');
+        if ($tenantId) {
+            $templatesQuery->where('tenant_id', $tenantId);
+        }
+        $templates = $templatesQuery->get();
+
+        $branchesQuery = Branch::where('is_active', true)->orderBy('name');
+        if ($tenantId) {
+            $branchesQuery->where('tenant_id', $tenantId);
+        }
+        $branches = $branchesQuery->get();
+        foreach ($branches as $branch) {
+            $branch->ensureQrToken();
+        }
+
+        $staffQuery = User::where('role', '!=', 'superadmin')->orderBy('name');
+        if ($tenantId) {
+            $staffQuery->where('tenant_id', $tenantId);
+        }
+        $staffUsers = $staffQuery->get(['id', 'name', 'email', 'role', 'tenant_id', 'branch_id']);
+
+        $attendancesQuery = Attendance::with(['user', 'branch', 'fingerprintTemplate'])
+            ->orderByDesc('date')
+            ->orderByDesc('updated_at')
+            ->limit(50);
+        if ($tenantId) {
+            $attendancesQuery->where('tenant_id', $tenantId);
+        }
+        $attendances = $attendancesQuery->get();
+
+        $scanLogsQuery = AttendanceScanLog::with(['user', 'branch'])
+            ->orderByDesc('created_at')
+            ->limit(40);
+        if ($tenantId) {
+            $scanLogsQuery->where('tenant_id', $tenantId);
+        }
+        $scanLogs = $scanLogsQuery->get();
+
+        $tenants = $isSuperadmin ? Tenant::orderBy('name')->get(['id', 'name']) : collect();
+        $googleMapsApiKey = config('services.google_maps.api_key');
+
+        return view('attendance.biometrics', compact(
+            'templates',
+            'branches',
+            'staffUsers',
+            'attendances',
+            'scanLogs',
+            'tenants',
+            'tenantId',
+            'isSuperadmin',
+            'googleMapsApiKey'
+        ));
+    }
+
+    public function enrollFingerprint(Request $request, AfisService $afis)
+    {
+        $authUser = auth()->user();
+        if (!in_array($authUser->role, ['superadmin', 'admin'], true)) {
+            abort(403, 'Only superadmins or admins can enroll fingerprints.');
+        }
+
+        $data = $request->validate([
+            'person_name' => 'required|string|max:150',
+            'user_id' => 'nullable|exists:users,id',
+            'branch_id' => 'nullable|exists:branches,id',
+            'tenant_id' => 'nullable|exists:tenants,id',
+            'dpi' => 'nullable|integer|min:100|max:1200',
+            'fingerprint_image' => 'nullable|file|mimes:png,bmp,jpg,jpeg,webp|max:4096',
+            'image_base64' => 'nullable|string',
+        ]);
+
+        $imageBase64 = $data['image_base64'] ?? null;
+        if (!$imageBase64 && $request->hasFile('fingerprint_image')) {
+            $imageBase64 = base64_encode(file_get_contents($request->file('fingerprint_image')->getRealPath()));
+        }
+
+        if (!$imageBase64) {
+            return back()->withErrors(['fingerprint_image' => 'Please provide a fingerprint scan image or base64 payload.']);
+        }
+
+        try {
+            $extracted = $afis->extract($imageBase64, (int) ($data['dpi'] ?? 512));
+        } catch (Throwable $e) {
+            return back()->withErrors(['fingerprint_image' => 'Biometric extraction failed: ' . $e->getMessage()]);
+        }
+
+        $templateBase64 = data_get($extracted, 'template.template_base64');
+        if (!$templateBase64) {
+            return back()->withErrors(['fingerprint_image' => 'AFIS did not return a valid template.']);
+        }
+
+        $linkedUser = !empty($data['user_id']) ? User::find($data['user_id']) : null;
+        $tenantId = $authUser->role === 'superadmin'
+            ? ($data['tenant_id'] ?? $linkedUser?->tenant_id)
+            : $authUser->tenant_id;
+
+        FingerprintTemplate::create([
+            'tenant_id' => $tenantId,
+            'branch_id' => $data['branch_id'] ?? $linkedUser?->branch_id,
+            'user_id' => $linkedUser?->id,
+            'person_name' => $data['person_name'],
+            'template_base64' => $templateBase64,
+            'hash_sha256' => data_get($extracted, 'template.hash_sha256'),
+            'is_revoked' => false,
+            'enrolled_by' => $authUser->id,
+        ]);
+
+        return back()->with('success', "Fingerprint enrolled for {$data['person_name']}.");
+    }
+
+    public function toggleRevoke(FingerprintTemplate $template)
+    {
+        $authUser = auth()->user();
+        if (!in_array($authUser->role, ['superadmin', 'admin'], true)) {
+            abort(403);
+        }
+        if ($authUser->role !== 'superadmin' && $template->tenant_id !== $authUser->tenant_id) {
+            abort(403);
+        }
+
+        $willRevoke = !$template->is_revoked;
+        $template->update([
+            'is_revoked' => $willRevoke,
+            'revoked_at' => $willRevoke ? now() : null,
+            'revoked_by' => $willRevoke ? $authUser->id : null,
+        ]);
+
+        $statusLabel = $willRevoke ? 'revoked' : 'restored';
+        return back()->with('success', "Fingerprint access for {$template->person_name} has been {$statusLabel}.");
+    }
+
+    public function fingerprintClockIn(Request $request, AfisService $afis)
+    {
+        $authUser = auth()->user();
+        $data = $request->validate([
+            'fingerprint_image' => 'nullable|file|mimes:png,bmp,jpg,jpeg,webp|max:4096',
+            'image_base64' => 'nullable|string',
+            'branch_id' => 'nullable|exists:branches,id',
+            'dpi' => 'nullable|integer|min:100|max:1200',
+        ]);
+
+        $imageBase64 = $data['image_base64'] ?? null;
+        if (!$imageBase64 && $request->hasFile('fingerprint_image')) {
+            $imageBase64 = base64_encode(file_get_contents($request->file('fingerprint_image')->getRealPath()));
+        }
+
+        if (!$imageBase64) {
+            return response()->json(['message' => 'Fingerprint scan is required.'], 422);
+        }
+
+        $candidatesQuery = FingerprintTemplate::where('is_revoked', false);
+        if ($authUser && $authUser->role !== 'superadmin' && $authUser->tenant_id) {
+            $candidatesQuery->where('tenant_id', $authUser->tenant_id);
+        }
+        $templates = $candidatesQuery->get();
+
+        if ($templates->isEmpty()) {
+            return response()->json(['message' => 'No active fingerprint templates enrolled.'], 404);
+        }
+
+        try {
+            $extracted = $afis->extract($imageBase64, (int) ($data['dpi'] ?? 512));
+            $probeBase64 = data_get($extracted, 'template.template_base64');
+            $identifyResult = $afis->identify($probeBase64, $templates->map(fn ($t) => [
+                'id' => (string) $t->id,
+                'template_base64' => $t->template_base64,
+            ])->all());
+        } catch (Throwable $e) {
+            return response()->json(['message' => 'AFIS error: ' . $e->getMessage()], 503);
+        }
+
+        $bestMatch = data_get($identifyResult, 'best_match', []);
+        if (($bestMatch['decision'] ?? 'NO_MATCH') !== 'MATCH') {
+            return response()->json([
+                'decision' => 'NO_MATCH',
+                'score' => $bestMatch['score'] ?? 0,
+                'message' => 'Fingerprint did not match any active staff record.',
+            ], 401);
+        }
+
+        $matched = $templates->firstWhere('id', (int) $bestMatch['id']);
+        $today = Carbon::today()->toDateString();
+        $nowTime = Carbon::now()->toTimeString();
+        $now = Carbon::now();
+
+        $attendance = Attendance::where('date', $today)
+            ->where(function ($q) use ($matched) {
+                if ($matched->user_id) {
+                    $q->where('user_id', $matched->user_id)
+                      ->orWhere('fingerprint_template_id', $matched->id);
+                } else {
+                    $q->where('fingerprint_template_id', $matched->id);
+                }
+            })
+            ->first();
+
+        if (!$attendance) {
+            $attendance = Attendance::create([
+                'tenant_id' => $matched->tenant_id,
+                'branch_id' => $data['branch_id'] ?? $matched->branch_id,
+                'user_id' => $matched->user_id,
+                'fingerprint_template_id' => $matched->id,
+                'date' => $today,
+                'check_in' => $nowTime,
+                'status' => $now->hour >= 9 ? 'late' : 'present',
+                'clock_in_method' => 'fingerprint',
+                'shift_started_at' => $now,
+            ]);
+        } else {
+            $updates = [
+                'fingerprint_template_id' => $matched->id,
+                'shift_started_at' => $attendance->shift_started_at ?? $now,
+            ];
+            if (!$attendance->check_in) {
+                $updates['check_in'] = $nowTime;
+                $updates['clock_in_method'] = 'fingerprint';
+            }
+            $attendance->update($updates);
+        }
+
+        session([
+            'biometric_shift_verified_person' => $matched->person_name,
+            'biometric_shift_verified_user_id' => $matched->user_id,
+            'biometric_shift_started_at' => $now->toIso8601String(),
+        ]);
+
+        return response()->json([
+            'decision' => 'MATCH',
+            'score' => $bestMatch['score'] ?? null,
+            'person_name' => $matched->person_name,
+            'user_id' => $matched->user_id,
+            'clocked_in_at' => $attendance->check_in,
+            'shift_started_at' => optional($attendance->shift_started_at)->toDateTimeString(),
+            'message' => "Welcome {$matched->person_name}! Clocked in and shift started.",
+        ]);
+    }
+
+    public function updateBranchGeofence(Request $request, Branch $branch)
+    {
+        $authUser = auth()->user();
+        if (!in_array($authUser->role, ['superadmin', 'admin'], true)) {
+            abort(403);
+        }
+        if ($authUser->role !== 'superadmin' && $branch->tenant_id !== $authUser->tenant_id) {
+            abort(403);
+        }
+
+        $data = $request->validate([
+            'latitude' => 'required|numeric|between:-90,90',
+            'longitude' => 'required|numeric|between:-180,180',
+            'geofence_radius_meters' => 'required|integer|min:10|max:5000',
+            'regenerate_qr' => 'nullable|boolean',
+        ]);
+
+        $updates = [
+            'latitude' => $data['latitude'],
+            'longitude' => $data['longitude'],
+            'geofence_radius_meters' => $data['geofence_radius_meters'],
+        ];
+
+        if ($request->boolean('regenerate_qr') || !$branch->qr_token) {
+            $updates['qr_token'] = 'BR-' . strtoupper(Str::random(24));
+        }
+
+        $branch->update($updates);
+
+        return back()->with('success', "Shop location & geofence updated for {$branch->name}.");
+    }
+
+    public function qrScan(Request $request)
+    {
+        $data = $request->validate([
+            'qr_token' => 'required|string|max:100',
+            'latitude' => 'required|numeric|between:-90,90',
+            'longitude' => 'required|numeric|between:-180,180',
+            'user_id' => 'nullable|exists:users,id',
+        ]);
+
+        $branch = Branch::where('qr_token', $data['qr_token'])->where('is_active', true)->first();
+        if (!$branch) {
+            return response()->json(['message' => 'Invalid or inactive store QR code.'], 404);
+        }
+
+        if ($branch->latitude === null || $branch->longitude === null) {
+            return response()->json(['message' => 'Shop GPS location has not been pinned yet by an admin.'], 422);
+        }
+
+        $userId = auth()->id() ?? ($data['user_id'] ?? null);
+        $lat = (float) $data['latitude'];
+        $lng = (float) $data['longitude'];
+        $distance = $branch->distanceMetersFrom($lat, $lng);
+        $allowedRadius = (int) ($branch->geofence_radius_meters ?: 100);
+        $withinGeofence = $distance !== null && $distance <= $allowedRadius;
+
+        if (!$withinGeofence) {
+            AttendanceScanLog::create([
+                'tenant_id' => $branch->tenant_id,
+                'branch_id' => $branch->id,
+                'user_id' => $userId,
+                'action' => 'rejected_outside_geofence',
+                'latitude' => $lat,
+                'longitude' => $lng,
+                'distance_meters' => $distance,
+                'within_geofence' => false,
+                'ip_address' => $request->ip(),
+                'notes' => "Scanned {$distance}m away (max {$allowedRadius}m).",
+            ]);
+
+            return response()->json([
+                'status' => 'rejected_outside_geofence',
+                'within_geofence' => false,
+                'distance_meters' => $distance,
+                'allowed_radius_meters' => $allowedRadius,
+                'scanned_coordinates' => ['latitude' => $lat, 'longitude' => $lng],
+                'message' => "Scan rejected: you are {$distance}m away from {$branch->name} (allowed radius: {$allowedRadius}m). Your coordinates have been logged.",
+            ], 403);
+        }
+
+        $today = Carbon::today()->toDateString();
+        $now = Carbon::now();
+        $nowTime = $now->toTimeString();
+
+        $attendance = $userId
+            ? Attendance::where('user_id', $userId)->where('date', $today)->first()
+            : null;
+
+        if (!$attendance) {
+            $attendance = Attendance::create([
+                'tenant_id' => $branch->tenant_id,
+                'branch_id' => $branch->id,
+                'user_id' => $userId,
+                'date' => $today,
+                'check_in' => $nowTime,
+                'status' => $now->hour >= 9 ? 'late' : 'present',
+                'clock_in_method' => 'qr',
+                'clock_in_lat' => $lat,
+                'clock_in_lng' => $lng,
+                'clock_in_distance_m' => $distance,
+                'clock_in_within_geofence' => true,
+            ]);
+
+            AttendanceScanLog::create([
+                'tenant_id' => $branch->tenant_id,
+                'branch_id' => $branch->id,
+                'user_id' => $userId,
+                'action' => 'clock_in',
+                'latitude' => $lat,
+                'longitude' => $lng,
+                'distance_meters' => $distance,
+                'within_geofence' => true,
+                'ip_address' => $request->ip(),
+                'notes' => 'QR Clock-In inside premise.',
+            ]);
+
+            return response()->json([
+                'status' => 'clocked_in',
+                'within_geofence' => true,
+                'distance_meters' => $distance,
+                'check_in' => $attendance->check_in,
+                'message' => "Clocked in at {$branch->name} ({$distance}m from shop pin).",
+            ]);
+        }
+
+        if (!$attendance->check_out) {
+            $checkInAt = Carbon::parse($today . ' ' . $attendance->check_in);
+            $hoursWorked = round(max(0, $checkInAt->diffInMinutes($now)) / 60, 2);
+
+            $attendance->update([
+                'check_out' => $nowTime,
+                'clock_out_method' => 'qr',
+                'clock_out_lat' => $lat,
+                'clock_out_lng' => $lng,
+                'clock_out_distance_m' => $distance,
+                'clock_out_within_geofence' => true,
+                'hours_worked' => $hoursWorked,
+            ]);
+
+            AttendanceScanLog::create([
+                'tenant_id' => $branch->tenant_id,
+                'branch_id' => $branch->id,
+                'user_id' => $userId,
+                'action' => 'clock_out',
+                'latitude' => $lat,
+                'longitude' => $lng,
+                'distance_meters' => $distance,
+                'within_geofence' => true,
+                'ip_address' => $request->ip(),
+                'notes' => "QR Clock-Out ({$hoursWorked} hrs worked).",
+            ]);
+
+            return response()->json([
+                'status' => 'clocked_out',
+                'within_geofence' => true,
+                'distance_meters' => $distance,
+                'check_in' => $attendance->check_in,
+                'check_out' => $attendance->check_out,
+                'hours_worked' => $hoursWorked,
+                'message' => "Clocked out at {$branch->name}. Hours in office: {$hoursWorked} hrs.",
+            ]);
+        }
+
+        return response()->json([
+            'status' => 'already_completed',
+            'check_in' => $attendance->check_in,
+            'check_out' => $attendance->check_out,
+            'hours_worked' => $attendance->hours_worked,
+            'message' => 'Already clocked in and clocked out for today.',
+        ], 200);
+    }
+}

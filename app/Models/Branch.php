@@ -4,6 +4,7 @@ namespace App\Models;
 
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Support\Str;
 
 class Branch extends Model
 {
@@ -15,12 +16,48 @@ class Branch extends Model
         'code',
         'address',
         'phone',
+        'latitude',
+        'longitude',
+        'geofence_radius_meters',
+        'qr_token',
         'is_active',
     ];
 
     protected $casts = [
         'is_active' => 'boolean',
+        'latitude' => 'float',
+        'longitude' => 'float',
+        'geofence_radius_meters' => 'integer',
     ];
+
+    public function ensureQrToken(): string
+    {
+        if (!$this->qr_token) {
+            $this->qr_token = 'BR-' . strtoupper(Str::random(24));
+            $this->save();
+        }
+
+        return $this->qr_token;
+    }
+
+    /**
+     * Calculate Haversine distance in meters from the branch's pinned coordinates.
+     */
+    public function distanceMetersFrom(float $lat, float $lng): ?int
+    {
+        if ($this->latitude === null || $this->longitude === null) {
+            return null;
+        }
+
+        $earthRadius = 6371000;
+        $dLat = deg2rad($lat - $this->latitude);
+        $dLng = deg2rad($lng - $this->longitude);
+
+        $a = sin($dLat / 2) ** 2
+            + cos(deg2rad($this->latitude)) * cos(deg2rad($lat)) * sin($dLng / 2) ** 2;
+
+        return (int) round($earthRadius * 2 * atan2(sqrt($a), sqrt(1 - $a)));
+    }
 
     public function tenant()
     {
