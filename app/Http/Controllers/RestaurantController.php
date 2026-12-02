@@ -29,6 +29,20 @@ class RestaurantController extends Controller
     {
         $tenant = auth()->user()->tenant;
 
+        if ($tenant) {
+            foreach ([
+                ['name' => 'Food', 'description' => 'Meals and kitchen dishes (prints Food KOT).'],
+                ['name' => 'Drinks & Beverages', 'description' => 'Soft drinks, water, and juices (direct receipt, no KOT).'],
+                ['name' => 'Alcohol & Bar', 'description' => 'Beers, wines, spirits, and bar items (no KOT).'],
+                ['name' => 'Snacks & Pastry', 'description' => 'Light snacks, cakes, and pastries.'],
+            ] as $defaultCat) {
+                Category::firstOrCreate(
+                    ['tenant_id' => $tenant->id, 'name' => $defaultCat['name']],
+                    ['description' => $defaultCat['description']]
+                );
+            }
+        }
+
         $areas = DiningArea::with(['tables.currentOrder.items', 'zones'])
             ->orderBy('sort_order')
             ->orderBy('name')
@@ -533,6 +547,20 @@ class RestaurantController extends Controller
     public function menuSetup()
     {
         $tenant = auth()->user()->tenant;
+
+        if ($tenant) {
+            foreach ([
+                ['name' => 'Food', 'description' => 'Meals and kitchen dishes (prints Food KOT).'],
+                ['name' => 'Drinks & Beverages', 'description' => 'Soft drinks, water, and juices (direct receipt, no KOT).'],
+                ['name' => 'Alcohol & Bar', 'description' => 'Beers, wines, spirits, and bar items (no KOT).'],
+                ['name' => 'Snacks & Pastry', 'description' => 'Light snacks, cakes, and pastries.'],
+            ] as $defaultCat) {
+                Category::firstOrCreate(
+                    ['tenant_id' => $tenant->id, 'name' => $defaultCat['name']],
+                    ['description' => $defaultCat['description']]
+                );
+            }
+        }
 
         return Inertia::render('Restaurant/MenuSetup', [
             'categories' => Category::orderBy('name')->get(),

@@ -10,6 +10,7 @@ class Tenant extends Model
         'name',
         'business_name',
         'logo',
+        'brand_color',
         'phone',
         'location',
         'business_type',

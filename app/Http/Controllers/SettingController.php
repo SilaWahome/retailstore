@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Models\Tenant;
 use App\Models\Currency;
+use App\Models\Category;
 use App\Models\SubscriptionPlan;
 use App\Models\DiningArea;
 use App\Models\RoomType;
@@ -44,6 +45,7 @@ class SettingController extends Controller
             'phone' => 'nullable|string|max:20',
             'location' => 'nullable|string|max:191',
             'tax_rate' => 'nullable|numeric|min:0|max:100',
+            'brand_color' => ['nullable', 'regex:/^#[0-9A-Fa-f]{6}$/'],
             'logo' => 'nullable|image|mimes:jpeg,png,jpg,svg,gif,webp|max:2048',
         ]);
 
@@ -62,6 +64,7 @@ class SettingController extends Controller
             'phone' => $request->phone,
             'location' => $request->location,
             'tax_rate' => (float)$request->tax_rate,
+            'brand_color' => $request->brand_color ?: ($tenant->brand_color ?: '#8b5cf6'),
             'logo' => $logoPath,
         ]);
 

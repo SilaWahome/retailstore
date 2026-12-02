@@ -25,6 +25,18 @@
 
     <title>@yield('title', 'Retail Store POS')</title>
     <link rel="stylesheet" href="{{ asset('css/app.css') }}?v={{ filemtime(public_path('css/app.css')) }}">
+    @php
+        $brandColor = (Auth::check() && Auth::user()->tenant && Auth::user()->tenant->brand_color)
+            ? Auth::user()->tenant->brand_color
+            : '#8b5cf6';
+    @endphp
+    <style>
+        :root, :root.dark, :root.light-theme, html.light-theme, html.light {
+            --primary: {{ $brandColor }} !important;
+            --primary-hover: color-mix(in srgb, {{ $brandColor }} 85%, white) !important;
+            --primary-glow: color-mix(in srgb, {{ $brandColor }} 32%, transparent) !important;
+        }
+    </style>
     
     <!-- PWA Settings -->
     <link rel="manifest" href="/manifest.json">

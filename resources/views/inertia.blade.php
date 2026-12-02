@@ -19,6 +19,20 @@
         })();
     </script>
     @vite(['resources/css/app.css', 'resources/js/inertia.js'])
+    @php
+        $brandColor = (Auth::check() && Auth::user()->tenant && Auth::user()->tenant->brand_color)
+            ? Auth::user()->tenant->brand_color
+            : '#10b981';
+    @endphp
+    <style>
+        :root {
+            --brand-primary: {{ $brandColor }};
+        }
+        .bg-emerald-600 { background-color: var(--brand-primary) !important; }
+        .hover\:bg-emerald-700:hover { background-color: color-mix(in srgb, var(--brand-primary) 88%, black) !important; }
+        .text-emerald-700 { color: var(--brand-primary) !important; }
+        .border-emerald-500 { border-color: var(--brand-primary) !important; }
+    </style>
     @inertiaHead
 </head>
 <body class="bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 antialiased transition-colors duration-200">

@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Models\Tenant;
 use App\Models\User;
 use App\Models\Currency;
+use App\Models\Category;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Hash;
@@ -82,6 +83,20 @@ class AuthController extends Controller
                 'exchange_rate' => 1.0000,
                 'is_base' => true,
             ]);
+
+            // Pre-install default categories so Food (KOT) vs Drinks (Direct) are ready
+            foreach ([
+                ['name' => 'Food', 'description' => 'Meals and kitchen dishes (prints Food KOT).'],
+                ['name' => 'Drinks & Beverages', 'description' => 'Soft drinks, water, and juices (direct receipt, no KOT).'],
+                ['name' => 'Alcohol & Bar', 'description' => 'Beers, wines, spirits, and bar items (no KOT).'],
+                ['name' => 'Snacks & Pastry', 'description' => 'Light snacks, cakes, and pastries.'],
+                ['name' => 'General', 'description' => 'General store items.'],
+            ] as $defaultCat) {
+                Category::firstOrCreate(
+                    ['tenant_id' => $tenant->id, 'name' => $defaultCat['name']],
+                    ['description' => $defaultCat['description']]
+                );
+            }
 
             // Create default Main Branch for new tenant
             $branch = \App\Models\Branch::create([

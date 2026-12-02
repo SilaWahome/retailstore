@@ -80,6 +80,17 @@
                 </div>
             </div>
 
+            <div class="form-group">
+                <label class="form-label" for="brand_color">Brand Theme Color</label>
+                <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 0.6rem;">
+                    <input type="color" id="brand_color" name="brand_color" value="{{ old('brand_color', $tenant->brand_color ?: '#8b5cf6') }}" style="width: 48px; height: 38px; border: 1px solid var(--card-border); border-radius: 8px; padding: 2px; background: transparent; cursor: pointer;">
+                    @foreach(['#8b5cf6' => 'Violet', '#10b981' => 'Emerald', '#2563eb' => 'Royal Blue', '#dc2626' => 'Crimson', '#d97706' => 'Amber', '#0d9488' => 'Teal', '#e11d48' => 'Rose', '#334155' => 'Slate'] as $hex => $cname)
+                        <button type="button" onclick="document.getElementById('brand_color').value='{{ $hex }}'" title="{{ $cname }}" style="width: 28px; height: 28px; border-radius: 50%; background: {{ $hex }}; border: 2px solid {{ ($tenant->brand_color ?: '#8b5cf6') === $hex ? '#fff' : 'transparent' }}; cursor: pointer; box-shadow: 0 2px 6px rgba(0,0,0,0.25);"></button>
+                    @endforeach
+                </div>
+                <p style="font-size: 0.72rem; color: var(--text-muted); margin-top: 0.3rem;">Pick a color that matches your brand across buttons, active tabs, and highlights.</p>
+            </div>
+
             <div class="form-group" style="display: flex; align-items: center; gap: 1.5rem; border: 1px solid var(--card-border); padding: 1rem; border-radius: var(--radius-sm); background: rgba(255,255,255,0.01);">
                 <div style="width: 72px; height: 72px; border-radius: var(--radius-md); background: rgba(255,255,255,0.02); border: 1px solid var(--card-border); overflow: hidden; display: flex; align-items: center; justify-content: center; flex-shrink: 0;">
                     @if($tenant->logo)
