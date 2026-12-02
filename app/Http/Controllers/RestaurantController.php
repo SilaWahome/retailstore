@@ -51,8 +51,10 @@ class RestaurantController extends Controller
             foreach ($retailProducts as $prod) {
                 $key = mb_strtolower(trim($prod->name));
                 if (!in_array($key, $existingNames, true)) {
-                    $haystack = mb_strtolower(($prod->category ?? '') . ' ' . $prod->name);
-                    $isDrink = (bool) preg_match('/\b(drink|drinks|beverage|beverages|soda|soft\s*drink|water|juice|beer|wine|alcohol|spirit|spirits|liquor|bar|whisky|whiskey|vodka|gin|rum|cocktail|cider)\b/i', $haystack);
+                    $catLower = mb_strtolower(trim($prod->category ?? ''));
+                    $isFoodCat = str_contains($catLower, 'food') || str_contains($catLower, 'meal') || str_contains($catLower, 'kitchen');
+                    $haystack = $catLower . ' ' . mb_strtolower($prod->name);
+                    $isDrink = !$isFoodCat && (bool) preg_match('/\b(drink|drinks|beverage|beverages|soda|soft\s*drink|water|juice|beer|wine|alcohol|spirit|spirits|liquor|bar|whisky|whiskey|vodka|gin|rum|cocktail|cider)\b/i', $haystack);
 
                     MenuItem::create([
                         'tenant_id' => $tenant->id,
@@ -354,10 +356,12 @@ class RestaurantController extends Controller
             $directOnly = $request->boolean('direct_only');
 
             foreach ($request->items as $line) {
-                $menuItem = MenuItem::with('recipes.ingredient')->findOrFail($line['menu_item_id']);
+                $menuItem = MenuItem::with(['category', 'recipes.ingredient'])->findOrFail($line['menu_item_id']);
                 $modifiers = $line['modifiers'] ?? [];
                 $modifiersTotal = collect($modifiers)->sum(fn ($m) => (float) ($m['extra_price'] ?? 0));
-                $skipKitchen = $directOnly || $menuItem->station === 'bar';
+                $catName = mb_strtolower(trim($menuItem->category?->name ?? ''));
+                $isFoodCategory = str_contains($catName, 'food') || str_contains($catName, 'meal') || str_contains($catName, 'kitchen');
+                $skipKitchen = $isFoodCategory ? false : ($directOnly || $menuItem->station === 'bar');
 
                 $orderItem = RestaurantOrderItem::create([
                     'order_id' => $order->id,
