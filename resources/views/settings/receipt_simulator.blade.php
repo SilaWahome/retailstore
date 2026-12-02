@@ -210,6 +210,7 @@
     #receipt-preview.size-a4 { width: 210mm !important; font-size: 11pt !important; }
 }
 </style>
+@include('partials.receipt_printer_styles')
 @endsection
 
 @section('content')
@@ -434,8 +435,19 @@
 
         <!-- Receipt Preview -->
         <div class="receipt-preview-container">
-            <div id="receipt-preview" class="size-58mm">
-                <!-- Rendered by JS -->
+            <div class="rp-root" style="max-width: 100%;">
+                <div class="rp-machine no-print" style="max-width: 360px;">
+                    <div class="rp-screen" style="justify-content: space-between;">
+                        <span>Receipt Simulator</span>
+                        <span style="color:#34d399;font-size:0.75rem;">✓ Ready</span>
+                    </div>
+                    <div class="rp-slot"></div>
+                </div>
+                <div class="rp-output" style="width:auto;max-width:100%;max-height:none;overflow:visible;">
+                    <div id="receipt-preview" class="size-58mm rp-paper">
+                        <!-- Rendered by JS -->
+                    </div>
+                </div>
             </div>
         </div>
 

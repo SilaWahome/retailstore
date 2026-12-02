@@ -549,6 +549,87 @@
                 </div>
             </form>
         </div>
+
+        <!-- ANIMATED RECEIPT PRINTER MODAL -->
+        <div v-if="receiptModalOrder" class="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4 print:hidden">
+            <div class="w-full max-w-md">
+                <ReceiptPrinter :stage="printerStage" feed-motion="stepped">
+                    <template #header>
+                        <span class="text-xs font-extrabold tracking-wide text-slate-200 truncate">
+                            {{ page.props.auth?.tenant?.name || 'Luxeshop' }} POS
+                        </span>
+                        <button
+                            type="button"
+                            @click="receiptModalOrder = null"
+                            class="px-2.5 py-1 rounded-lg bg-white/10 hover:bg-white/20 text-white text-xs font-bold"
+                        >
+                            ✕ Close
+                        </button>
+                    </template>
+                    <template #status>
+                        <div class="flex items-center justify-between gap-4 w-full">
+                            <span>
+                                {{ printerStage === 'printing' ? 'Printing your receipt...' : 'Receipt ready' }}
+                            </span>
+                            <strong class="text-emerald-400">{{ formatUgx(receiptModalOrder.total_amount_ugx) }}</strong>
+                        </div>
+                    </template>
+
+                    <!-- Paper Content -->
+                    <div class="text-xs text-slate-900 space-y-2">
+                        <div class="text-center border border-amber-500 bg-amber-50 text-amber-800 font-extrabold py-1 rounded text-[11px]">
+                            {{ receiptModalOrder.status === 'paid' ? 'PAID' : 'PENDING' }}
+                        </div>
+                        <div class="text-center border-b border-dashed border-slate-300 pb-2">
+                            <div class="font-extrabold text-sm uppercase">{{ page.props.auth?.tenant?.name || 'Luxeshop' }}</div>
+                            <div v-if="page.props.auth?.tenant?.location" class="text-[11px] text-slate-600">{{ page.props.auth.tenant.location }}</div>
+                            <div v-if="page.props.auth?.tenant?.phone" class="text-[11px] text-slate-600">Tel: {{ page.props.auth.tenant.phone }}</div>
+                        </div>
+                        <div class="text-[11px] space-y-0.5">
+                            <div class="flex justify-between"><span>Receipt No:</span><strong>#{{ receiptModalOrder.id }}</strong></div>
+                            <div class="flex justify-between"><span>Table:</span><strong>T-{{ activeTable?.table_number }}</strong></div>
+                            <div class="flex justify-between"><span>Server:</span><span>{{ user?.name || 'Staff' }}</span></div>
+                        </div>
+                        <table class="w-full text-[11px] border-t border-b border-slate-900 my-2">
+                            <thead>
+                                <tr class="border-b border-slate-300">
+                                    <th class="text-left py-1">Item</th>
+                                    <th class="text-center py-1">Qty</th>
+                                    <th class="text-right py-1">Total</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                <tr v-for="i in (receiptModalOrder.items || [])" :key="i.id" class="border-b border-slate-100">
+                                    <td class="py-1 font-semibold">{{ i.item_name }}</td>
+                                    <td class="text-center py-1">{{ i.quantity }}</td>
+                                    <td class="text-right py-1">{{ formatUgx((Number(i.unit_price) + Number(i.modifiers_total || 0)) * Number(i.quantity)) }}</td>
+                                </tr>
+                            </tbody>
+                        </table>
+                        <div class="flex justify-between font-extrabold text-sm pt-1 border-t border-slate-900">
+                            <span>TOTAL DUE:</span>
+                            <span>{{ formatUgx(receiptModalOrder.total_amount_ugx) }}</span>
+                        </div>
+                        <div class="pt-3 flex gap-2">
+                            <button
+                                type="button"
+                                @click="printReceiptIframe(receiptModalOrder)"
+                                class="flex-1 py-2.5 rounded-lg bg-slate-900 text-white font-bold text-xs cursor-pointer"
+                            >
+                                🖨️ Print Receipt
+                            </button>
+                            <button
+                                type="button"
+                                @click="receiptModalOrder = null"
+                                class="px-3 py-2.5 rounded-lg bg-slate-100 text-slate-700 font-bold text-xs"
+                            >
+                                Close
+                            </button>
+                        </div>
+                    </div>
+                </ReceiptPrinter>
+            </div>
+        </div>
     </HospitalityLayout>
 </template>
 
@@ -558,6 +639,7 @@ import { router, usePage } from '@inertiajs/vue3';
 import axios from 'axios';
 import HospitalityLayout from '../../Layouts/HospitalityLayout.vue';
 import FloorPlan3D from '../../Components/FloorPlan3D.vue';
+import ReceiptPrinter from '../../Components/ReceiptPrinter.vue';
 import { appUrl } from '../../utils/url';
 
 const props = defineProps({
@@ -583,6 +665,8 @@ const selectedCategoryId = ref(null);
 const searchQuery = ref('');
 const isSubmitting = ref(false);
 const printSlipText = ref('');
+const receiptModalOrder = ref(null);
+const printerStage = ref('complete');
 
 // Modals
 const modifierItem = ref(null);
@@ -718,10 +802,17 @@ const printCustomerBill = async () => {
     if (!activeOrder.value) return;
     const { data } = await axios.post(`/restaurant/orders/${activeOrder.value.id}/print-bill`);
     activeOrder.value = data.order;
+    receiptModalOrder.value = data.order;
+    printerStage.value = 'printing';
+    setTimeout(() => {
+        printerStage.value = 'complete';
+    }, 1750);
+    router.reload({ only: ['areas'] });
+};
 
+const printReceiptIframe = (order) => {
     const t = page.props.auth?.tenant || {};
     const u = page.props.auth?.user || {};
-    const order = activeOrder.value;
     const dateStr = new Date().toLocaleString();
 
     const itemsRows = (order.items || []).map(i => {
@@ -795,13 +886,14 @@ const printCustomerBill = async () => {
     iframe.contentWindow.document.open();
     iframe.contentWindow.document.write(receiptHtml);
     iframe.contentWindow.document.close();
-    iframe.contentWindow.addEventListener('afterprint', () => setTimeout(() => iframe.remove(), 300), { once: true });
+    iframe.contentWindow.addEventListener('afterprint', () => {
+        receiptModalOrder.value = null;
+        setTimeout(() => iframe.remove(), 300);
+    }, { once: true });
     setTimeout(() => {
         iframe.contentWindow.focus();
         iframe.contentWindow.print();
     }, 80);
-
-    router.reload({ only: ['areas'] });
 };
 
 const submitSettle = async () => {

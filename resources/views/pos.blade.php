@@ -30,6 +30,7 @@
         color: var(--primary) !important;
     }
 </style>
+@include('partials.receipt_printer_styles')
 @endsection
 
 @section('content')
@@ -1564,8 +1565,27 @@
             ` : '';
 
             const modalHtml = `
-                <div id="receipt-modal" style="position: fixed; z-index: 2000; left: 0; top: 0; width: 100%; height: 100%; background: rgba(0,0,0,0.75); display: flex; align-items: center; justify-content: center; backdrop-filter: blur(4px);">
-                    <div class="glass-panel" style="width: 100%; max-width: 430px; background: #ffffff; color: #000000; padding: 2rem; border-radius: 8px; box-shadow: 0 10px 40px rgba(0,0,0,0.5); position: relative;" id="printable-receipt-area">
+                <div id="receipt-modal" style="position: fixed; z-index: 2000; left: 0; top: 0; width: 100%; height: 100%; background: rgba(0,0,0,0.75); display: flex; align-items: center; justify-content: center; backdrop-filter: blur(4px); padding: 1rem;">
+                    <div class="rp-root">
+                        <div class="rp-machine no-print">
+                            <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:0.55rem;padding:0 0.25rem;">
+                                <span style="font-size:0.75rem;font-weight:800;color:#e2e8f0;letter-spacing:0.04em;">{{ $tenant->name ?? 'Luxeshop' }} POS</span>
+                                <button type="button" onclick="document.getElementById('receipt-modal').remove()" style="background:rgba(255,255,255,0.1);color:#f8fafc;border:1px solid rgba(255,255,255,0.15);border-radius:6px;padding:0.2rem 0.55rem;font-size:0.72rem;font-weight:700;cursor:pointer;">✕ Close</button>
+                            </div>
+                            <div class="rp-screen" style="flex-direction:column;align-items:stretch;gap:0.45rem;">
+                                <div style="display:flex;justify-content:space-between;align-items:center;">
+                                    <span style="font-size:0.75rem;color:#94a3b8;">Receipt #${sale.id}</span>
+                                    <strong style="font-size:0.95rem;color:#34d399;">${posBaseSymbol}${totalVal.toFixed(2)}</strong>
+                                </div>
+                                <div style="display:flex;align-items:center;gap:0.5rem;">
+                                    <span class="rp-spinner" id="rp-spin-${sale.id}"></span>
+                                    <span id="rp-status-${sale.id}" style="font-size:0.76rem;color:#cbd5e1;">Printing your receipt...</span>
+                                </div>
+                            </div>
+                            <div class="rp-slot"></div>
+                        </div>
+                        <div class="rp-output">
+                            <div class="rp-paper rp-paper-anim" id="printable-receipt-area" style="position: relative;">
                         
                         ${mobileStatusHtml}
                         ${receiptStatusBanner}
@@ -1642,11 +1662,19 @@
                                 ✕ Close
                             </button>
                         </div>
+                            </div>
+                        </div>
                     </div>
                 </div>
             `;
 
             document.body.insertAdjacentHTML('beforeend', modalHtml);
+            setTimeout(() => {
+                const sp = document.getElementById('rp-spin-' + sale.id);
+                const st = document.getElementById('rp-status-' + sale.id);
+                if (sp) sp.outerHTML = '<span style="color:#34d399;font-size:0.9rem;">✓</span>';
+                if (st) st.textContent = 'Receipt ready';
+            }, 1450);
         }
 
         function processOfflineCheckout() {
