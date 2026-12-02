@@ -11,6 +11,7 @@ use App\Models\User;
 use App\Services\AfisService;
 use Carbon\Carbon;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use Throwable;
 
@@ -122,6 +123,8 @@ class BiometricAttendanceController extends Controller
             ? ($data['tenant_id'] ?? $linkedUser?->tenant_id)
             : $authUser->tenant_id;
 
+        $imagePath = $this->storePrivateFingerprintImage($imageBase64);
+
         FingerprintTemplate::create([
             'tenant_id' => $tenantId,
             'branch_id' => $data['branch_id'] ?? $linkedUser?->branch_id,
@@ -129,11 +132,66 @@ class BiometricAttendanceController extends Controller
             'person_name' => $data['person_name'],
             'template_base64' => $templateBase64,
             'hash_sha256' => data_get($extracted, 'template.hash_sha256'),
+            'image_path' => $imagePath,
             'is_revoked' => false,
             'enrolled_by' => $authUser->id,
         ]);
 
         return back()->with('success', "Fingerprint enrolled for {$data['person_name']}.");
+    }
+
+    public function showFingerprintImage(FingerprintTemplate $template)
+    {
+        if (auth()->user()->role !== 'superadmin') {
+            abort(403, 'Only superadmins can view stored fingerprint images.');
+        }
+
+        if (!$template->image_path || !Storage::disk('local')->exists($template->image_path)) {
+            abort(404);
+        }
+
+        $bytes = Storage::disk('local')->get($template->image_path);
+        $ext = strtolower(pathinfo($template->image_path, PATHINFO_EXTENSION));
+        $mime = match ($ext) {
+            'bmp' => 'image/bmp',
+            'jpg', 'jpeg' => 'image/jpeg',
+            'webp' => 'image/webp',
+            default => 'image/png',
+        };
+
+        return response($bytes, 200, [
+            'Content-Type' => $mime,
+            'Cache-Control' => 'no-store, private',
+        ]);
+    }
+
+    private function storePrivateFingerprintImage(string $imageBase64): ?string
+    {
+        $clean = str_contains($imageBase64, ',')
+            ? explode(',', $imageBase64, 2)[1]
+            : $imageBase64;
+        $clean = preg_replace('/\s+/', '', trim($clean));
+
+        $rawBytes = base64_decode($clean, true);
+        if ($rawBytes === false || $rawBytes === '') {
+            return null;
+        }
+
+        $ext = 'png';
+        if (str_starts_with($rawBytes, "\x89PNG")) {
+            $ext = 'png';
+        } elseif (str_starts_with($rawBytes, 'BM')) {
+            $ext = 'bmp';
+        } elseif (str_starts_with($rawBytes, "\xFF\xD8\xFF")) {
+            $ext = 'jpg';
+        } elseif (strlen($rawBytes) >= 12 && substr($rawBytes, 0, 4) === 'RIFF' && substr($rawBytes, 8, 4) === 'WEBP') {
+            $ext = 'webp';
+        }
+
+        $path = 'fingerprints/' . Str::uuid()->toString() . '.' . $ext;
+        Storage::disk('local')->put($path, $rawBytes);
+
+        return $path;
     }
 
     public function toggleRevoke(FingerprintTemplate $template)

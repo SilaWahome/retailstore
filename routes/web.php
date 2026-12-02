@@ -162,6 +162,7 @@ Route::middleware(['auth', CheckSubscription::class])->group(function () {
     // Biometrics (AFIS), QR Attendance & Shop Geofence
     Route::get('/attendance/biometrics', [BiometricAttendanceController::class, 'index'])->name('attendance.biometrics.index');
     Route::post('/attendance/biometrics/enroll', [BiometricAttendanceController::class, 'enrollFingerprint'])->name('attendance.biometrics.enroll');
+    Route::get('/attendance/biometrics/{template}/image', [BiometricAttendanceController::class, 'showFingerprintImage'])->name('attendance.biometrics.image');
     Route::post('/attendance/biometrics/{template}/revoke', [BiometricAttendanceController::class, 'toggleRevoke'])->name('attendance.biometrics.revoke');
     Route::post('/attendance/biometrics/fingerprint-clock-in', [BiometricAttendanceController::class, 'fingerprintClockIn'])->name('attendance.biometrics.clock_in');
     Route::post('/attendance/biometrics/branches/{branch}/geofence', [BiometricAttendanceController::class, 'updateBranchGeofence'])->name('attendance.biometrics.geofence');

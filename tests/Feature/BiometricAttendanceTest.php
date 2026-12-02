@@ -11,6 +11,7 @@ use App\Models\User;
 use App\Services\AfisService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\Storage;
 use Mockery;
 use Tests\TestCase;
 
@@ -151,5 +152,69 @@ class BiometricAttendanceTest extends TestCase
         $this->assertNotNull($attendance->check_in);
         $this->assertNotNull($attendance->check_out);
         $this->assertNotNull($attendance->hours_worked);
+    }
+
+    public function test_live_base64_enrollment_saves_private_fingerprint_image_for_superadmin_only(): void
+    {
+        Storage::fake('local');
+
+        $tenant = Tenant::create([
+            'name' => 'Live Scan Store',
+            'business_type' => 'retail',
+            'subscription_status' => 'active',
+        ]);
+
+        $superadmin = User::factory()->create([
+            'tenant_id' => null,
+            'role' => 'superadmin',
+        ]);
+
+        $admin = User::factory()->create([
+            'tenant_id' => $tenant->id,
+            'role' => 'admin',
+        ]);
+
+        $manager = User::factory()->create([
+            'tenant_id' => $tenant->id,
+            'role' => 'manager',
+        ]);
+
+        $mockAfis = Mockery::mock(AfisService::class);
+        $mockAfis->shouldReceive('extract')->once()->andReturn([
+            'template' => [
+                'template_base64' => base64_encode('live-template-bytes'),
+                'hash_sha256' => 'livehash789',
+            ],
+        ]);
+        $this->app->instance(AfisService::class, $mockAfis);
+
+        // Minimal valid 1x1 transparent PNG bytes as data URL
+        $pngBase64 = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=';
+
+        $this->actingAs($manager)
+            ->post(route('attendance.biometrics.enroll'), [
+                'person_name' => 'Live Capture Staff',
+                'image_base64' => $pngBase64,
+            ])
+            ->assertRedirect();
+
+        $template = FingerprintTemplate::where('person_name', 'Live Capture Staff')->first();
+        $this->assertNotNull($template);
+        $this->assertNotNull($template->image_path);
+        $this->assertStringEndsWith('.png', $template->image_path);
+        Storage::disk('local')->assertExists($template->image_path);
+
+        $this->actingAs($superadmin)
+            ->get(route('attendance.biometrics.image', $template))
+            ->assertOk()
+            ->assertHeader('Content-Type', 'image/png');
+
+        $this->actingAs($admin)
+            ->get(route('attendance.biometrics.image', $template))
+            ->assertStatus(403);
+
+        $this->actingAs($manager)
+            ->get(route('attendance.biometrics.image', $template))
+            ->assertStatus(403);
     }
 }

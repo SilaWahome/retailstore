@@ -13,6 +13,7 @@ class FingerprintTemplate extends Model
         'person_name',
         'template_base64',
         'hash_sha256',
+        'image_path',
         'is_revoked',
         'revoked_at',
         'revoked_by',
