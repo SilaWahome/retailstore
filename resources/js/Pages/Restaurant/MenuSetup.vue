@@ -30,8 +30,8 @@
                     </select>
                     <input v-model.number="itemForm.price_ugx" type="number" min="0" required placeholder="Price (UGX)" class="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm" />
                     <select v-model="itemForm.station" class="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm">
-                        <option value="kitchen">Kitchen Station</option>
-                        <option value="bar" :disabled="!canMultiStation">Bar Station {{ !canMultiStation ? '(Pro)' : '' }}</option>
+                        <option value="kitchen">Kitchen Station (Food — Prints KOT)</option>
+                        <option value="bar">Bar / Drinks (Direct Receipt — No Kitchen Ticket)</option>
                         <option value="pastry" :disabled="!canMultiStation">Pastry Station {{ !canMultiStation ? '(Pro)' : '' }}</option>
                     </select>
                     <div v-if="modifierGroups.length" class="space-y-1">
@@ -57,7 +57,17 @@
                         <tbody class="divide-y divide-slate-100">
                             <tr v-for="m in menuItems" :key="m.id">
                                 <td class="px-4 py-3 font-bold">{{ m.name }}</td>
-                                <td class="px-4 py-3 uppercase text-xs font-semibold">{{ m.station }}</td>
+                                <td class="px-4 py-3">
+                                    <select
+                                        :value="m.station"
+                                        @change="changeStation(m, $event.target.value)"
+                                        class="px-2.5 py-1 rounded-lg border border-slate-200 text-xs font-bold uppercase bg-white"
+                                    >
+                                        <option value="kitchen">Kitchen (Food / KOT)</option>
+                                        <option value="bar">Bar / Drinks (No KOT)</option>
+                                        <option value="pastry">Pastry</option>
+                                    </select>
+                                </td>
                                 <td class="px-4 py-3 font-semibold text-emerald-700">UGX {{ Number(m.price_ugx).toLocaleString() }}</td>
                                 <td class="px-4 py-3 text-xs text-slate-500">{{ m.modifier_groups?.map(g => g.name).join(', ') || '-' }}</td>
                             </tr>
@@ -150,6 +160,7 @@
 <script setup>
 import { ref, reactive } from 'vue';
 import { router } from '@inertiajs/vue3';
+import axios from 'axios';
 import HospitalityLayout from '../../Layouts/HospitalityLayout.vue';
 import { appUrl } from '../../utils/url';
 
@@ -189,6 +200,10 @@ const printerForms = reactive({
 });
 
 const submitMenuItem = () => router.post(appUrl('/restaurant/menu-items'), itemForm, { onSuccess: () => { itemForm.name = ''; itemForm.price_ugx = ''; } });
+const changeStation = async (item, station) => {
+    await axios.patch(appUrl(`/restaurant/menu-items/${item.id}/station`), { station });
+    item.station = station;
+};
 const submitModifierGroup = () => router.post(appUrl('/restaurant/modifier-groups'), modForm, { onSuccess: () => { modForm.name = ''; modForm.options = [{ name: '', extra_price: 0 }]; } });
 const submitIngredient = () => router.post(appUrl('/restaurant/ingredients'), ingForm, { onSuccess: () => { ingForm.name = ''; ingForm.stock_qty = 0; } });
 const submitRecipe = () => router.post(appUrl('/restaurant/recipes'), recipeForm, { onSuccess: () => { recipeForm.quantity_required = ''; } });

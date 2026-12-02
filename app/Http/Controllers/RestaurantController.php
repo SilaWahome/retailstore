@@ -51,13 +51,16 @@ class RestaurantController extends Controller
             foreach ($retailProducts as $prod) {
                 $key = mb_strtolower(trim($prod->name));
                 if (!in_array($key, $existingNames, true)) {
+                    $haystack = mb_strtolower(($prod->category ?? '') . ' ' . $prod->name);
+                    $isDrink = (bool) preg_match('/\b(drink|drinks|beverage|beverages|soda|soft\s*drink|water|juice|beer|wine|alcohol|spirit|spirits|liquor|bar|whisky|whiskey|vodka|gin|rum|cocktail|cider)\b/i', $haystack);
+
                     MenuItem::create([
                         'tenant_id' => $tenant->id,
                         'category_id' => $categoriesByName[$prod->category] ?? null,
                         'name' => $prod->name,
                         'description' => $prod->sku ? 'SKU: ' . $prod->sku : null,
                         'price_ugx' => $prod->price,
-                        'station' => 'kitchen',
+                        'station' => $isDrink ? 'bar' : 'kitchen',
                         'is_available' => true,
                     ]);
                     $existingNames[] = $key;
@@ -566,6 +569,21 @@ class RestaurantController extends Controller
         }
 
         return back()->with('success', 'Menu item created.');
+    }
+
+    public function updateMenuItemStation(Request $request, MenuItem $menuItem)
+    {
+        if ($menuItem->tenant_id !== auth()->user()->tenant_id) {
+            abort(403);
+        }
+
+        $data = $request->validate([
+            'station' => 'required|in:kitchen,bar,pastry',
+        ]);
+
+        $menuItem->update(['station' => $data['station']]);
+
+        return response()->json(['menu_item' => $menuItem->fresh()]);
     }
 
     public function storeModifierGroup(Request $request)
