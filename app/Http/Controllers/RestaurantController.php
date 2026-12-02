@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Models\Booking;
 use App\Models\Category;
+use App\Models\Currency;
 use App\Models\DiningArea;
 use App\Models\DiningTable;
 use App\Models\DiningZone;
@@ -17,6 +18,8 @@ use App\Models\MenuRecipe;
 use App\Models\Product;
 use App\Models\RestaurantOrder;
 use App\Models\RestaurantOrderItem;
+use App\Models\Sale;
+use App\Models\SaleItem;
 use App\Models\StationPrinter;
 use App\Services\EscPosService;
 use Illuminate\Http\Request;
@@ -467,6 +470,7 @@ class RestaurantController extends Controller
         ]);
 
         DB::transaction(function () use ($request, $order) {
+            $wasAlreadyPaid = $order->payment_status === 'paid';
             $newPaid = (float) $order->paid_amount_ugx + (float) $request->paid_amount_ugx;
             $isFullyPaid = $newPaid >= (float) $order->total_amount_ugx;
 
@@ -477,6 +481,10 @@ class RestaurantController extends Controller
                 'status' => $isFullyPaid ? 'paid' : $order->status,
                 'closed_at' => $isFullyPaid ? now() : null,
             ]);
+
+            if ($isFullyPaid && !$wasAlreadyPaid) {
+                $this->recordOrderAsSale($order, $request->payment_method, $newPaid);
+            }
 
             if ($isFullyPaid && $order->table) {
                 $order->table->update([
@@ -593,10 +601,11 @@ class RestaurantController extends Controller
             $item->modifierGroups()->sync($data['modifier_group_ids']);
         }
 
-        if ($request->hasFile('image')) {
-            $imagePath = $request->file('image')->store('products', 'public');
-            $this->syncMenuItemImageToProduct($item, $imagePath);
-        }
+        $imagePath = $request->hasFile('image')
+            ? $request->file('image')->store('products', 'public')
+            : null;
+
+        $this->syncMenuItemToProduct($item, $imagePath);
 
         return back()->with('success', 'Menu item created.');
     }
@@ -612,7 +621,7 @@ class RestaurantController extends Controller
         ]);
 
         $imagePath = $request->file('image')->store('products', 'public');
-        $this->syncMenuItemImageToProduct($menuItem, $imagePath);
+        $this->syncMenuItemToProduct($menuItem, $imagePath);
 
         return response()->json(['image_path' => $imagePath]);
     }
@@ -635,18 +644,20 @@ class RestaurantController extends Controller
         }
     }
 
-    private function syncMenuItemImageToProduct(MenuItem $item, string $imagePath): void
+    private function syncMenuItemToProduct(MenuItem $item, ?string $imagePath = null): Product
     {
         $existing = Product::where('tenant_id', $item->tenant_id)
             ->whereRaw('LOWER(TRIM(name)) = ?', [mb_strtolower(trim($item->name))])
             ->first();
 
         if ($existing) {
-            $existing->update(['image_path' => $imagePath]);
-            return;
+            if ($imagePath !== null) {
+                $existing->update(['image_path' => $imagePath]);
+            }
+            return $existing;
         }
 
-        Product::create([
+        return Product::create([
             'tenant_id' => $item->tenant_id,
             'name' => $item->name,
             'category' => $item->category?->name ?? 'General',
@@ -660,6 +671,61 @@ class RestaurantController extends Controller
             'is_active' => true,
             'image_path' => $imagePath,
         ]);
+    }
+
+    private function recordOrderAsSale(RestaurantOrder $order, string $paymentMethod, float $amountPaid): void
+    {
+        $order->loadMissing(['items.menuItem.category', 'table']);
+        $baseCurrency = Currency::getBaseCurrency($order->tenant_id);
+        $total = (float) $order->total_amount_ugx;
+
+        $sale = Sale::create([
+            'tenant_id' => $order->tenant_id,
+            'branch_id' => session('active_branch_id') ?? auth()->user()?->branch_id,
+            'user_id' => $order->server_id ?? auth()->id(),
+            'customer_name' => $order->table ? ('Table ' . $order->table->table_number) : ('Restaurant Order #' . $order->id),
+            'subtotal' => $order->subtotal_ugx,
+            'discount' => $order->discount_ugx ?? 0,
+            'tax' => $order->tax_ugx,
+            'total' => $total,
+            'currency_code' => $baseCurrency?->code ?? 'UGX',
+            'exchange_rate' => 1,
+            'amount_paid' => $amountPaid,
+            'change_amount' => max(0, $amountPaid - $total),
+            'payment_method' => $paymentMethod,
+            'payment_status' => 'paid',
+        ]);
+
+        foreach ($order->items as $orderItem) {
+            if ($orderItem->menuItem) {
+                $product = $this->syncMenuItemToProduct($orderItem->menuItem);
+            } else {
+                $product = Product::firstOrCreate(
+                    ['tenant_id' => $order->tenant_id, 'name' => $orderItem->item_name],
+                    [
+                        'category' => 'Food',
+                        'sold_by' => 'unit',
+                        'base_unit' => 'pcs',
+                        'sku' => 'MENU-' . strtoupper(substr(md5($orderItem->item_name), 0, 8)),
+                        'price' => $orderItem->unit_price_ugx,
+                        'cost' => 0,
+                        'quantity' => 0,
+                        'low_stock_threshold' => 0,
+                        'is_active' => true,
+                    ]
+                );
+            }
+
+            SaleItem::create([
+                'sale_id' => $sale->id,
+                'product_id' => $product->id,
+                'quantity' => $orderItem->qty,
+                'unit_label' => 'pcs',
+                'portion_label' => null,
+                'price' => $orderItem->unit_price_ugx,
+                'total' => $orderItem->line_total_ugx,
+            ]);
+        }
     }
 
     public function updateMenuItemStation(Request $request, MenuItem $menuItem)

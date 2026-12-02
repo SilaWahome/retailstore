@@ -67,18 +67,42 @@
                         <tbody class="divide-y divide-slate-100">
                             <tr v-for="m in menuItems" :key="m.id">
                                 <td class="px-4 py-3">
-                                    <label class="inline-flex items-center gap-2 cursor-pointer group" title="Click to upload or change photo">
-                                        <img
-                                            v-if="m.image_path"
-                                            :src="appUrl('/storage/' + m.image_path)"
-                                            :alt="m.name"
-                                            class="w-10 h-10 rounded-full object-cover border border-slate-200"
-                                        />
-                                        <span v-else class="w-10 h-10 rounded-full bg-slate-100 border border-dashed border-slate-300 flex items-center justify-center text-xs text-slate-500 group-hover:border-emerald-500">
-                                            📷
-                                        </span>
-                                        <input type="file" accept="image/*" class="hidden" @change="uploadItemImage(m, $event)" />
-                                    </label>
+                                    <div class="flex items-center gap-2">
+                                        <label class="inline-flex items-center gap-2 cursor-pointer group" title="Click to choose a photo">
+                                            <img
+                                                v-if="pendingImages[m.id]?.previewUrl || m.image_path"
+                                                :src="pendingImages[m.id]?.previewUrl || appUrl('/storage/' + m.image_path)"
+                                                :alt="m.name"
+                                                class="w-10 h-10 rounded-full object-cover border border-slate-200"
+                                            />
+                                            <span v-else class="w-10 h-10 rounded-full bg-slate-100 border border-dashed border-slate-300 flex items-center justify-center text-xs text-slate-500 group-hover:border-emerald-500">
+                                                📷
+                                            </span>
+                                            <input type="file" accept="image/*" class="hidden" @change="selectItemImage(m, $event)" />
+                                        </label>
+
+                                        <template v-if="pendingImages[m.id]">
+                                            <button
+                                                type="button"
+                                                @click="saveItemImage(m)"
+                                                :disabled="pendingImages[m.id].saving"
+                                                class="px-2.5 py-1 rounded-lg bg-emerald-600 text-white text-xs font-bold hover:bg-emerald-700 disabled:opacity-50"
+                                            >
+                                                {{ pendingImages[m.id].saving ? 'Saving...' : 'Save Photo' }}
+                                            </button>
+                                            <button
+                                                type="button"
+                                                @click="cancelItemImage(m.id)"
+                                                :disabled="pendingImages[m.id].saving"
+                                                class="px-2 py-1 rounded-lg border border-slate-200 text-slate-600 text-xs font-bold hover:bg-slate-50"
+                                                title="Cancel"
+                                            >
+                                                ✕
+                                            </button>
+                                        </template>
+                                        <span v-else-if="savedImageId === m.id" class="text-[11px] font-bold text-emerald-600">Saved</span>
+                                    </div>
+                                    <p v-if="imageErrors[m.id]" class="text-[11px] text-rose-600 mt-1">{{ imageErrors[m.id] }}</p>
                                 </td>
                                 <td class="px-4 py-3 font-bold">{{ m.name }}</td>
                                 <td class="px-4 py-3">
@@ -223,19 +247,63 @@ const printerForms = reactive({
     }
 });
 
+const pendingImages = reactive({});
+const imageErrors = reactive({});
+const savedImageId = ref(null);
+
 const submitMenuItem = () => router.post(appUrl('/restaurant/menu-items'), itemForm, {
     forceFormData: true,
     onSuccess: () => { itemForm.name = ''; itemForm.price_ugx = ''; itemForm.image = null; }
 });
-const uploadItemImage = async (item, event) => {
+
+const selectItemImage = (item, event) => {
     const file = event.target.files?.[0];
     if (!file) return;
-    const fd = new FormData();
-    fd.append('image', file);
-    const { data } = await axios.post(appUrl(`/restaurant/menu-items/${item.id}/image`), fd, {
-        headers: { 'Content-Type': 'multipart/form-data' }
-    });
-    item.image_path = data.image_path;
+
+    if (pendingImages[item.id]?.previewUrl) {
+        URL.revokeObjectURL(pendingImages[item.id].previewUrl);
+    }
+
+    delete imageErrors[item.id];
+    pendingImages[item.id] = {
+        file,
+        previewUrl: URL.createObjectURL(file),
+        saving: false,
+    };
+    event.target.value = '';
+};
+
+const cancelItemImage = (itemId) => {
+    if (pendingImages[itemId]?.previewUrl) {
+        URL.revokeObjectURL(pendingImages[itemId].previewUrl);
+    }
+    delete pendingImages[itemId];
+    delete imageErrors[itemId];
+};
+
+const saveItemImage = async (item) => {
+    const pending = pendingImages[item.id];
+    if (!pending?.file) return;
+
+    pending.saving = true;
+    delete imageErrors[item.id];
+
+    try {
+        const fd = new FormData();
+        fd.append('image', pending.file);
+        const { data } = await axios.post(appUrl(`/restaurant/menu-items/${item.id}/image`), fd, {
+            headers: { 'Content-Type': 'multipart/form-data' }
+        });
+        item.image_path = data.image_path;
+        cancelItemImage(item.id);
+        savedImageId.value = item.id;
+        setTimeout(() => {
+            if (savedImageId.value === item.id) savedImageId.value = null;
+        }, 2500);
+    } catch (err) {
+        pending.saving = false;
+        imageErrors[item.id] = err.response?.data?.errors?.image?.[0] || err.response?.data?.message || 'Failed to save image.';
+    }
 };
 const changeStation = async (item, station) => {
     await axios.patch(appUrl(`/restaurant/menu-items/${item.id}/station`), { station });
