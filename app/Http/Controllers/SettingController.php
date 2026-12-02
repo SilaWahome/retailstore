@@ -46,6 +46,7 @@ class SettingController extends Controller
             'location' => 'nullable|string|max:191',
             'tax_rate' => 'nullable|numeric|min:0|max:100',
             'brand_color' => ['nullable', 'regex:/^#[0-9A-Fa-f]{6}$/'],
+            'brand_secondary_color' => ['nullable', 'regex:/^#[0-9A-Fa-f]{6}$/'],
             'logo' => 'nullable|image|mimes:jpeg,png,jpg,svg,gif,webp|max:2048',
         ]);
 
@@ -65,6 +66,7 @@ class SettingController extends Controller
             'location' => $request->location,
             'tax_rate' => (float)$request->tax_rate,
             'brand_color' => $request->brand_color ?: ($tenant->brand_color ?: '#8b5cf6'),
+            'brand_secondary_color' => $request->brand_secondary_color ?: ($tenant->brand_secondary_color ?: '#f59e0b'),
             'logo' => $logoPath,
         ]);
 

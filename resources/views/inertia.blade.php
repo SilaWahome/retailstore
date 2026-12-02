@@ -23,15 +23,26 @@
         $brandColor = (Auth::check() && Auth::user()->tenant && Auth::user()->tenant->brand_color)
             ? Auth::user()->tenant->brand_color
             : '#10b981';
+        $brandSecondary = (Auth::check() && Auth::user()->tenant && Auth::user()->tenant->brand_secondary_color)
+            ? Auth::user()->tenant->brand_secondary_color
+            : '#f59e0b';
     @endphp
     <style>
         :root {
             --brand-primary: {{ $brandColor }};
+            --brand-secondary: {{ $brandSecondary }};
         }
         .bg-emerald-600 { background-color: var(--brand-primary) !important; }
         .hover\:bg-emerald-700:hover { background-color: color-mix(in srgb, var(--brand-primary) 88%, black) !important; }
         .text-emerald-700 { color: var(--brand-primary) !important; }
         .border-emerald-500 { border-color: var(--brand-primary) !important; }
+        .bg-brand-primary { background-color: var(--brand-primary) !important; }
+        .bg-brand-primary-soft { background-color: color-mix(in srgb, var(--brand-primary) 12%, transparent) !important; }
+        .border-brand-primary { border-color: var(--brand-primary) !important; }
+        .text-brand-primary { color: var(--brand-primary) !important; }
+        .bg-brand-secondary { background-color: var(--brand-secondary) !important; }
+        .bg-brand-secondary-soft { background-color: color-mix(in srgb, var(--brand-secondary) 14%, transparent) !important; }
+        .text-brand-secondary { color: var(--brand-secondary) !important; }
     </style>
     @inertiaHead
 </head>

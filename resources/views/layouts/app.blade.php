@@ -29,12 +29,16 @@
         $brandColor = (Auth::check() && Auth::user()->tenant && Auth::user()->tenant->brand_color)
             ? Auth::user()->tenant->brand_color
             : '#8b5cf6';
+        $brandSecondary = (Auth::check() && Auth::user()->tenant && Auth::user()->tenant->brand_secondary_color)
+            ? Auth::user()->tenant->brand_secondary_color
+            : '#f59e0b';
     @endphp
     <style>
         :root, :root.dark, :root.light-theme, html.light-theme, html.light {
             --primary: {{ $brandColor }} !important;
             --primary-hover: color-mix(in srgb, {{ $brandColor }} 85%, white) !important;
             --primary-glow: color-mix(in srgb, {{ $brandColor }} 32%, transparent) !important;
+            --accent-amber: {{ $brandSecondary }} !important;
         }
     </style>
     

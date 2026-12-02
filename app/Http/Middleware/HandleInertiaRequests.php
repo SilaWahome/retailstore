@@ -33,6 +33,7 @@ class HandleInertiaRequests extends Middleware
                     'name' => $tenant->name,
                     'business_name' => $tenant->business_name,
                     'brand_color' => $tenant->brand_color ?: '#10b981',
+                    'brand_secondary_color' => $tenant->brand_secondary_color ?: '#f59e0b',
                     'location' => $tenant->location,
                     'phone' => $tenant->phone,
                     'business_type' => $tenant->business_type,

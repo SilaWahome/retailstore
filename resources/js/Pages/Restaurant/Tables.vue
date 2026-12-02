@@ -117,86 +117,119 @@
             </div>
         </div>
 
-        <!-- VIEW 2: 3-COLUMN LIONPOS ORDER TERMINAL -->
-        <div v-else class="flex flex-col lg:flex-row h-[calc(100vh-4rem)] overflow-hidden print:hidden">
-            <!-- Col 1: Categories Sidebar -->
-            <aside class="w-full lg:w-52 bg-white border-b lg:border-b-0 lg:border-r border-slate-200 p-3 flex lg:flex-col gap-1.5 overflow-x-auto lg:overflow-y-auto shrink-0">
-                <button
-                    @click="activeTable = null"
-                    class="px-3.5 py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-sm text-left shrink-0 lg:mb-2"
-                >
-                    ← Floor Plan
-                </button>
-                <button
-                    @click="selectedCategoryId = null"
-                    class="px-3.5 py-3 rounded-xl text-sm font-bold text-left whitespace-nowrap transition"
-                    :class="selectedCategoryId === null ? 'bg-slate-900 text-white' : 'text-slate-600 hover:bg-slate-100'"
-                >
-                    All Menu Items
-                </button>
-                <button
-                    v-for="cat in categories"
-                    :key="cat.id"
-                    @click="selectedCategoryId = cat.id"
-                    class="px-3.5 py-3 rounded-xl text-sm font-bold text-left whitespace-nowrap transition"
-                    :class="selectedCategoryId === cat.id ? 'bg-slate-900 text-white' : 'text-slate-600 hover:bg-slate-100'"
-                >
-                    {{ cat.name }}
-                </button>
-            </aside>
-
-            <!-- Col 2: Menu Item Grid -->
-            <section class="flex-1 p-4 overflow-y-auto bg-slate-50">
-                <div class="flex items-center justify-between gap-3 mb-4">
-                    <input
-                        v-model="searchQuery"
-                        type="text"
-                        placeholder="Search product, dish, or drink..."
-                        class="w-full max-w-md px-4 py-2.5 rounded-xl border border-slate-200 bg-white text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500"
-                    />
-                    <div class="text-xs font-semibold text-slate-500 hidden sm:block">
-                        {{ filteredMenuItems.length }} items
+        <!-- VIEW 2: MODERN 2-PANE RESTAURANT POS (Matches Brand Theme Combo) -->
+        <div v-else class="flex flex-col lg:flex-row h-[calc(100vh-3.5rem)] lg:h-screen overflow-hidden print:hidden bg-slate-50">
+            <!-- Center: Top Bar + Category Icon Cards + Menu Grid -->
+            <section class="flex-1 flex flex-col min-w-0 overflow-hidden">
+                <!-- Search & Back Header -->
+                <div class="bg-white border-b border-slate-200 px-4 lg:px-6 py-3 flex flex-wrap items-center justify-between gap-3 shrink-0">
+                    <div class="flex items-center gap-3 flex-1 min-w-[220px]">
+                        <button
+                            @click="activeTable = null"
+                            class="min-h-[40px] px-3.5 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-xs shrink-0 active:scale-95 touch-manipulation"
+                        >
+                            ← Floor Plan
+                        </button>
+                        <div class="relative flex-1 max-w-md">
+                            <input
+                                v-model="searchQuery"
+                                type="text"
+                                placeholder="Search product, dish, or drink..."
+                                class="w-full pl-4 pr-4 py-2.5 rounded-xl border border-slate-200 bg-slate-50 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                            />
+                        </div>
+                    </div>
+                    <div class="flex items-center gap-2 text-xs font-semibold text-slate-500">
+                        <span class="px-2.5 py-1 rounded-full bg-slate-100 text-slate-700 font-bold">{{ filteredMenuItems.length }} items</span>
                     </div>
                 </div>
 
-                <div class="grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-4 gap-3.5">
-                    <button
-                        v-for="item in filteredMenuItems"
-                        :key="item.id"
-                        @click="handleMenuItemClick(item)"
-                        class="p-3.5 bg-white rounded-2xl border border-slate-200 shadow-sm hover:border-emerald-500 active:scale-95 transition text-left flex flex-col justify-between min-h-[112px]"
-                    >
-                        <div>
-                            <img
-                                v-if="item.image_path"
-                                :src="appUrl('/storage/' + item.image_path)"
-                                :alt="item.name"
-                                class="w-full h-24 object-cover rounded-xl mb-2.5 bg-slate-100"
-                                loading="lazy"
-                            />
-                            <div class="flex items-start justify-between gap-2">
-                                <span class="font-bold text-slate-900 text-sm leading-snug">{{ item.name }}</span>
-                                <span
-                                    class="text-[10px] font-bold uppercase px-1.5 py-0.5 rounded bg-slate-100 text-slate-500 shrink-0"
-                                >
-                                    {{ item.station }}
-                                </span>
+                <!-- Scrollable Menu Body -->
+                <div class="flex-1 overflow-y-auto p-4 lg:p-6 space-y-5">
+                    <!-- Category Icon Cards -->
+                    <div>
+                        <div class="text-xs font-extrabold uppercase tracking-wider text-slate-400 mb-2.5">Category</div>
+                        <div class="flex gap-2.5 overflow-x-auto pb-1">
+                            <button
+                                @click="selectedCategoryId = null"
+                                class="min-w-[92px] px-3.5 py-3 rounded-2xl border text-center transition shrink-0 active:scale-95 touch-manipulation flex flex-col items-center gap-1.5"
+                                :class="selectedCategoryId === null ? 'border-brand-primary bg-brand-primary-soft text-brand-primary shadow-sm' : 'bg-white border-slate-200 text-slate-600 hover:border-slate-300'"
+                            >
+                                <span class="text-lg">🍽️</span>
+                                <span class="text-xs font-bold whitespace-nowrap">All Menu</span>
+                            </button>
+                            <button
+                                v-for="cat in categories"
+                                :key="cat.id"
+                                @click="selectedCategoryId = cat.id"
+                                class="min-w-[92px] px-3.5 py-3 rounded-2xl border text-center transition shrink-0 active:scale-95 touch-manipulation flex flex-col items-center gap-1.5"
+                                :class="selectedCategoryId === cat.id ? 'border-brand-primary bg-brand-primary-soft text-brand-primary shadow-sm' : 'bg-white border-slate-200 text-slate-600 hover:border-slate-300'"
+                            >
+                                <span class="text-lg">{{ categoryIcon(cat.name) }}</span>
+                                <span class="text-xs font-bold whitespace-nowrap">{{ cat.name }}</span>
+                            </button>
+                        </div>
+                    </div>
+
+                    <!-- Special Menu Grid -->
+                    <div>
+                        <div class="flex items-center justify-between mb-3">
+                            <h2 class="text-sm font-extrabold text-slate-800">Menu Items</h2>
+                        </div>
+                        <div class="grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-4 gap-3.5">
+                            <div
+                                v-for="item in filteredMenuItems"
+                                :key="item.id"
+                                class="p-3.5 bg-white rounded-2xl border border-slate-200/90 shadow-sm hover:border-brand-primary hover:shadow-md transition flex flex-col justify-between text-center"
+                            >
+                                <div class="flex flex-col items-center">
+                                    <img
+                                        v-if="item.image_path"
+                                        :src="appUrl('/storage/' + item.image_path)"
+                                        :alt="item.name"
+                                        class="w-20 h-20 object-cover rounded-full mb-2.5 border border-slate-100 shadow-sm bg-slate-100"
+                                        loading="lazy"
+                                    />
+                                    <div
+                                        v-else
+                                        class="w-16 h-16 rounded-full mb-2.5 flex items-center justify-center text-xl font-extrabold bg-slate-100 text-slate-600"
+                                    >
+                                        {{ item.station === 'bar' ? '🥤' : '🍲' }}
+                                    </div>
+                                    <div class="font-bold text-slate-900 text-sm leading-snug line-clamp-2">{{ item.name }}</div>
+                                    <div class="mt-1 flex items-center justify-center gap-1.5">
+                                        <span
+                                            class="text-[10px] font-bold uppercase px-1.5 py-0.5 rounded-full"
+                                            :class="item.station === 'bar' ? 'bg-amber-100 text-amber-800' : 'bg-slate-100 text-slate-600'"
+                                        >
+                                            {{ item.station === 'bar' ? 'Direct' : item.station }}
+                                        </span>
+                                        <span v-if="item.modifier_groups?.length" class="text-[10px] font-semibold text-amber-600">
+                                            +Opts
+                                        </span>
+                                    </div>
+                                </div>
+                                <div class="mt-3 space-y-2">
+                                    <div class="font-extrabold text-slate-900 text-sm">{{ formatUgx(item.price_ugx) }}</div>
+                                    <button
+                                        type="button"
+                                        @click="handleMenuItemClick(item)"
+                                        class="w-full min-h-[38px] py-1.5 px-3 rounded-full bg-brand-primary text-white font-extrabold text-xs tracking-wide shadow-sm hover:opacity-90 active:scale-95 touch-manipulation transition"
+                                    >
+                                        + ADD
+                                    </button>
+                                </div>
                             </div>
                         </div>
-                        <div class="mt-3 flex items-center justify-between">
-                            <span class="font-extrabold text-emerald-700 text-sm">{{ formatUgx(item.price_ugx) }}</span>
-                            <span v-if="item.modifier_groups?.length" class="text-[10px] font-semibold text-amber-600">
-                                + Modifiers
-                            </span>
-                        </div>
-                    </button>
+                    </div>
                 </div>
             </section>
 
-            <!-- Col 3: Active Ticket Sidebar -->
-            <aside class="w-full lg:w-96 bg-white border-t lg:border-t-0 lg:border-l border-slate-200 flex flex-col shrink-0">
+            <!-- Right: Order Details Panel -->
+            <aside class="w-full lg:w-[390px] bg-white border-t lg:border-t-0 lg:border-l border-slate-200 flex flex-col shrink-0">
                 <div class="p-4 border-b border-slate-200 flex items-center justify-between">
                     <div>
+                        <div class="text-[11px] font-bold uppercase tracking-wider text-slate-400">Order Details</div>
                         <h2 class="font-extrabold text-lg text-slate-900">Table {{ activeTable.table_number }}</h2>
                         <p class="text-xs text-slate-500">
                             {{ activeOrder ? `Order #${activeOrder.id} • ${activeOrder.status.toUpperCase()}` : 'New Open Ticket' }}
@@ -213,19 +246,23 @@
 
                 <!-- Ticket Lines -->
                 <div class="flex-1 overflow-y-auto p-4 space-y-4">
-                    <!-- Fired Items (Already in DB) -->
+                    <!-- Fired / Running Order Items -->
                     <div v-if="activeOrder?.items?.length">
-                        <div class="text-[11px] font-bold uppercase tracking-wider text-slate-400 mb-2">Fired to Kitchen</div>
+                        <div class="text-[11px] font-bold uppercase tracking-wider text-slate-400 mb-2">Running Table Orders</div>
                         <div class="space-y-2">
                             <div
-                                v-for="line in activeOrder.items"
+                                v-for="(line, idx) in activeOrder.items"
                                 :key="'fired-' + line.id"
-                                class="flex justify-between items-start text-sm bg-slate-50 p-2.5 rounded-xl"
+                                class="flex justify-between items-start text-sm bg-slate-50 p-2.5 rounded-xl border border-slate-100"
                             >
                                 <div>
                                     <div class="font-semibold text-slate-800">
+                                        <span class="text-xs font-extrabold text-slate-400 mr-1">{{ idx + 1 }}.</span>
                                         {{ line.quantity }}x {{ line.item_name }}
-                                        <span class="text-[10px] font-bold px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 ml-1">
+                                        <span
+                                            class="text-[10px] font-bold px-1.5 py-0.5 rounded ml-1"
+                                            :class="line.status === 'served' ? 'bg-emerald-100 text-emerald-700' : 'bg-amber-100 text-amber-800'"
+                                        >
                                             {{ line.status }}
                                         </span>
                                     </div>
@@ -245,12 +282,12 @@
 
                     <!-- Pending Items (Not Yet Fired) -->
                     <div v-if="pendingCart.length">
-                        <div class="text-[11px] font-bold uppercase tracking-wider text-emerald-600 mb-2">Pending (Ready to Fire)</div>
+                        <div class="text-[11px] font-bold uppercase tracking-wider text-brand-primary mb-2">New Items (Ready)</div>
                         <div class="space-y-2">
                             <div
                                 v-for="(line, idx) in pendingCart"
                                 :key="'pend-' + idx"
-                                class="flex justify-between items-start text-sm bg-emerald-50/60 border border-emerald-200 p-2.5 rounded-xl"
+                                class="flex justify-between items-start text-sm bg-brand-primary-soft border border-brand-primary/30 p-2.5 rounded-xl"
                             >
                                 <div class="flex-1 pr-2">
                                     <div class="font-bold text-slate-900">{{ line.quantity }}x {{ line.name }}</div>
@@ -274,7 +311,7 @@
                     </div>
 
                     <div v-if="!activeOrder?.items?.length && !pendingCart.length" class="text-center py-10 text-slate-400 text-sm">
-                        Tap menu items on the left to add them to this ticket.
+                        Tap <strong>+ ADD</strong> on any item to build this table's order.
                     </div>
                 </div>
 
@@ -289,7 +326,7 @@
                             <span>Tax ({{ taxRate }}%)</span>
                             <span class="font-semibold">{{ formatUgx(combinedTax) }}</span>
                         </div>
-                        <div class="flex justify-between text-lg font-extrabold text-slate-900 pt-1 border-t border-slate-200">
+                        <div class="flex justify-between text-lg font-extrabold text-slate-900 pt-1.5 border-t border-slate-200">
                             <span>Total</span>
                             <span>{{ formatUgx(combinedTotal) }}</span>
                         </div>
@@ -299,37 +336,39 @@
                         <button
                             @click="fireOrder(false)"
                             :disabled="isSubmitting"
-                            class="w-full py-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 active:scale-[0.99] touch-manipulation text-white font-extrabold text-sm shadow-sm disabled:opacity-50"
+                            class="w-full py-3 rounded-full bg-brand-secondary hover:opacity-90 active:scale-[0.99] touch-manipulation text-white font-extrabold text-xs tracking-wide shadow-sm disabled:opacity-50"
                         >
                             {{ isSubmitting ? 'Sending...' : 'SEND TO KITCHEN (KOT)' }}
                         </button>
                         <button
                             @click="fireOrder(true)"
                             :disabled="isSubmitting"
-                            class="w-full py-2.5 rounded-xl bg-amber-600 hover:bg-amber-700 active:scale-[0.99] touch-manipulation text-white font-extrabold text-xs shadow-sm disabled:opacity-50"
+                            class="w-full py-2.5 rounded-full bg-slate-800 hover:bg-slate-900 active:scale-[0.99] touch-manipulation text-white font-extrabold text-xs shadow-sm disabled:opacity-50"
                         >
-                            {{ isSubmitting ? 'Adding...' : 'ADD DIRECT / NO KITCHEN (DRINKS & BAR)' }}
+                            {{ isSubmitting ? 'Adding...' : 'ADD DIRECT / NO KITCHEN (DRINKS)' }}
                         </button>
                     </div>
 
-                    <div v-if="activeOrder" class="grid grid-cols-3 gap-2">
-                        <button
-                            @click="showSplitModal = true"
-                            class="py-2.5 rounded-xl bg-white border border-slate-300 text-slate-700 font-bold text-xs hover:bg-slate-100"
-                        >
-                            Split Bill
-                        </button>
-                        <button
-                            @click="printCustomerBill"
-                            class="py-2.5 rounded-xl bg-sky-600 text-white font-bold text-xs hover:bg-sky-700"
-                        >
-                            Print Bill
-                        </button>
+                    <div v-if="activeOrder" class="space-y-2">
+                        <div class="grid grid-cols-2 gap-2">
+                            <button
+                                @click="printCustomerBill"
+                                class="py-2.5 rounded-full bg-white border border-slate-300 text-slate-700 font-bold text-xs hover:bg-slate-100 active:scale-95 touch-manipulation"
+                            >
+                                🖨️ Print Bill
+                            </button>
+                            <button
+                                @click="showSplitModal = true"
+                                class="py-2.5 rounded-full bg-white border border-slate-300 text-slate-700 font-bold text-xs hover:bg-slate-100 active:scale-95 touch-manipulation"
+                            >
+                                Split Bill
+                            </button>
+                        </div>
                         <button
                             @click="showSettleModal = true"
-                            class="py-2.5 rounded-xl bg-slate-900 text-white font-bold text-xs hover:bg-slate-800"
+                            class="w-full py-3 rounded-full bg-brand-primary text-white font-extrabold text-sm shadow-sm hover:opacity-90 active:scale-[0.99] touch-manipulation"
                         >
-                            Settle / Pay
+                            Charge {{ formatUgx(combinedTotal) }}
                         </button>
                     </div>
                 </div>
@@ -694,6 +733,15 @@ const showTableModal = ref(false);
 const newTable = ref({ area_id: props.areas?.[0]?.id || '', table_number: '', seating_capacity: 4, shape: 'square', has_floral: false });
 
 const formatUgx = (val) => 'UGX ' + Math.round(Number(val || 0)).toLocaleString();
+
+const categoryIcon = (name) => {
+    const n = (name || '').toLowerCase();
+    if (n.includes('food') || n.includes('meal') || n.includes('lunch') || n.includes('dinner')) return '🍛';
+    if (n.includes('drink') || n.includes('beverage') || n.includes('soda') || n.includes('juice')) return '🥤';
+    if (n.includes('alcohol') || n.includes('bar') || n.includes('wine') || n.includes('beer')) return '🍷';
+    if (n.includes('snack') || n.includes('pastry') || n.includes('cake') || n.includes('pizza')) return '🍕';
+    return '🍴';
+};
 
 const filteredMenuItems = computed(() => {
     return props.menuItems.filter(item => {
