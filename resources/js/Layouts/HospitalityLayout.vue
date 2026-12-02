@@ -148,9 +148,13 @@
                             <svg class="w-4 h-4 text-slate-400 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8"><path stroke-linecap="round" stroke-linejoin="round" d="M12 8c-1.657 0-3 .895-3 2s1.343 2 3 2 3 .895 3 2-1.343 2-3 2m0-8V6m0 12v-2"/></svg>
                             <span>Daily Expenses</span>
                         </a>
-                        <a v-if="isAdmin" :href="appUrl('/users')" class="min-h-[38px] flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-[13px] font-medium text-slate-300 hover:bg-slate-800 hover:text-white active:scale-[0.98] touch-manipulation transition">
+                        <a v-if="isAdminOrManager" :href="appUrl('/users')" class="min-h-[38px] flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-[13px] font-medium text-slate-300 hover:bg-slate-800 hover:text-white active:scale-[0.98] touch-manipulation transition">
                             <svg class="w-4 h-4 text-slate-400 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8"><path stroke-linecap="round" stroke-linejoin="round" d="M17 20h5v-2a3 3 0 00-5.356-1.857M17 20H7m10 0v-2c0-.656-.126-1.283-.356-1.857M7 20H2v-2a3 3 0 015.356-1.857M7 20v-2c0-.656.126-1.283.356-1.857m0 0a5.002 5.002 0 019.288 0M15 7a3 3 0 11-6 0 3 3 0 016 0z"/></svg>
                             <span>Staff & Users</span>
+                        </a>
+                        <a v-if="isAdminOrManager" :href="appUrl('/attendance/biometrics')" class="min-h-[38px] flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-[13px] font-medium text-slate-300 hover:bg-slate-800 hover:text-white active:scale-[0.98] touch-manipulation transition">
+                            <svg class="w-4 h-4 text-slate-400 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8"><path stroke-linecap="round" stroke-linejoin="round" d="M12 11c0 1.657-1.343 3-3 3m6-3a3 3 0 10-6 0v3m9-3a6 6 0 10-12 0v3m15-3a9 9 0 10-18 0v3m7 5h4"/></svg>
+                            <span>Biometrics & QR</span>
                         </a>
                         <a v-if="isAdmin" :href="appUrl('/branches')" class="min-h-[38px] flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-[13px] font-medium text-slate-300 hover:bg-slate-800 hover:text-white active:scale-[0.98] touch-manipulation transition">
                             <svg class="w-4 h-4 text-slate-400 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8"><path stroke-linecap="round" stroke-linejoin="round" d="M19 21V5a2 2 0 00-2-2H7a2 2 0 00-2 2v16m14 0h2m-2 0h-5m-9 0H3m2 0h5M9 7h1m-1 4h1m4-4h1m-1 4h1m-5 10v-5a1 1 0 011-1h2a1 1 0 011 1v5m-4 0h4"/></svg>

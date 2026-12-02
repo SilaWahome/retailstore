@@ -40,7 +40,7 @@ class AppServiceProvider extends ServiceProvider
         });
 
         Gate::define('manage-users', function (User $user) {
-            return $user->role === 'admin';
+            return in_array($user->role, ['superadmin', 'admin', 'manager'], true);
         });
 
         Gate::define('view-reports', function (User $user) {

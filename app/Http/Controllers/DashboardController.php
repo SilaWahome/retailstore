@@ -792,18 +792,21 @@ class DashboardController extends Controller
                     ]);
                 }
             } elseif ($reportType === 'attendance_report') {
-                fputcsv($file, ['Date', 'Staff Member', 'Check In Time', 'Check Out Time', 'Shift Status']);
+                fputcsv($file, ['Date', 'Staff Member', 'Check In Time', 'Clock-In Method', 'Shift Started', 'Check Out Time', 'Hours Worked', 'Shift Status']);
                 
-                $query = \App\Models\Attendance::with('user');
+                $query = \App\Models\Attendance::with(['user', 'fingerprintTemplate']);
                 if ($startDate && $endDate) $query->whereBetween('date', [$startDate->toDateString(), $endDate->toDateString()]);
                 if ($request->filled('seller_id')) $query->where('user_id', $request->seller_id);
                 
                 foreach ($query->orderByDesc('date')->orderByDesc('check_in')->get() as $row) {
                     fputcsv($file, [
                         $row->date,
-                        $row->user->name,
+                        $row->user?->name ?? $row->fingerprintTemplate?->person_name ?? 'Staff',
                         $row->check_in,
+                        $row->clock_in_method ? strtoupper($row->clock_in_method) : '-',
+                        $row->shift_started_at ? $row->shift_started_at->format('H:i:s') : '-',
                         $row->check_out ?: '-',
+                        $row->hours_worked !== null ? number_format($row->hours_worked, 2) : '-',
                         strtoupper($row->status)
                     ]);
                 }

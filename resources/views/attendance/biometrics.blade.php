@@ -10,16 +10,24 @@
             Manage staff fingerprints (AFIS), pin shop GPS coordinates for QR clock-in/out, and monitor hours in office.
         </p>
     </div>
-    @if($isSuperadmin && $tenants->count())
-        <form method="GET" action="{{ route('attendance.biometrics.index') }}" style="display: flex; gap: 0.5rem; align-items: center;">
-            <select name="tenant_id" class="form-input" onchange="this.form.submit()" style="min-width: 220px;">
-                <option value="">All Businesses (Superadmin View)</option>
-                @foreach($tenants as $t)
-                    <option value="{{ $t->id }}" {{ (string) $tenantId === (string) $t->id ? 'selected' : '' }}>{{ $t->name }}</option>
-                @endforeach
-            </select>
-        </form>
-    @endif
+    <div style="display: flex; gap: 0.5rem; align-items: center; flex-wrap: wrap;">
+        <a href="{{ route('attendance.biometrics.export_attendance', $tenantId ? ['tenant_id' => $tenantId] : []) }}" class="btn-secondary" style="text-decoration: none; font-size: 0.82rem; font-weight: 600;">
+            Export Attendance CSV
+        </a>
+        <a href="{{ route('attendance.biometrics.export_scans', $tenantId ? ['tenant_id' => $tenantId] : []) }}" class="btn-secondary" style="text-decoration: none; font-size: 0.82rem; font-weight: 600;">
+            Export QR Scans CSV
+        </a>
+        @if($isSuperadmin && $tenants->count())
+            <form method="GET" action="{{ route('attendance.biometrics.index') }}" style="display: flex; gap: 0.5rem; align-items: center;">
+                <select name="tenant_id" class="form-input" onchange="this.form.submit()" style="min-width: 220px;">
+                    <option value="">All Businesses (Superadmin View)</option>
+                    @foreach($tenants as $t)
+                        <option value="{{ $t->id }}" {{ (string) $tenantId === (string) $t->id ? 'selected' : '' }}>{{ $t->name }}</option>
+                    @endforeach
+                </select>
+            </form>
+        @endif
+    </div>
 </div>
 
 <div class="grid-2" style="margin-bottom: 2rem; align-items: start;">
@@ -116,23 +124,25 @@
                     @csrf
                     <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 0.5rem;">
                         <h3 style="font-size: 1.05rem; font-weight: 700;">📍 {{ $branch->name }}</h3>
-                        <button type="button" class="btn-secondary use-gps-btn" data-branch="{{ $branch->id }}" style="font-size: 0.8rem; cursor: pointer;">
-                            Use My Current GPS Location
-                        </button>
+                        @if($canAdminBiometrics)
+                            <button type="button" class="btn-secondary use-gps-btn" data-branch="{{ $branch->id }}" style="font-size: 0.8rem; cursor: pointer;">
+                                Use My Current GPS Location
+                            </button>
+                        @endif
                     </div>
 
                     <div class="grid-2" style="grid-template-columns: 1fr 1fr 1fr; gap: 0.75rem;">
                         <div class="form-group" style="margin: 0;">
                             <label class="form-label" style="font-size: 0.78rem;">Latitude *</label>
-                            <input class="form-input" type="number" step="0.0000001" id="lat-{{ $branch->id }}" name="latitude" required value="{{ $branch->latitude }}" placeholder="e.g. 0.3475964">
+                            <input class="form-input" type="number" step="0.0000001" id="lat-{{ $branch->id }}" name="latitude" required value="{{ $branch->latitude }}" placeholder="e.g. 0.3475964" {{ !$canAdminBiometrics ? 'readonly' : '' }}>
                         </div>
                         <div class="form-group" style="margin: 0;">
                             <label class="form-label" style="font-size: 0.78rem;">Longitude *</label>
-                            <input class="form-input" type="number" step="0.0000001" id="lng-{{ $branch->id }}" name="longitude" required value="{{ $branch->longitude }}" placeholder="e.g. 32.5825197">
+                            <input class="form-input" type="number" step="0.0000001" id="lng-{{ $branch->id }}" name="longitude" required value="{{ $branch->longitude }}" placeholder="e.g. 32.5825197" {{ !$canAdminBiometrics ? 'readonly' : '' }}>
                         </div>
                         <div class="form-group" style="margin: 0;">
                             <label class="form-label" style="font-size: 0.78rem;">Allowed Radius (m) *</label>
-                            <input class="form-input" type="number" min="10" max="5000" name="geofence_radius_meters" required value="{{ $branch->geofence_radius_meters ?? 100 }}">
+                            <input class="form-input" type="number" min="10" max="5000" name="geofence_radius_meters" required value="{{ $branch->geofence_radius_meters ?? 100 }}" {{ !$canAdminBiometrics ? 'readonly' : '' }}>
                         </div>
                     </div>
 
@@ -144,12 +154,14 @@
                         </a>
                     @endif
 
-                    <div style="display: flex; gap: 1rem; align-items: center; flex-wrap: wrap;">
-                        <button type="submit" class="btn-primary" style="width: auto;">Save Shop Pin</button>
-                        <label style="font-size: 0.82rem; color: var(--text-muted); display: inline-flex; align-items: center; gap: 0.35rem; cursor: pointer;">
-                            <input type="checkbox" name="regenerate_qr" value="1"> Regenerate QR Token
-                        </label>
-                    </div>
+                    @if($canAdminBiometrics)
+                        <div style="display: flex; gap: 1rem; align-items: center; flex-wrap: wrap;">
+                            <button type="submit" class="btn-primary" style="width: auto;">Save Shop Pin</button>
+                            <label style="font-size: 0.82rem; color: var(--text-muted); display: inline-flex; align-items: center; gap: 0.35rem; cursor: pointer;">
+                                <input type="checkbox" name="regenerate_qr" value="1"> Regenerate QR Token
+                            </label>
+                        </div>
+                    @endif
                 </form>
 
                 <div style="display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; padding: 1rem; border-radius: 10px; border: 1px dashed var(--card-border); background: rgba(148, 163, 184, 0.05);">
@@ -199,12 +211,16 @@
                             @endif
                         </td>
                         <td>
-                            <form action="{{ route('attendance.biometrics.revoke', $tpl) }}" method="POST" style="margin: 0;">
-                                @csrf
-                                <button type="submit" class="btn-secondary" style="padding: 0.35rem 0.75rem; font-size: 0.78rem; cursor: pointer; color: {{ $tpl->is_revoked ? '#10b981' : '#ef4444' }};">
-                                    {{ $tpl->is_revoked ? 'Restore Access' : 'Revoke Access' }}
-                                </button>
-                            </form>
+                            @if($canAdminBiometrics)
+                                <form action="{{ route('attendance.biometrics.revoke', $tpl) }}" method="POST" style="margin: 0;">
+                                    @csrf
+                                    <button type="submit" class="btn-secondary" style="padding: 0.35rem 0.75rem; font-size: 0.78rem; cursor: pointer; color: {{ $tpl->is_revoked ? '#10b981' : '#ef4444' }};">
+                                        {{ $tpl->is_revoked ? 'Restore Access' : 'Revoke Access' }}
+                                    </button>
+                                </form>
+                            @else
+                                <span style="font-size: 0.78rem; color: var(--text-muted); font-style: italic;">Admin Only</span>
+                            @endif
                         </td>
                     </tr>
                 @empty

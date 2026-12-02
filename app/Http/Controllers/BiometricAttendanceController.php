@@ -20,6 +20,7 @@ class BiometricAttendanceController extends Controller
     {
         $user = auth()->user();
         $isSuperadmin = $user->role === 'superadmin';
+        $canAdminBiometrics = in_array($user->role, ['superadmin', 'admin'], true);
         $tenantId = $isSuperadmin ? $request->input('tenant_id') : $user->tenant_id;
 
         $templatesQuery = FingerprintTemplate::with(['user', 'branch', 'tenant', 'enrolledBy', 'revokedBy'])
@@ -38,13 +39,14 @@ class BiometricAttendanceController extends Controller
             $branch->ensureQrToken();
         }
 
-        $staffQuery = User::where('role', '!=', 'superadmin')->orderBy('name');
+        $staffQuery = User::withoutGlobalScopes()->where('role', '!=', 'superadmin')->orderBy('name');
         if ($tenantId) {
             $staffQuery->where('tenant_id', $tenantId);
         }
         $staffUsers = $staffQuery->get(['id', 'name', 'email', 'role', 'tenant_id', 'branch_id']);
 
-        $attendancesQuery = Attendance::with(['user', 'branch', 'fingerprintTemplate'])
+        $attendancesQuery = Attendance::withoutGlobalScopes()
+            ->with(['user', 'branch', 'fingerprintTemplate'])
             ->orderByDesc('date')
             ->orderByDesc('updated_at')
             ->limit(50);
@@ -73,6 +75,7 @@ class BiometricAttendanceController extends Controller
             'tenants',
             'tenantId',
             'isSuperadmin',
+            'canAdminBiometrics',
             'googleMapsApiKey'
         ));
     }
@@ -80,8 +83,8 @@ class BiometricAttendanceController extends Controller
     public function enrollFingerprint(Request $request, AfisService $afis)
     {
         $authUser = auth()->user();
-        if (!in_array($authUser->role, ['superadmin', 'admin'], true)) {
-            abort(403, 'Only superadmins or admins can enroll fingerprints.');
+        if (!in_array($authUser->role, ['superadmin', 'admin', 'manager'], true)) {
+            abort(403, 'Only superadmins, admins, or managers can enroll fingerprints.');
         }
 
         $data = $request->validate([
@@ -431,5 +434,111 @@ class BiometricAttendanceController extends Controller
             'hours_worked' => $attendance->hours_worked,
             'message' => 'Already clocked in and clocked out for today.',
         ], 200);
+    }
+
+    public function exportAttendanceCsv(Request $request)
+    {
+        $authUser = auth()->user();
+        if (!in_array($authUser->role, ['superadmin', 'admin', 'manager', 'accountant'], true)) {
+            abort(403);
+        }
+
+        $tenantId = $authUser->role === 'superadmin' ? $request->input('tenant_id') : $authUser->tenant_id;
+
+        $query = Attendance::withoutGlobalScopes()
+            ->with(['user', 'branch', 'fingerprintTemplate'])
+            ->orderByDesc('date')
+            ->orderByDesc('updated_at');
+        if ($tenantId) {
+            $query->where('tenant_id', $tenantId);
+        }
+        $rows = $query->get();
+
+        $filename = 'attendance-report-' . now()->format('Y-m-d') . '.csv';
+
+        return response()->streamDownload(function () use ($rows) {
+            $out = fopen('php://output', 'w');
+            fputcsv($out, [
+                'Date',
+                'Person / Staff',
+                'Branch',
+                'Clock In',
+                'Clock-In Method',
+                'Shift Started (Fingerprint)',
+                'Clock Out',
+                'Clock-Out Method',
+                'Hours in Office',
+                'Status',
+            ]);
+
+            foreach ($rows as $att) {
+                $person = $att->user?->name ?? $att->fingerprintTemplate?->person_name ?? ('Staff #' . $att->user_id);
+                fputcsv($out, [
+                    $att->date,
+                    $person,
+                    $att->branch?->name ?? '-',
+                    $att->check_in ?? '-',
+                    $att->clock_in_method ? strtoupper($att->clock_in_method) : '-',
+                    $att->shift_started_at ? $att->shift_started_at->format('Y-m-d H:i:s') : '-',
+                    $att->check_out ?? '-',
+                    $att->clock_out_method ? strtoupper($att->clock_out_method) : '-',
+                    $att->hours_worked !== null ? number_format($att->hours_worked, 2) : '-',
+                    strtoupper((string) $att->status),
+                ]);
+            }
+
+            fclose($out);
+        }, $filename, ['Content-Type' => 'text/csv']);
+    }
+
+    public function exportScanLogsCsv(Request $request)
+    {
+        $authUser = auth()->user();
+        if (!in_array($authUser->role, ['superadmin', 'admin', 'manager', 'accountant'], true)) {
+            abort(403);
+        }
+
+        $tenantId = $authUser->role === 'superadmin' ? $request->input('tenant_id') : $authUser->tenant_id;
+
+        $query = AttendanceScanLog::with(['user', 'branch'])->orderByDesc('created_at');
+        if ($tenantId) {
+            $query->where('tenant_id', $tenantId);
+        }
+        $rows = $query->get();
+
+        $filename = 'qr-geofence-scans-' . now()->format('Y-m-d') . '.csv';
+
+        return response()->streamDownload(function () use ($rows) {
+            $out = fopen('php://output', 'w');
+            fputcsv($out, [
+                'Timestamp',
+                'Staff',
+                'Branch',
+                'Action',
+                'Within Premise',
+                'Distance (m)',
+                'Latitude',
+                'Longitude',
+                'IP Address',
+                'Notes',
+            ]);
+
+            foreach ($rows as $log) {
+                fputcsv($out, [
+                    $log->created_at?->format('Y-m-d H:i:s') ?? '-',
+                    $log->user?->name ?? 'Unknown',
+                    $log->branch?->name ?? '-',
+                    strtoupper((string) $log->action),
+                    $log->within_geofence ? 'YES' : 'NO',
+                    $log->distance_meters !== null ? $log->distance_meters : '-',
+                    $log->latitude,
+                    $log->longitude,
+                    $log->ip_address ?? '-',
+                    $log->notes ?? '',
+                ]);
+            }
+
+            fclose($out);
+        }, $filename, ['Content-Type' => 'text/csv']);
     }
 }

@@ -4,11 +4,23 @@
 
 @section('content')
 <div class="page-header">
-    <h1 class="page-title">User & Staff Management</h1>
-    <div class="page-actions">
+    <div>
+        <h1 class="page-title">User & Staff Management</h1>
         <span style="font-size: 0.85rem; color: var(--text-muted);">
             Manage store team members, branch assignments, system roles, and access rights.
         </span>
+    </div>
+    <div class="page-actions">
+        @if(!empty($isSuperadmin) && isset($tenants) && $tenants->count())
+            <form method="GET" action="{{ route('users.index') }}" style="display: flex; gap: 0.5rem; align-items: center;">
+                <select name="tenant_id" class="form-input" onchange="this.form.submit()" style="min-width: 220px;">
+                    <option value="">All Businesses (Superadmin View)</option>
+                    @foreach($tenants as $t)
+                        <option value="{{ $t->id }}" {{ (string) ($selectedTenantId ?? '') === (string) $t->id ? 'selected' : '' }}>{{ $t->name }}</option>
+                    @endforeach
+                </select>
+            </form>
+        @endif
     </div>
 </div>
 
@@ -25,6 +37,9 @@
                 <thead>
                     <tr>
                         <th>User Name</th>
+                        @if(!empty($isSuperadmin))
+                            <th>Business</th>
+                        @endif
                         <th>Email</th>
                         <th>Assigned Branch</th>
                         <th>Role</th>
@@ -38,6 +53,7 @@
                             $todayAttendance = \App\Models\Attendance::where('user_id', $staff->id)
                                 ->where('date', \Carbon\Carbon::today()->toDateString())
                                 ->first();
+                            $canManageRow = !(auth()->user()->role === 'manager' && in_array($staff->role, ['admin', 'manager', 'superadmin'], true));
                         @endphp
                         <tr>
                             <td>
@@ -53,6 +69,9 @@
                                     </div>
                                 </div>
                             </td>
+                            @if(!empty($isSuperadmin))
+                                <td><span style="font-size: 0.82rem; color: var(--text-main); font-weight: 600;">{{ $staff->tenant?->name ?? '-' }}</span></td>
+                            @endif
                             <td><span style="font-size: 0.85rem; color: var(--text-muted);">{{ $staff->email }}</span></td>
                             <td>
                                 @if($staff->branch)
@@ -88,21 +107,25 @@
                                 @endif
                             </td>
                             <td>
-                                <div style="display: flex; gap: 0.5rem; align-items: center;">
-                                    <button type="button" onclick="openEditUserModal({{ $staff->id }}, '{{ addslashes($staff->name) }}', '{{ addslashes($staff->email) }}', '{{ $staff->role }}', '{{ $staff->branch_id }}')" class="btn-secondary" style="padding: 0.3rem 0.6rem; font-size: 0.8rem;">Edit</button>
-                                    
-                                    @if($staff->id !== auth()->id())
-                                        <form action="{{ route('users.delete', $staff) }}" method="POST" onsubmit="return confirm('Remove user {{ addslashes($staff->name) }} from store?');" style="margin: 0;">
-                                            @csrf
-                                            <button type="submit" class="btn-secondary" style="color: #ef4444; border-color: rgba(239, 68, 68, 0.2); padding: 0.3rem 0.6rem; font-size: 0.8rem;">Delete</button>
-                                        </form>
-                                    @endif
-                                </div>
+                                @if($canManageRow)
+                                    <div style="display: flex; gap: 0.5rem; align-items: center;">
+                                        <button type="button" onclick="openEditUserModal({{ $staff->id }}, '{{ addslashes($staff->name) }}', '{{ addslashes($staff->email) }}', '{{ $staff->role }}', '{{ $staff->branch_id }}')" class="btn-secondary" style="padding: 0.3rem 0.6rem; font-size: 0.8rem;">Edit</button>
+                                        
+                                        @if($staff->id !== auth()->id())
+                                            <form action="{{ route('users.delete', $staff) }}" method="POST" onsubmit="return confirm('Remove user {{ addslashes($staff->name) }} from store?');" style="margin: 0;">
+                                                @csrf
+                                                <button type="submit" class="btn-secondary" style="color: #ef4444; border-color: rgba(239, 68, 68, 0.2); padding: 0.3rem 0.6rem; font-size: 0.8rem;">Delete</button>
+                                            </form>
+                                        @endif
+                                    </div>
+                                @else
+                                    <span style="font-size: 0.78rem; color: var(--text-muted); font-style: italic;">Protected</span>
+                                @endif
                             </td>
                         </tr>
                     @empty
                         <tr>
-                            <td colspan="6" style="text-align: center; color: var(--text-muted); padding: 2rem;">No staff users registered yet.</td>
+                            <td colspan="{{ !empty($isSuperadmin) ? 7 : 6 }}" style="text-align: center; color: var(--text-muted); padding: 2rem;">No staff users registered yet.</td>
                         </tr>
                     @endforelse
                 </tbody>
@@ -119,6 +142,21 @@
 
         <form action="{{ route('users.store') }}" method="POST" class="panel-body" style="display: flex; flex-direction: column; gap: 1.25rem;">
             @csrf
+
+            @if(!empty($isSuperadmin) && isset($tenants))
+                <div class="form-group">
+                    <label class="form-label" for="tenant_id">Business / Store *</label>
+                    <select class="form-input @error('tenant_id') is-invalid @enderror" id="tenant_id" name="tenant_id" required style="padding: 0.7rem;">
+                        <option value="">-- Select Business --</option>
+                        @foreach($tenants as $t)
+                            <option value="{{ $t->id }}" {{ (string) old('tenant_id', $selectedTenantId ?? '') === (string) $t->id ? 'selected' : '' }}>{{ $t->name }}</option>
+                        @endforeach
+                    </select>
+                    @error('tenant_id')
+                        <p style="color: var(--accent-coral); font-size: 0.8rem; margin-top: 0.25rem;">{{ $message }}</p>
+                    @enderror
+                </div>
+            @endif
 
             <div class="form-group">
                 <label class="form-label" for="name">Full Name *</label>
@@ -239,7 +277,7 @@
 @section('scripts')
 <script>
     function openEditUserModal(id, name, email, role, branchId) {
-        document.getElementById('edit-user-form').action = `/users/${id}`;
+        document.getElementById('edit-user-form').action = `{{ url('/users') }}/${id}`;
         document.getElementById('edit-user-name').value = name;
         document.getElementById('edit-user-email').value = email;
         document.getElementById('edit-user-role').value = role;

@@ -155,6 +155,9 @@
                             <span class="menu-bullet"></span> Branch Management
                         </a>
                     </li>
+                    @endif
+
+                    @if(Auth::check() && in_array(Auth::user()->role, ['admin', 'manager']))
                     <li>
                         <a href="{{ route('users.index') }}" class="menu-link {{ request()->routeIs('users.*') ? 'active' : '' }}">
                             <span class="menu-bullet"></span> User & Staff Management
@@ -240,6 +243,11 @@
                 <li>
                     <a href="{{ route('saas') }}" class="menu-link {{ request()->routeIs('saas') ? 'active' : '' }}">
                         <span class="menu-bullet"></span> SaaS Dashboard
+                    </a>
+                </li>
+                <li>
+                    <a href="{{ route('users.index') }}" class="menu-link {{ request()->routeIs('users.*') ? 'active' : '' }}">
+                        <span class="menu-bullet"></span> User &amp; Staff Management
                     </a>
                 </li>
                 <li>
