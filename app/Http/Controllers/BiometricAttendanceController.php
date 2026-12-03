@@ -171,6 +171,11 @@ class BiometricAttendanceController extends Controller
             ? explode(',', $imageBase64, 2)[1]
             : $imageBase64;
         $clean = preg_replace('/\s+/', '', trim($clean));
+        $clean = strtr($clean, '-_', '+/');
+        $rem = strlen($clean) % 4;
+        if ($rem > 0) {
+            $clean .= str_repeat('=', 4 - $rem);
+        }
 
         $rawBytes = base64_decode($clean, true);
         if ($rawBytes === false || $rawBytes === '') {

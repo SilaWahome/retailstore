@@ -33,25 +33,29 @@
 {{-- Live USB Fingerprint Scanner Bridge Setup --}}
 <div class="glass-panel" style="margin-bottom: 1.5rem;">
     <div class="panel-body" style="display: flex; justify-content: space-between; align-items: flex-end; flex-wrap: wrap; gap: 0.9rem;">
-        <div style="flex: 1 1 220px;">
-            <label class="form-label" for="fp-bridge-preset" style="font-size: 0.78rem;">USB Scanner Bridge Preset (Any Model)</label>
+        <div style="flex: 1 1 240px;">
+            <label class="form-label" for="fp-bridge-preset" style="font-size: 0.78rem;">USB Scanner Driver / Bridge</label>
             <select class="form-input" id="fp-bridge-preset" style="padding: 0.55rem 0.75rem; font-size: 0.85rem;">
+                <option value="digitalpersona" selected>HID DigitalPersona SDK (U.are.U 4500 / 5100 / 5300)</option>
                 <option value="secugen">SecuGen WebAPI (https://localhost:8443/SGIFPCapture)</option>
                 <option value="zkteco">ZKTeco / Generic Bridge (http://127.0.0.1:8081/capture)</option>
                 <option value="mantra">Mantra MFS100 / Local Bridge (http://127.0.0.1:11100/capture)</option>
                 <option value="custom">Custom Local Scanner Bridge URL</option>
             </select>
         </div>
-        <div style="flex: 1.6 1 260px;">
+        <div id="fp-http-url-wrap" style="flex: 1.5 1 250px; display: none;">
             <label class="form-label" for="fp-bridge-url" style="font-size: 0.78rem;">Local Bridge Endpoint URL</label>
             <input class="form-input" type="text" id="fp-bridge-url" value="https://localhost:8443/SGIFPCapture" style="padding: 0.55rem 0.75rem; font-size: 0.85rem;">
         </div>
-        <div style="flex: 0 0 110px;">
+        <div id="fp-http-method-wrap" style="flex: 0 0 100px; display: none;">
             <label class="form-label" for="fp-bridge-method" style="font-size: 0.78rem;">Method</label>
             <select class="form-input" id="fp-bridge-method" style="padding: 0.55rem 0.75rem; font-size: 0.85rem;">
                 <option value="POST">POST</option>
                 <option value="GET">GET</option>
             </select>
+        </div>
+        <div id="fp-dp-hint" style="flex: 1.5 1 260px; font-size: 0.82rem; color: var(--text-muted); padding-bottom: 0.35rem;">
+            Uses HID DigitalPersona WebSDK + Lite Client (<a href="https://digitalpersona.hidglobal.com/lite-client/" target="_blank" rel="noopener" style="color: var(--primary); font-weight: 600;">HID Authentication Device Client</a>) on this PC.
         </div>
         <div style="display: flex; align-items: center; gap: 0.6rem;">
             <button type="button" id="btn-test-scanner" class="btn-secondary" style="font-size: 0.82rem; font-weight: 600; cursor: pointer;">
@@ -398,6 +402,8 @@
     </div>
 </div>
 
+<script src="{{ asset('vendor/digitalpersona/websdk.client.ui.min.js') }}"></script>
+<script src="{{ asset('vendor/digitalpersona/fingerprint.sdk.min.js') }}"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
 @if($googleMapsApiKey)
 <script src="https://maps.googleapis.com/maps/api/js?key={{ urlencode($googleMapsApiKey) }}"></script>
@@ -451,7 +457,7 @@ document.addEventListener('DOMContentLoaded', () => {
         });
     }
 
-    // Live USB Fingerprint Scanner Bridge (model-agnostic local service)
+    // Live USB Fingerprint Scanner Bridge (HID DigitalPersona SDK + HTTP bridge presets)
     const BRIDGE_STORAGE_KEY = 'retailstore_fp_bridge';
     const PRESETS = {
         secugen: { url: 'https://localhost:8443/SGIFPCapture', method: 'POST' },
@@ -462,7 +468,19 @@ document.addEventListener('DOMContentLoaded', () => {
     const presetEl = document.getElementById('fp-bridge-preset');
     const urlEl = document.getElementById('fp-bridge-url');
     const methodEl = document.getElementById('fp-bridge-method');
+    const urlWrapEl = document.getElementById('fp-http-url-wrap');
+    const methodWrapEl = document.getElementById('fp-http-method-wrap');
+    const dpHintEl = document.getElementById('fp-dp-hint');
     const statusEl = document.getElementById('fp-bridge-status');
+
+    const syncScannerModeUi = () => {
+        const isDp = presetEl?.value === 'digitalpersona';
+        if (urlWrapEl) urlWrapEl.style.display = isDp ? 'none' : 'block';
+        if (methodWrapEl) methodWrapEl.style.display = isDp ? 'none' : 'block';
+        if (urlEl) urlEl.disabled = isDp;
+        if (methodEl) methodEl.disabled = isDp;
+        if (dpHintEl) dpHintEl.style.display = isDp ? 'block' : 'none';
+    };
 
     const saveBridgeConfig = () => {
         if (!presetEl || !urlEl || !methodEl) return;
@@ -482,6 +500,7 @@ document.addEventListener('DOMContentLoaded', () => {
                 if (saved.method) methodEl.value = saved.method;
             }
         } catch (ignored) {}
+        syncScannerModeUi();
 
         presetEl.addEventListener('change', () => {
             const p = PRESETS[presetEl.value];
@@ -489,11 +508,20 @@ document.addEventListener('DOMContentLoaded', () => {
                 urlEl.value = p.url;
                 methodEl.value = p.method;
             }
+            syncScannerModeUi();
             saveBridgeConfig();
         });
         urlEl.addEventListener('change', saveBridgeConfig);
         methodEl.addEventListener('change', saveBridgeConfig);
     }
+
+    const normalizeBase64Url = (str) => {
+        if (!str || typeof str !== 'string') return '';
+        let b64 = str.replace(/\s+/g, '').replace(/-/g, '+').replace(/_/g, '/');
+        const rem = b64.length % 4;
+        if (rem > 0) b64 += '='.repeat(4 - rem);
+        return b64;
+    };
 
     const extractScannerBase64 = (payload) => {
         if (!payload || typeof payload !== 'object') return null;
@@ -508,7 +536,76 @@ document.addEventListener('DOMContentLoaded', () => {
             || null;
     };
 
+    const captureWithDigitalPersona = async () => {
+        if (!window.WebSdk || !window.Fingerprint?.WebApi) {
+            throw new Error('HID DigitalPersona SDK scripts did not load.');
+        }
+
+        const api = new window.Fingerprint.WebApi();
+        const devices = await api.enumerateDevices();
+        if (!Array.isArray(devices) || devices.length === 0) {
+            throw new Error('No DigitalPersona reader detected. Ensure the USB reader is plugged in and HID Authentication Device Client is running.');
+        }
+
+        return await new Promise((resolve, reject) => {
+            let settled = false;
+            const timeoutId = setTimeout(async () => {
+                if (settled) return;
+                settled = true;
+                try { await api.stopAcquisition(); } catch (ignored) {}
+                reject(new Error('Fingerprint scan timed out (15s). Place finger firmly on the DigitalPersona sensor and try again.'));
+            }, 15000);
+
+            const finish = async (fn, val) => {
+                if (settled) return;
+                settled = true;
+                clearTimeout(timeoutId);
+                try { await api.stopAcquisition(); } catch (ignored) {}
+                fn(val);
+            };
+
+            api.onCommunicationFailed = () => {
+                finish(reject, new Error('Cannot reach HID Authentication Device Client (Lite Client) on this PC.'));
+            };
+
+            api.onErrorOccurred = (event) => {
+                finish(reject, new Error(`DigitalPersona reader error (code ${event?.error ?? 'unknown'}).`));
+            };
+
+            api.onSamplesAcquired = (event) => {
+                try {
+                    const rawSamples = typeof event.samples === 'string' ? JSON.parse(event.samples) : event.samples;
+                    const first = Array.isArray(rawSamples) ? rawSamples[0] : rawSamples;
+                    const rawData = typeof first === 'string' ? first : (first?.Data || first?.data);
+                    if (!rawData) {
+                        finish(reject, new Error('DigitalPersona reader returned an empty sample.'));
+                        return;
+                    }
+
+                    const stdBase64 = typeof window.Fingerprint.b64UrlTo64 === 'function'
+                        ? window.Fingerprint.b64UrlTo64(rawData)
+                        : normalizeBase64Url(rawData);
+
+                    finish(resolve, {
+                        base64: stdBase64,
+                        dataUrl: `data:image/png;base64,${stdBase64}`,
+                    });
+                } catch (err) {
+                    finish(reject, new Error('Failed to parse DigitalPersona PNG sample: ' + (err?.message || err)));
+                }
+            };
+
+            api.startAcquisition(window.Fingerprint.SampleFormat.PngImage, devices[0]).catch((err) => {
+                finish(reject, new Error(err?.message || 'Failed to start DigitalPersona capture.'));
+            });
+        });
+    };
+
     const captureLiveFingerprint = async () => {
+        if (presetEl?.value === 'digitalpersona') {
+            return await captureWithDigitalPersona();
+        }
+
         const bridgeUrl = urlEl?.value?.trim();
         const bridgeMethod = methodEl?.value || 'POST';
         if (!bridgeUrl) throw new Error('Enter a local USB scanner bridge URL first.');
@@ -537,11 +634,24 @@ document.addEventListener('DOMContentLoaded', () => {
     if (testScannerBtn && statusEl) {
         testScannerBtn.addEventListener('click', async () => {
             statusEl.style.color = 'var(--text-muted)';
-            statusEl.textContent = 'Connecting to scanner...';
+            statusEl.textContent = 'Checking scanner...';
             try {
-                await captureLiveFingerprint();
-                statusEl.style.color = '#10b981';
-                statusEl.textContent = 'Scanner connected & captured!';
+                if (presetEl?.value === 'digitalpersona') {
+                    if (!window.WebSdk || !window.Fingerprint?.WebApi) {
+                        throw new Error('DigitalPersona SDK not loaded.');
+                    }
+                    const api = new window.Fingerprint.WebApi();
+                    const devices = await api.enumerateDevices();
+                    if (!Array.isArray(devices) || devices.length === 0) {
+                        throw new Error('No DigitalPersona USB reader connected (or HID Lite Client not running).');
+                    }
+                    statusEl.style.color = '#10b981';
+                    statusEl.textContent = `DigitalPersona ready: ${devices.length} reader(s) connected`;
+                } else {
+                    await captureLiveFingerprint();
+                    statusEl.style.color = '#10b981';
+                    statusEl.textContent = 'Scanner connected & captured!';
+                }
             } catch (err) {
                 statusEl.style.color = '#ef4444';
                 statusEl.textContent = err.message || 'Scanner bridge unreachable (use file upload fallback).';

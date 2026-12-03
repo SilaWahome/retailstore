@@ -74,10 +74,17 @@ class AfisService
 
     private function stripDataUrlPrefix(string $base64): string
     {
-        if (str_contains($base64, ',')) {
-            return explode(',', $base64, 2)[1];
+        $clean = str_contains($base64, ',')
+            ? explode(',', $base64, 2)[1]
+            : $base64;
+
+        $clean = preg_replace('/\s+/', '', trim($clean));
+        $clean = strtr($clean, '-_', '+/');
+        $rem = strlen($clean) % 4;
+        if ($rem > 0) {
+            $clean .= str_repeat('=', 4 - $rem);
         }
 
-        return trim($base64);
+        return $clean;
     }
 }

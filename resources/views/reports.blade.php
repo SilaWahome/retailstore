@@ -755,44 +755,51 @@
                     <p style="font-size: 0.80rem; color: var(--text-muted);">Reporting Period Scope: {{ request('period') ?: 'All Time' }}</p>
                 </div>
 
-                <div style="font-size: 0.85rem; font-weight: 700; text-transform: uppercase; color: var(--primary); margin-top: 0.5rem;">Trading Account Portion</div>
-                
-                <div class="p-and-l-row">
-                    <span style="font-weight: 600; color: var(--text-main);">GROSS SALES REVENUE (SUBTOTAL)</span>
-                    <strong style="color: var(--primary-hover);">{{ $baseCurrency->symbol }}{{ number_format($tplaReport['gross_sales_revenue'], 2) }}</strong>
-                </div>
-                <div class="p-and-l-row">
-                    <span style="color: var(--text-muted); padding-left: 1rem;">Less: Cost of Goods Sold (COGS)</span>
-                    <span style="color: #fca5a5; font-weight: 500;">-{{ $baseCurrency->symbol }}{{ number_format($tplaReport['cogs_total'], 2) }}</span>
-                </div>
-                <div class="p-and-l-row" style="border-bottom: 2px solid var(--card-border); padding-top: 0.75rem; padding-bottom: 0.75rem; background: rgba(16, 185, 129, 0.03);">
-                    <span style="font-weight: 700; color: var(--text-main);">GROSS TRADING PROFIT</span>
-                    <strong style="color: var(--accent-emerald);">{{ $baseCurrency->symbol }}{{ number_format($tplaReport['gross_profit'], 2) }}</strong>
-                </div>
+                @if(empty($tplaReport['has_activity']))
+                    <div style="text-align: center; padding: 2.5rem 1rem; color: var(--text-muted); border: 1px dashed var(--card-border); border-radius: var(--radius-sm);">
+                        <p style="font-weight: 600; color: var(--text-main); margin-bottom: 0.4rem;">No trading or operating activity recorded yet.</p>
+                        <p style="font-size: 0.85rem;">Your TPLA will populate automatically once sales or expenses are logged.</p>
+                    </div>
+                @else
+                    <div style="font-size: 0.85rem; font-weight: 700; text-transform: uppercase; color: var(--primary); margin-top: 0.5rem;">Trading Account Portion</div>
+                    
+                    <div class="p-and-l-row">
+                        <span style="font-weight: 600; color: var(--text-main);">GROSS SALES REVENUE (SUBTOTAL)</span>
+                        <strong style="color: var(--primary-hover);">{{ $baseCurrency->symbol }}{{ number_format($tplaReport['gross_sales_revenue'], 2) }}</strong>
+                    </div>
+                    <div class="p-and-l-row">
+                        <span style="color: var(--text-muted); padding-left: 1rem;">Less: Cost of Goods Sold (COGS)</span>
+                        <span style="color: #fca5a5; font-weight: 500;">-{{ $baseCurrency->symbol }}{{ number_format($tplaReport['cogs_total'], 2) }}</span>
+                    </div>
+                    <div class="p-and-l-row" style="border-bottom: 2px solid var(--card-border); padding-top: 0.75rem; padding-bottom: 0.75rem; background: rgba(16, 185, 129, 0.03);">
+                        <span style="font-weight: 700; color: var(--text-main);">GROSS TRADING PROFIT</span>
+                        <strong style="color: var(--accent-emerald);">{{ $baseCurrency->symbol }}{{ number_format($tplaReport['gross_profit'], 2) }}</strong>
+                    </div>
 
-                <div style="font-size: 0.85rem; font-weight: 700; text-transform: uppercase; color: var(--accent-amber); margin-top: 1rem;">Profit & Loss Account Portion</div>
+                    <div style="font-size: 0.85rem; font-weight: 700; text-transform: uppercase; color: var(--accent-amber); margin-top: 1rem;">Profit & Loss Account Portion</div>
 
-                <div class="p-and-l-row">
-                    <span style="color: var(--text-muted); padding-left: 1rem;">Less: Store Operating Expenses</span>
-                    <span style="color: #fca5a5; font-weight: 500;">-{{ $baseCurrency->symbol }}{{ number_format($tplaReport['total_operating_expenses'], 2) }}</span>
-                </div>
-                <div class="p-and-l-row" style="border-bottom: 1px solid var(--card-border);">
-                    <span style="font-weight: 600; color: var(--text-main);">NET OPERATING PROFIT BEFORE TAX</span>
-                    <strong style="color: {{ $tplaReport['net_profit_before_tax'] >= 0 ? 'var(--primary-hover)' : 'var(--accent-coral)' }};">
-                        {{ $baseCurrency->symbol }}{{ number_format($tplaReport['net_profit_before_tax'], 2) }}
-                    </strong>
-                </div>
-                <div class="p-and-l-row">
-                    <span style="color: var(--text-muted); padding-left: 1rem;">Less: Sales Tax Liabilities / Collections</span>
-                    <span style="color: #fca5a5; font-weight: 500;">-{{ $baseCurrency->symbol }}{{ number_format($tplaReport['tax_collected_total'], 2) }}</span>
-                </div>
+                    <div class="p-and-l-row">
+                        <span style="color: var(--text-muted); padding-left: 1rem;">Less: Store Operating Expenses</span>
+                        <span style="color: #fca5a5; font-weight: 500;">-{{ $baseCurrency->symbol }}{{ number_format($tplaReport['total_operating_expenses'], 2) }}</span>
+                    </div>
+                    <div class="p-and-l-row" style="border-bottom: 1px solid var(--card-border);">
+                        <span style="font-weight: 600; color: var(--text-main);">NET OPERATING PROFIT BEFORE TAX</span>
+                        <strong style="color: {{ $tplaReport['net_profit_before_tax'] >= 0 ? 'var(--primary-hover)' : 'var(--accent-coral)' }};">
+                            {{ $baseCurrency->symbol }}{{ number_format($tplaReport['net_profit_before_tax'], 2) }}
+                        </strong>
+                    </div>
+                    <div class="p-and-l-row">
+                        <span style="color: var(--text-muted); padding-left: 1rem;">Less: Sales Tax Liabilities / Collections</span>
+                        <span style="color: #fca5a5; font-weight: 500;">-{{ $baseCurrency->symbol }}{{ number_format($tplaReport['tax_collected_total'], 2) }}</span>
+                    </div>
 
-                <div class="p-and-l-row" style="border-top: 2px solid var(--card-border); margin-top: 0.75rem; padding-top: 1rem; font-size: 1.15rem; background: rgba(255,255,255,0.02);">
-                    <span style="font-weight: 800; color: var(--text-main);">NET PROFIT AFTER TAX (RETAINED EARNINGS)</span>
-                    <strong style="color: {{ $tplaReport['net_profit_after_tax'] >= 0 ? 'var(--accent-emerald)' : 'var(--accent-coral)' }}; font-size: 1.3rem;">
-                        {{ $baseCurrency->symbol }}{{ number_format($tplaReport['net_profit_after_tax'], 2) }}
-                    </strong>
-                </div>
+                    <div class="p-and-l-row" style="border-top: 2px solid var(--card-border); margin-top: 0.75rem; padding-top: 1rem; font-size: 1.15rem; background: rgba(255,255,255,0.02);">
+                        <span style="font-weight: 800; color: var(--text-main);">NET PROFIT AFTER TAX (RETAINED EARNINGS)</span>
+                        <strong style="color: {{ $tplaReport['net_profit_after_tax'] >= 0 ? 'var(--accent-emerald)' : 'var(--accent-coral)' }}; font-size: 1.3rem;">
+                            {{ $baseCurrency->symbol }}{{ number_format($tplaReport['net_profit_after_tax'], 2) }}
+                        </strong>
+                    </div>
+                @endif
             </div>
         </div>
 

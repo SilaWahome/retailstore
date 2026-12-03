@@ -305,6 +305,7 @@ class DashboardController extends Controller
 
     public function reports(Request $request)
     {
+        $tenantId = session('tenant_id') ?? auth()->user()?->tenant_id;
         $sellers = User::orderBy('name')->get();
         $categories = Product::select('category')->distinct()->orderBy('category')->pluck('category');
 
@@ -367,6 +368,7 @@ class DashboardController extends Controller
         $itemsQuery = SaleItem::query()
             ->join('sales', 'sale_items.sale_id', '=', 'sales.id')
             ->join('products', 'sale_items.product_id', '=', 'products.id')
+            ->where('sales.tenant_id', $tenantId)
             ->whereNull('sales.deleted_at')
             ->select(
                 'products.name as product_name',
@@ -479,6 +481,7 @@ class DashboardController extends Controller
         // 9. Staff Sales Report
         $staffSales = DB::table('sales')
             ->join('users', 'sales.user_id', '=', 'users.id')
+            ->where('sales.tenant_id', $tenantId)
             ->whereNull('sales.deleted_at')
             ->select(
                 'users.id as user_id',
@@ -504,6 +507,7 @@ class DashboardController extends Controller
             ->join('sales', 'sale_items.sale_id', '=', 'sales.id')
             ->join('products', 'sale_items.product_id', '=', 'products.id')
             ->join('users', 'sales.user_id', '=', 'users.id')
+            ->where('sales.tenant_id', $tenantId)
             ->whereNull('sales.deleted_at')
             ->select(
                 'sales.id as sale_id',
@@ -553,6 +557,7 @@ class DashboardController extends Controller
         $netProfitAfterTax = $netProfitBeforeTax - $taxCollectedTotal;
 
         $tplaReport = [
+            'has_activity' => ($sales->isNotEmpty() || $expenses->isNotEmpty() || $cogsTotal > 0),
             'gross_sales_revenue' => $grossSalesRevenue,
             'cogs_total' => $cogsTotal,
             'gross_profit' => $grossProfit,
@@ -680,6 +685,7 @@ class DashboardController extends Controller
             }
         }
 
+        $tenantId = session('tenant_id') ?? auth()->user()?->tenant_id;
         $filename = "Luxeshop_" . ucfirst($reportType) . "_" . date('Ymd_His') . ".csv";
         $headers = [
             "Content-type"        => "text/csv",
@@ -689,7 +695,7 @@ class DashboardController extends Controller
             "Expires"             => "0"
         ];
 
-        $callback = function() use ($reportType, $startDate, $endDate, $request) {
+        $callback = function() use ($reportType, $startDate, $endDate, $request, $tenantId) {
             $file = fopen('php://output', 'w');
 
             if ($reportType === 'sales_report') {
@@ -715,6 +721,7 @@ class DashboardController extends Controller
                 $query = SaleItem::query()
                     ->join('sales', 'sale_items.sale_id', '=', 'sales.id')
                     ->join('products', 'sale_items.product_id', '=', 'products.id')
+                    ->where('sales.tenant_id', $tenantId)
                     ->whereNull('sales.deleted_at')
                     ->select(
                         'products.name as product_name',
@@ -744,6 +751,7 @@ class DashboardController extends Controller
                 $grossSales = (float) Sale::when($startDate && $endDate, fn($q) => $q->whereBetween('created_at', [$startDate, $endDate]))->sum('total');
                 $cogsVal = (float) SaleItem::join('sales', 'sale_items.sale_id', '=', 'sales.id')
                     ->join('products', 'sale_items.product_id', '=', 'products.id')
+                    ->where('sales.tenant_id', $tenantId)
                     ->whereNull('sales.deleted_at')
                     ->when($startDate && $endDate, fn($q) => $q->whereBetween('sales.created_at', [$startDate, $endDate]))
                     ->sum(DB::raw('sale_items.quantity * products.cost'));
@@ -927,6 +935,7 @@ class DashboardController extends Controller
                 $grossSales = (float) Sale::when($startDate && $endDate, fn($q) => $q->whereBetween('created_at', [$startDate, $endDate]))->sum('subtotal');
                 $cogsVal = (float) SaleItem::join('sales', 'sale_items.sale_id', '=', 'sales.id')
                     ->join('products', 'sale_items.product_id', '=', 'products.id')
+                    ->where('sales.tenant_id', $tenantId)
                     ->whereNull('sales.deleted_at')
                     ->when($startDate && $endDate, fn($q) => $q->whereBetween('sales.created_at', [$startDate, $endDate]))
                     ->sum(DB::raw('sale_items.quantity * products.cost'));
@@ -936,17 +945,23 @@ class DashboardController extends Controller
                 $netBeforeTax = $grossProfit - $operatingExpenses;
                 $netAfterTax = $netBeforeTax - $taxCollected;
 
-                fputcsv($file, ['Trading, Profit & Loss Account (TPLA)']);
+                $shopName = auth()->user()?->tenant?->name ?? 'Store';
+                $hasActivity = ($grossSales != 0.0 || $cogsVal != 0.0 || $operatingExpenses != 0.0 || $taxCollected != 0.0);
+
+                fputcsv($file, [$shopName . ' - Trading, Profit & Loss Account (TPLA)']);
                 fputcsv($file, ['Generated At', date('Y-m-d H:i:s')]);
+                if (!$hasActivity) {
+                    fputcsv($file, ['Status', 'No trading or operating activity recorded yet.']);
+                }
                 fputcsv($file, []);
                 fputcsv($file, ['ACCOUNTING METRIC', 'AMOUNT']);
-                fputcsv($file, ['Gross Sales Revenue (Subtotal)', number_format($grossSales, 2)]);
-                fputcsv($file, ['Less: Cost of Goods Sold (COGS)', '-' . number_format($cogsVal, 2)]);
-                fputcsv($file, ['GROSS TRADING PROFIT', number_format($grossProfit, 2)]);
-                fputcsv($file, ['Less: Store Operating Expenses', '-' . number_format($operatingExpenses, 2)]);
-                fputcsv($file, ['NET OPERATING PROFIT BEFORE TAX', number_format($netBeforeTax, 2)]);
-                fputcsv($file, ['Less: Sales Tax Collected / Liability', '-' . number_format($taxCollected, 2)]);
-                fputcsv($file, ['NET PROFIT AFTER TAX (RETAINED)', number_format($netAfterTax, 2)]);
+                fputcsv($file, ['Gross Sales Revenue (Subtotal)', $hasActivity ? number_format($grossSales, 2) : '']);
+                fputcsv($file, ['Less: Cost of Goods Sold (COGS)', $hasActivity ? '-' . number_format($cogsVal, 2) : '']);
+                fputcsv($file, ['GROSS TRADING PROFIT', $hasActivity ? number_format($grossProfit, 2) : '']);
+                fputcsv($file, ['Less: Store Operating Expenses', $hasActivity ? '-' . number_format($operatingExpenses, 2) : '']);
+                fputcsv($file, ['NET OPERATING PROFIT BEFORE TAX', $hasActivity ? number_format($netBeforeTax, 2) : '']);
+                fputcsv($file, ['Less: Sales Tax Collected / Liability', $hasActivity ? '-' . number_format($taxCollected, 2) : '']);
+                fputcsv($file, ['NET PROFIT AFTER TAX (RETAINED)', $hasActivity ? number_format($netAfterTax, 2) : '']);
             } elseif ($reportType === 'balance_sheet_report' || $reportType === 'balance_sheet') {
                 $totalSalesCashPaid = (float) Sale::sum('amount_paid');
                 $totalExpensesOutflow = (float) Expense::sum('amount');
@@ -990,6 +1005,7 @@ class DashboardController extends Controller
 
     public function cashierDashboard()
     {
+        $tenantId = session('tenant_id') ?? auth()->user()?->tenant_id;
         $baseCurrency = Currency::activeForTenant();
         $today = Carbon::today();
 
@@ -1013,6 +1029,7 @@ class DashboardController extends Controller
         $bestSellingToday = DB::table('sale_items')
             ->join('sales', 'sale_items.sale_id', '=', 'sales.id')
             ->join('products', 'sale_items.product_id', '=', 'products.id')
+            ->where('sales.tenant_id', $tenantId)
             ->whereDate('sales.created_at', $today)
             ->whereNull('sales.deleted_at')
             ->select('products.name', 'products.sku', 'products.price', DB::raw('SUM(sale_items.quantity) as total_qty'), DB::raw('SUM(sale_items.total) as total_revenue'))
@@ -1024,7 +1041,10 @@ class DashboardController extends Controller
         // Fallback to top products overall if no sales today yet
         if ($bestSellingToday->isEmpty()) {
             $bestSellingToday = DB::table('sale_items')
+                ->join('sales', 'sale_items.sale_id', '=', 'sales.id')
                 ->join('products', 'sale_items.product_id', '=', 'products.id')
+                ->where('sales.tenant_id', $tenantId)
+                ->whereNull('sales.deleted_at')
                 ->select('products.name', 'products.sku', 'products.price', DB::raw('SUM(sale_items.quantity) as total_qty'), DB::raw('SUM(sale_items.total) as total_revenue'))
                 ->groupBy('sale_items.product_id', 'products.name', 'products.sku', 'products.price')
                 ->orderByDesc('total_qty')

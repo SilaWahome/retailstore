@@ -217,4 +217,46 @@ class BiometricAttendanceTest extends TestCase
             ->get(route('attendance.biometrics.image', $template))
             ->assertStatus(403);
     }
+
+    public function test_digitalpersona_base64url_png_enrollment_saves_valid_png(): void
+    {
+        Storage::fake('local');
+
+        $tenant = Tenant::create([
+            'name' => 'DP Store',
+            'business_type' => 'retail',
+            'subscription_status' => 'active',
+        ]);
+
+        $admin = User::factory()->create([
+            'tenant_id' => $tenant->id,
+            'role' => 'admin',
+        ]);
+
+        $mockAfis = Mockery::mock(AfisService::class);
+        $mockAfis->shouldReceive('extract')->once()->andReturn([
+            'template' => [
+                'template_base64' => base64_encode('dp-template-bytes'),
+                'hash_sha256' => 'dphash123',
+            ],
+        ]);
+        $this->app->instance(AfisService::class, $mockAfis);
+
+        // DigitalPersona SampleFormat.PngImage returns Base64Url (-/_ without = padding)
+        $base64UrlPng = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk-A8AAQUBAScY42YAAAAASUVORK5CYII';
+
+        $this->actingAs($admin)
+            ->post(route('attendance.biometrics.enroll'), [
+                'person_name' => 'DP Reader Staff',
+                'image_base64' => $base64UrlPng,
+            ])
+            ->assertRedirect();
+
+        $template = FingerprintTemplate::where('person_name', 'DP Reader Staff')->first();
+        $this->assertNotNull($template);
+        $this->assertNotNull($template->image_path);
+        $this->assertStringEndsWith('.png', $template->image_path);
+        Storage::disk('local')->assertExists($template->image_path);
+        $this->assertStringStartsWith("\x89PNG", Storage::disk('local')->get($template->image_path));
+    }
 }
