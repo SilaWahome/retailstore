@@ -14,6 +14,7 @@ class Tenant extends Model
         'brand_secondary_color',
         'phone',
         'location',
+        'country_code',
         'business_type',
         'current_plan_id',
         'monthly_fee_ugx',
@@ -89,6 +90,16 @@ class Tenant extends Model
     public function isHotel(): bool
     {
         return $this->business_type === 'hotel';
+    }
+
+    public function countryCode(): string
+    {
+        return strtoupper((string) ($this->country_code ?: 'UG'));
+    }
+
+    public function countryConfig(): array
+    {
+        return \App\Support\PayrollJurisdiction::get($this->countryCode());
     }
 
     public function roomLimit(): ?int

@@ -38,11 +38,12 @@ class PayrollWorkflowTest extends TestCase
         $cashier = User::factory()->create(['tenant_id' => $tenant->id, 'role' => 'cashier', 'name' => 'Grace Teller']);
         $hourlyStaff = User::factory()->create(['tenant_id' => $tenant->id, 'role' => 'kitchen', 'name' => 'Peter Cook']);
 
-        // 1. Admin configures policy rules
+        // 1. Admin configures flat-rate policy rules
         $this->actingAs($admin)
             ->post(route('payroll.policy.update'), [
                 'pay_schedule' => 'monthly',
                 'currency_code' => 'UGX',
+                'tax_calculation_mode' => 'flat',
                 'overtime_multiplier' => 1.5,
                 'standard_monthly_hours' => 160,
                 'late_penalty_amount' => 5000,
@@ -329,22 +330,24 @@ class PayrollWorkflowTest extends TestCase
             'is_active' => 1,
         ])->assertRedirect();
 
-        // Default policy starts with 10% income tax & 5% employee SS
+        // Create run under flat mode with 10% income tax & 5% employee SS
         $this->actingAs($admin)->post(route('payroll.runs.store'), [
             'period_start' => '2026-12-01',
             'period_end' => '2026-12-31',
             'pay_date' => '2026-12-31',
+            'tax_calculation_mode' => 'flat',
         ])->assertRedirect();
 
         $run = PayrollRun::firstOrFail();
         $item = PayrollRunItem::where('payroll_run_id', $run->id)->where('user_id', $staff->id)->firstOrFail();
-        $this->assertEquals(47500.00, (float) $item->income_tax);
+        // Default UG flat baseline: (500,000 - 25,000 SS - 235,000 tax-exempt threshold) * 10% = 24,000
+        $this->assertEquals(24000.00, (float) $item->income_tax);
 
         // Admin renders index & run worksheet showing definitions and rate editor
         $this->actingAs($admin)->get(route('payroll.index'))
             ->assertOk()
             ->assertSee('Payroll Terms Guide')
-            ->assertSee('Income Tax (PAYE) %');
+            ->assertSee('Flat Income Tax (PAYE) %');
 
         $this->actingAs($admin)->get(route('payroll.runs.show', $run))
             ->assertOk()
@@ -353,6 +356,7 @@ class PayrollWorkflowTest extends TestCase
 
         // Change the pre-filled 10% tax and 5% SS directly to 0% on the draft run
         $this->actingAs($admin)->post(route('payroll.runs.rates', $run), [
+            'tax_calculation_mode' => 'flat',
             'tax_rate_percent' => 0,
             'tax_exempt_threshold' => 0,
             'social_security_employee_percent' => 0,
@@ -370,6 +374,7 @@ class PayrollWorkflowTest extends TestCase
         // Approving locks the run so rate changes are blocked (422)
         $this->actingAs($admin)->post(route('payroll.runs.approve', $run))->assertRedirect();
         $this->actingAs($admin)->post(route('payroll.runs.rates', $run), [
+            'tax_calculation_mode' => 'flat',
             'tax_rate_percent' => 15,
             'tax_exempt_threshold' => 0,
             'social_security_employee_percent' => 5,
@@ -391,6 +396,7 @@ class PayrollWorkflowTest extends TestCase
             'period_start' => '2027-01-01',
             'period_end' => '2027-01-31',
             'pay_date' => '2027-01-31',
+            'tax_calculation_mode' => 'flat',
             'tax_rate_percent' => 0,
             'social_security_employee_percent' => 0,
             'social_security_employer_percent' => 0,
@@ -399,5 +405,299 @@ class PayrollWorkflowTest extends TestCase
         $run2 = PayrollRun::orderByDesc('id')->firstOrFail();
         $item2 = PayrollRunItem::where('payroll_run_id', $run2->id)->where('user_id', $staff->id)->firstOrFail();
         $this->assertEquals(0.00, (float) $item2->income_tax);
+    }
+
+    public function test_kenya_statutory_payroll_matches_excel_flow_and_balanced_journal(): void
+    {
+        $tenant = Tenant::create([
+            'name' => 'HR Incorporated Ltd',
+            'country_code' => 'KE',
+            'business_type' => 'retail',
+            'subscription_status' => 'active',
+        ]);
+
+        \App\Models\Currency::create([
+            'tenant_id' => $tenant->id,
+            'code' => 'KES',
+            'symbol' => 'KSh',
+            'exchange_rate' => 1.0,
+            'is_base' => true,
+        ]);
+
+        $admin = User::factory()->create(['tenant_id' => $tenant->id, 'role' => 'admin']);
+        $jane = User::factory()->create(['tenant_id' => $tenant->id, 'role' => 'cashier', 'name' => 'Jane Doe 19']);
+        $john = User::factory()->create(['tenant_id' => $tenant->id, 'role' => 'cashier', 'name' => 'John Doe 26']);
+
+        $this->actingAs($admin)->post(route('payroll.profiles.store'), [
+            'user_id' => $jane->id,
+            'pay_type' => 'salaried',
+            'base_salary' => 30000,
+            'hourly_rate' => 0,
+            'commission_rate_percent' => 0,
+            'payment_method' => 'mobile_money',
+            'mobile_money_provider' => 'M-Pesa',
+            'mobile_money_number' => '254700000039',
+            'tax_id' => 'A001234567K',
+            'annual_leave_days' => 21,
+            'leave_balance_days' => 21,
+            'default_pretax_deduction' => 0,
+            'default_posttax_deduction' => 0,
+            'is_active' => 1,
+        ])->assertRedirect();
+
+        $this->actingAs($admin)->post(route('payroll.profiles.store'), [
+            'user_id' => $john->id,
+            'pay_type' => 'salaried',
+            'base_salary' => 35000,
+            'hourly_rate' => 0,
+            'commission_rate_percent' => 0,
+            'payment_method' => 'bank_transfer',
+            'bank_name' => 'KCB',
+            'bank_account_number' => '1100223344',
+            'tax_id' => 'A009876543M',
+            'annual_leave_days' => 21,
+            'leave_balance_days' => 21,
+            'default_pretax_deduction' => 0,
+            'default_posttax_deduction' => 0,
+            'is_active' => 1,
+        ])->assertRedirect();
+
+        $this->actingAs($admin)->post(route('payroll.runs.store'), [
+            'period_start' => '2026-12-01',
+            'period_end' => '2026-12-31',
+            'pay_date' => '2026-12-31',
+        ])->assertRedirect();
+
+        $run = PayrollRun::firstOrFail();
+        $this->assertSame('KE', $run->country_code);
+        $this->assertSame('KES', $run->currency_code);
+
+        $janeItem = PayrollRunItem::where('payroll_run_id', $run->id)->where('user_id', $jane->id)->firstOrFail();
+        $johnItem = PayrollRunItem::where('payroll_run_id', $run->id)->where('user_id', $john->id)->firstOrFail();
+
+        // Add Jane's KES 1,500 absenteeism adjustment matching Sheet 5
+        $this->actingAs($admin)->post(route('payroll.runs.items.update', [$run, $janeItem]), [
+            'hours_worked' => 160,
+            'overtime_hours' => 0,
+            'unpaid_leave_days' => 0,
+            'bonuses' => 0,
+            'reimbursements' => 0,
+            'retro_adjustment' => 0,
+            'pretax_deductions' => 0,
+            'posttax_deductions' => 0,
+            'absenteeism_deduction' => 1500,
+            'payment_method' => 'mobile_money',
+        ])->assertRedirect();
+
+        $janeItem->refresh();
+        $this->assertEquals(540.00, (float) $janeItem->nssf_tier1);
+        $this->assertEquals(1170.00, (float) $janeItem->nssf_tier2);
+        $this->assertEquals(783.75, (float) $janeItem->shif_deduction);
+        $this->assertEquals(427.50, (float) $janeItem->housing_levy_employee);
+        $this->assertEquals(25578.75, (float) $janeItem->taxable_income);
+        $this->assertEquals(2794.69, (float) $janeItem->gross_tax);
+        $this->assertEquals(2400.00, (float) $janeItem->tax_relief);
+        $this->assertEquals(394.69, (float) $janeItem->income_tax);
+        $this->assertEquals(25184.06, (float) $janeItem->net_pay);
+
+        // John Doe 26 @ Basic 35,000 matches Sheet 7
+        $this->assertEquals(540.00, (float) $johnItem->nssf_tier1);
+        $this->assertEquals(1560.00, (float) $johnItem->nssf_tier2);
+        $this->assertEquals(962.50, (float) $johnItem->shif_deduction);
+        $this->assertEquals(525.00, (float) $johnItem->housing_levy_employee);
+        $this->assertEquals(31412.50, (float) $johnItem->taxable_income);
+
+        // Toggling apply_paye OFF gives exact net_pay = 25,578.75
+        $this->actingAs($admin)->post(route('payroll.runs.rates', $run), [
+            'has_statutory_toggles' => 1,
+            'tax_calculation_mode' => 'statutory',
+            'apply_nssf' => 1,
+            'apply_shif' => 1,
+            'apply_housing_levy' => 1,
+        ])->assertRedirect();
+        $this->assertEquals(25578.75, (float) $janeItem->fresh()->net_pay);
+
+        // Turn PAYE back ON, approve, and post balanced GL journal
+        $this->actingAs($admin)->post(route('payroll.runs.rates', $run), [
+            'has_statutory_toggles' => 1,
+            'tax_calculation_mode' => 'statutory',
+            'apply_paye' => 1,
+            'apply_nssf' => 1,
+            'apply_shif' => 1,
+            'apply_housing_levy' => 1,
+        ])->assertRedirect();
+
+        $this->actingAs($admin)->post(route('payroll.runs.approve', $run))->assertRedirect();
+        $this->actingAs($admin)->post(route('payroll.runs.journal', $run))->assertRedirect();
+
+        $entries = PayrollJournalEntry::where('payroll_run_id', $run->id)->get();
+        $this->assertGreaterThan(0, $entries->count());
+        $this->assertEqualsWithDelta($entries->sum('debit'), $entries->sum('credit'), 0.01);
+        $this->assertTrue($entries->contains('account_code', '2215'));
+        $this->assertTrue($entries->contains('account_code', '2216'));
+        $this->assertTrue($entries->contains('account_code', '5115'));
+
+        // Excel-structure CSV export matches expected sections
+        $csv = $this->actingAs($admin)->get(route('payroll.runs.export_payroll', $run));
+        $csv->assertOk();
+        $content = $csv->streamedContent();
+        $this->assertStringContainsString('NSSF Tier I', $content);
+        $this->assertStringContainsString('NSSF Tier II', $content);
+        $this->assertStringContainsString('SHIF', $content);
+        $this->assertStringContainsString('Housing Levy', $content);
+        $this->assertStringContainsString('Earnings Adjustments', $content);
+        $this->assertStringContainsString('Tax Calculation', $content);
+        $this->assertStringContainsString('Attendance Information', $content);
+    }
+
+    public function test_uganda_statutory_payroll_ura_paye_and_nssf(): void
+    {
+        $tenant = Tenant::create([
+            'name' => 'Kampala Retail Ltd',
+            'country_code' => 'UG',
+            'business_type' => 'retail',
+            'subscription_status' => 'active',
+        ]);
+
+        \App\Models\Currency::create([
+            'tenant_id' => $tenant->id,
+            'code' => 'UGX',
+            'symbol' => 'USh',
+            'exchange_rate' => 1.0,
+            'is_base' => true,
+        ]);
+
+        $admin = User::factory()->create(['tenant_id' => $tenant->id, 'role' => 'admin']);
+        $highEarner = User::factory()->create(['tenant_id' => $tenant->id, 'role' => 'cashier', 'name' => 'Moses K']);
+        $exemptEarner = User::factory()->create(['tenant_id' => $tenant->id, 'role' => 'cashier', 'name' => 'Sarah N']);
+
+        $this->actingAs($admin)->post(route('payroll.profiles.store'), [
+            'user_id' => $highEarner->id,
+            'pay_type' => 'salaried',
+            'base_salary' => 500000,
+            'hourly_rate' => 0,
+            'commission_rate_percent' => 0,
+            'payment_method' => 'mobile_money',
+            'mobile_money_provider' => 'MTN',
+            'mobile_money_number' => '0772000999',
+            'annual_leave_days' => 21,
+            'leave_balance_days' => 21,
+            'default_pretax_deduction' => 0,
+            'default_posttax_deduction' => 0,
+            'is_active' => 1,
+        ])->assertRedirect();
+
+        $this->actingAs($admin)->post(route('payroll.profiles.store'), [
+            'user_id' => $exemptEarner->id,
+            'pay_type' => 'salaried',
+            'base_salary' => 200000,
+            'hourly_rate' => 0,
+            'commission_rate_percent' => 0,
+            'payment_method' => 'cash',
+            'annual_leave_days' => 21,
+            'leave_balance_days' => 21,
+            'default_pretax_deduction' => 0,
+            'default_posttax_deduction' => 0,
+            'is_active' => 1,
+        ])->assertRedirect();
+
+        $this->actingAs($admin)->post(route('payroll.runs.store'), [
+            'period_start' => '2026-12-01',
+            'period_end' => '2026-12-31',
+            'pay_date' => '2026-12-31',
+        ])->assertRedirect();
+
+        $run = PayrollRun::firstOrFail();
+        $moses = PayrollRunItem::where('payroll_run_id', $run->id)->where('user_id', $highEarner->id)->firstOrFail();
+        $sarah = PayrollRunItem::where('payroll_run_id', $run->id)->where('user_id', $exemptEarner->id)->firstOrFail();
+
+        // Moses @ 500,000 UGX: URA PAYE = 25,000 + (90,000 * 0.30) = 52,000; NSSF Emp 5% = 25,000; Net = 423,000
+        $this->assertEquals(0.00, (float) $moses->shif_deduction);
+        $this->assertEquals(0.00, (float) $moses->housing_levy_employee);
+        $this->assertEquals(25000.00, (float) $moses->social_security_employee);
+        $this->assertEquals(50000.00, (float) $moses->social_security_employer);
+        $this->assertEquals(52000.00, (float) $moses->income_tax);
+        $this->assertEquals(423000.00, (float) $moses->net_pay);
+
+        // Sarah @ 200,000 UGX: Exempt from URA PAYE; NSSF Emp = 10,000; Net = 190,000
+        $this->assertEquals(0.00, (float) $sarah->income_tax);
+        $this->assertEquals(10000.00, (float) $sarah->social_security_employee);
+        $this->assertEquals(190000.00, (float) $sarah->net_pay);
+
+        $this->actingAs($admin)->post(route('payroll.runs.approve', $run))->assertRedirect();
+        $this->actingAs($admin)->post(route('payroll.runs.journal', $run))->assertRedirect();
+
+        $entries = PayrollJournalEntry::where('payroll_run_id', $run->id)->get();
+        $this->assertEqualsWithDelta($entries->sum('debit'), $entries->sum('credit'), 0.01);
+        $this->assertFalse($entries->contains('account_code', '2215'));
+        $this->assertFalse($entries->contains('account_code', '2216'));
+    }
+
+    public function test_registration_sets_country_and_locks_base_currency_in_settings(): void
+    {
+        $plan = \App\Models\SubscriptionPlan::where('slug', 'retail-basic')->firstOrFail();
+
+        // Attempt to spoof USD while selecting Kenya (KE) -> must lock KE & KES
+        $response = $this->post('/register', [
+            'shop_name' => 'Nairobi Boutique',
+            'business_name' => 'Nairobi Boutique Ltd',
+            'business_type' => 'retail',
+            'plan_id' => $plan->id,
+            'country_code' => 'KE',
+            'currency_code' => 'USD',
+            'currency_symbol' => '$',
+            'name' => 'Kenya Owner',
+            'email' => 'owner@nairobi.test',
+            'password' => 'secret123',
+            'password_confirmation' => 'secret123',
+        ]);
+
+        $response->assertRedirect('/');
+
+        $tenant = Tenant::where('name', 'Nairobi Boutique')->firstOrFail();
+        $this->assertSame('KE', $tenant->country_code);
+
+        $baseCurrency = \App\Models\Currency::where('tenant_id', $tenant->id)->where('is_base', true)->firstOrFail();
+        $this->assertSame('KES', $baseCurrency->code);
+        $this->assertSame('KSh', $baseCurrency->symbol);
+
+        $policy = PayrollPolicy::forTenant($tenant->id);
+        $this->assertSame('KE', $policy->country_code);
+        $this->assertSame('KES', $policy->currency_code);
+        $this->assertSame('statutory', $policy->tax_calculation_mode);
+
+        // Settings page shows locked country/currency and blocks tampering (403)
+        $this->get(route('settings.index'))
+            ->assertOk()
+            ->assertSee('LOCKED AT SIGNUP')
+            ->assertSee('KES');
+
+        $this->post(route('settings.set-base-currency'), [
+            'code' => 'USD',
+            'symbol' => '$',
+        ])->assertStatus(403);
+
+        $this->post(route('settings.update-currency', $baseCurrency), [
+            'code' => 'USD',
+            'symbol' => '$',
+            'exchange_rate' => 1,
+        ])->assertStatus(403);
+
+        // Updating payroll policy cannot override locked currency_code
+        $this->post(route('payroll.policy.update'), [
+            'pay_schedule' => 'monthly',
+            'currency_code' => 'USD',
+            'overtime_multiplier' => 1.5,
+            'standard_monthly_hours' => 160,
+            'late_penalty_amount' => 0,
+            'tax_rate_percent' => 10,
+            'tax_exempt_threshold' => 24000,
+            'social_security_employee_percent' => 6,
+            'social_security_employer_percent' => 6,
+            'anomaly_spike_percent' => 25,
+            'default_payment_method' => 'mobile_money',
+        ])->assertRedirect();
+
+        $this->assertSame('KES', $policy->fresh()->currency_code);
     }
 }

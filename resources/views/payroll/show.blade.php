@@ -3,10 +3,17 @@
 @section('title', "Pay Run {$run->run_number}")
 
 @section('content')
+@php
+    $snapshot = $run->policy_snapshot ?? [];
+    $countryCode = strtoupper((string) ($run->country_code ?? $snapshot['country_code'] ?? 'UG'));
+    $isKenya = $countryCode === 'KE';
+    $jurisdiction = $jurisdiction ?? \App\Support\PayrollJurisdiction::get($countryCode);
+@endphp
 <div class="page-header">
     <div>
         <h1 class="page-title">Pay Run {{ $run->run_number }} ({{ strtoupper($run->status) }})</h1>
         <p style="color: var(--text-muted); font-size: 0.88rem; margin-top: 0.25rem;">
+            {{ $jurisdiction['name'] }} ({{ $run->currency_code }}) &bull; Mode: <strong>{{ strtoupper($snapshot['tax_calculation_mode'] ?? 'statutory') }}</strong> &bull;
             Period: {{ $run->period_start->format('Y-m-d') }} to {{ $run->period_end->format('Y-m-d') }} &bull; Pay Date: {{ $run->pay_date->format('Y-m-d') }}
             @if($run->isLocked())
                 &bull; <strong style="color: #10b981;">Locked Snapshot</strong>
@@ -15,6 +22,7 @@
     </div>
     <div style="display: flex; gap: 0.5rem; flex-wrap: wrap;">
         <a href="{{ route('payroll.index') }}" class="btn-secondary" style="text-decoration: none; font-size: 0.82rem;">&larr; All Runs</a>
+        <a href="{{ route('payroll.runs.export_payroll', $run) }}" class="btn-secondary" style="text-decoration: none; font-size: 0.82rem;">Export Payroll Sheet (CSV)</a>
         <a href="{{ route('payroll.runs.export_tax', $run) }}" class="btn-secondary" style="text-decoration: none; font-size: 0.82rem;">Export Tax CSV</a>
         @if($run->journalEntries->count())
             <a href="{{ route('payroll.runs.export_journal', $run) }}" class="btn-secondary" style="text-decoration: none; font-size: 0.82rem;">Export GL Journal CSV</a>
@@ -33,65 +41,113 @@
     </div>
 </div>
 
-<div class="grid-2" style="grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 1rem; margin-bottom: 1.5rem;">
+<div class="grid-2" style="grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 1rem; margin-bottom: 1.5rem;">
     <div class="glass-panel panel-body">
-        <div style="font-size: 0.78rem; color: var(--text-muted);">Total Gross</div>
+        <div style="font-size: 0.78rem; color: var(--text-muted);">Total Gross Earnings</div>
         <div style="font-size: 1.25rem; font-weight: 800;">{{ $run->currency_code }} {{ number_format($run->total_gross, 2) }}</div>
     </div>
     <div class="glass-panel panel-body">
-        <div style="font-size: 0.78rem; color: var(--text-muted);">Income Tax (PAYE)</div>
+        <div style="font-size: 0.78rem; color: var(--text-muted);">PAYE Tax Payable</div>
         <div style="font-size: 1.25rem; font-weight: 800; color: #ef4444;">{{ $run->currency_code }} {{ number_format($run->total_tax, 2) }}</div>
     </div>
     <div class="glass-panel panel-body">
-        <div style="font-size: 0.78rem; color: var(--text-muted);">Social Security (Emp + Empr)</div>
+        <div style="font-size: 0.78rem; color: var(--text-muted);">NSSF / SS (Emp + Empr)</div>
         <div style="font-size: 1.25rem; font-weight: 800;">{{ $run->currency_code }} {{ number_format($run->total_social_security_employee + $run->total_social_security_employer, 2) }}</div>
     </div>
+    @if($isKenya)
+    <div class="glass-panel panel-body">
+        <div style="font-size: 0.78rem; color: var(--text-muted);">SHIF &amp; Housing Levy</div>
+        <div style="font-size: 1.05rem; font-weight: 800;">
+            SHIF: {{ number_format($run->total_shif ?? 0, 2) }}<br>
+            <span style="font-size: 0.82rem; color: var(--text-muted);">AHL (Emp+Empr): {{ number_format(($run->total_housing_levy_employee ?? 0) + ($run->total_housing_levy_employer ?? 0), 2) }}</span>
+        </div>
+    </div>
+    @endif
     <div class="glass-panel panel-body">
         <div style="font-size: 0.78rem; color: var(--text-muted);">Total Net Payable (Journal)</div>
         <div style="font-size: 1.25rem; font-weight: 800; color: #10b981;">{{ $run->currency_code }} {{ number_format($run->total_net, 2) }}</div>
     </div>
 </div>
 
-@php
-    $snapshot = $run->policy_snapshot ?? [];
-@endphp
-
 @if($canApproveOrConfigure && !$run->isLocked())
     <div class="glass-panel" style="margin-bottom: 1.5rem;">
         <div class="panel-body" style="border-bottom: 1px solid var(--card-border);">
             <h2 style="font-size: 1.05rem; font-weight: 700;">Adjust Tax &amp; Statutory Rates for This Run</h2>
             <p style="color: var(--text-muted); font-size: 0.82rem; margin-top: 0.2rem;">
-                Pre-filled from your policy (e.g. 10% PAYE tax). Change any rate below (or set to 0) and recalculate every employee on this draft run immediately.
+                Switch between {{ $jurisdiction['name'] }} statutory brackets or custom flat rates, toggle individual statutory deductions, and recalculate every employee on this run.
             </p>
         </div>
-        <form action="{{ route('payroll.runs.rates', $run) }}" method="POST" class="panel-body" style="display: grid; grid-template-columns: repeat(auto-fit, minmax(165px, 1fr)); gap: 0.75rem; align-items: end;">
+        <form action="{{ route('payroll.runs.rates', $run) }}" method="POST" class="panel-body" style="display: flex; flex-direction: column; gap: 0.85rem;">
             @csrf
-            <div class="form-group" style="margin: 0;">
-                <label class="form-label" for="run_rate_tax" style="font-size: 0.78rem;">Income Tax (PAYE) % *</label>
-                <input class="form-input" type="number" step="0.01" min="0" max="100" id="run_rate_tax" name="tax_rate_percent" required value="{{ old('tax_rate_percent', $snapshot['tax_rate_percent'] ?? 10) }}">
+            <input type="hidden" name="has_statutory_toggles" value="1">
+            <div style="display: flex; gap: 1rem; flex-wrap: wrap; align-items: center;">
+                <div class="form-group" style="margin: 0; min-width: 220px;">
+                    <label class="form-label" for="run_rate_mode" style="font-size: 0.78rem;">Calculation Mode</label>
+                    <select class="form-input" id="run_rate_mode" name="tax_calculation_mode">
+                        <option value="statutory" {{ ($snapshot['tax_calculation_mode'] ?? 'statutory') === 'statutory' ? 'selected' : '' }}>{{ $jurisdiction['name'] }} Statutory ({{ $jurisdiction['tax_authority'] }})</option>
+                        <option value="flat" {{ ($snapshot['tax_calculation_mode'] ?? 'statutory') === 'flat' ? 'selected' : '' }}>Custom Flat %</option>
+                    </select>
+                </div>
+                <label style="font-size: 0.82rem; display: inline-flex; gap: 0.35rem; align-items: center; padding-top: 1rem;">
+                    <input type="checkbox" name="apply_paye" value="1" {{ ($snapshot['apply_paye'] ?? true) ? 'checked' : '' }}> Apply PAYE
+                </label>
+                <label style="font-size: 0.82rem; display: inline-flex; gap: 0.35rem; align-items: center; padding-top: 1rem;">
+                    <input type="checkbox" name="apply_nssf" value="1" {{ ($snapshot['apply_nssf'] ?? true) ? 'checked' : '' }}> Apply NSSF / SS
+                </label>
+                @if($isKenya)
+                    <label style="font-size: 0.82rem; display: inline-flex; gap: 0.35rem; align-items: center; padding-top: 1rem;">
+                        <input type="checkbox" name="apply_shif" value="1" {{ ($snapshot['apply_shif'] ?? true) ? 'checked' : '' }}> Apply SHIF
+                    </label>
+                    <label style="font-size: 0.82rem; display: inline-flex; gap: 0.35rem; align-items: center; padding-top: 1rem;">
+                        <input type="checkbox" name="apply_housing_levy" value="1" {{ ($snapshot['apply_housing_levy'] ?? true) ? 'checked' : '' }}> Apply Housing Levy
+                    </label>
+                @endif
             </div>
-            <div class="form-group" style="margin: 0;">
-                <label class="form-label" for="run_rate_threshold" style="font-size: 0.78rem;">Tax-Exempt Threshold</label>
-                <input class="form-input" type="number" step="0.01" min="0" id="run_rate_threshold" name="tax_exempt_threshold" value="{{ old('tax_exempt_threshold', $snapshot['tax_exempt_threshold'] ?? 0) }}">
+            <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 0.75rem; align-items: end;">
+                <div class="form-group" style="margin: 0;">
+                    <label class="form-label" for="run_rate_tax" style="font-size: 0.78rem;">Flat Income Tax (PAYE) %</label>
+                    <input class="form-input" type="number" step="0.01" min="0" max="100" id="run_rate_tax" name="tax_rate_percent" value="{{ old('tax_rate_percent', $snapshot['tax_rate_percent'] ?? 10) }}">
+                </div>
+                <div class="form-group" style="margin: 0;">
+                    <label class="form-label" for="run_rate_threshold" style="font-size: 0.78rem;">Tax-Exempt Threshold</label>
+                    <input class="form-input" type="number" step="0.01" min="0" id="run_rate_threshold" name="tax_exempt_threshold" value="{{ old('tax_exempt_threshold', $snapshot['tax_exempt_threshold'] ?? 0) }}">
+                </div>
+                <div class="form-group" style="margin: 0;">
+                    <label class="form-label" for="run_rate_ss_emp" style="font-size: 0.78rem;">Employee NSSF/SS %</label>
+                    <input class="form-input" type="number" step="0.01" min="0" max="50" id="run_rate_ss_emp" name="social_security_employee_percent" value="{{ old('social_security_employee_percent', $snapshot['social_security_employee_percent'] ?? 5) }}">
+                </div>
+                <div class="form-group" style="margin: 0;">
+                    <label class="form-label" for="run_rate_ss_empr" style="font-size: 0.78rem;">Employer NSSF/SS %</label>
+                    <input class="form-input" type="number" step="0.01" min="0" max="50" id="run_rate_ss_empr" name="social_security_employer_percent" value="{{ old('social_security_employer_percent', $snapshot['social_security_employer_percent'] ?? 10) }}">
+                </div>
+                @if($isKenya)
+                    <div class="form-group" style="margin: 0;">
+                        <label class="form-label" for="run_rate_relief" style="font-size: 0.78rem;">Personal Relief</label>
+                        <input class="form-input" type="number" step="0.01" min="0" id="run_rate_relief" name="personal_relief_amount" value="{{ old('personal_relief_amount', $snapshot['personal_relief_amount'] ?? 2400) }}">
+                    </div>
+                    <div class="form-group" style="margin: 0;">
+                        <label class="form-label" for="run_rate_shif" style="font-size: 0.78rem;">SHIF %</label>
+                        <input class="form-input" type="number" step="0.01" min="0" max="50" id="run_rate_shif" name="shif_rate_percent" value="{{ old('shif_rate_percent', $snapshot['shif_rate_percent'] ?? 2.75) }}">
+                    </div>
+                    <div class="form-group" style="margin: 0;">
+                        <label class="form-label" for="run_rate_ahl" style="font-size: 0.78rem;">Housing Levy %</label>
+                        <input class="form-input" type="number" step="0.01" min="0" max="50" id="run_rate_ahl" name="housing_levy_percent" value="{{ old('housing_levy_percent', $snapshot['housing_levy_percent'] ?? 1.50) }}">
+                    </div>
+                @endif
+                <button type="submit" class="btn-primary" style="cursor: pointer; white-space: nowrap;">Update Rates &amp; Recalculate Run</button>
             </div>
-            <div class="form-group" style="margin: 0;">
-                <label class="form-label" for="run_rate_ss_emp" style="font-size: 0.78rem;">Employee SS % *</label>
-                <input class="form-input" type="number" step="0.01" min="0" max="50" id="run_rate_ss_emp" name="social_security_employee_percent" required value="{{ old('social_security_employee_percent', $snapshot['social_security_employee_percent'] ?? 5) }}">
-            </div>
-            <div class="form-group" style="margin: 0;">
-                <label class="form-label" for="run_rate_ss_empr" style="font-size: 0.78rem;">Employer SS % *</label>
-                <input class="form-input" type="number" step="0.01" min="0" max="50" id="run_rate_ss_empr" name="social_security_employer_percent" required value="{{ old('social_security_employer_percent', $snapshot['social_security_employer_percent'] ?? 10) }}">
-            </div>
-            <button type="submit" class="btn-primary" style="cursor: pointer; white-space: nowrap;">Update Rates &amp; Recalculate Run</button>
         </form>
     </div>
 @else
     <div class="glass-panel panel-body" style="margin-bottom: 1.5rem; font-size: 0.82rem; color: var(--text-muted); display: flex; gap: 1rem; flex-wrap: wrap;">
-        <span><strong>Run Tax &amp; Statutory Snapshot:</strong></span>
-        <span>Income Tax (PAYE): <strong>{{ number_format($snapshot['tax_rate_percent'] ?? 0, 2) }}%</strong></span>
-        <span>Tax-Exempt Threshold: <strong>{{ number_format($snapshot['tax_exempt_threshold'] ?? 0, 2) }}</strong></span>
-        <span>Employee SS: <strong>{{ number_format($snapshot['social_security_employee_percent'] ?? 0, 2) }}%</strong></span>
-        <span>Employer SS: <strong>{{ number_format($snapshot['social_security_employer_percent'] ?? 0, 2) }}%</strong></span>
+        <span><strong>Run Snapshot ({{ $jurisdiction['name'] }}):</strong></span>
+        <span>Mode: <strong>{{ strtoupper($snapshot['tax_calculation_mode'] ?? 'statutory') }}</strong></span>
+        <span>PAYE: <strong>{{ ($snapshot['apply_paye'] ?? true) ? (($snapshot['tax_calculation_mode'] ?? 'statutory') === 'statutory' ? $jurisdiction['tax_authority'] . ' Brackets' : number_format($snapshot['tax_rate_percent'] ?? 0, 2) . '%') : 'OFF' }}</strong></span>
+        <span>NSSF/SS: <strong>{{ ($snapshot['apply_nssf'] ?? true) ? ($isKenya ? 'Tier I & II (' . number_format($snapshot['nssf_rate_percent'] ?? 6, 1) . '%)' : number_format($snapshot['social_security_employee_percent'] ?? 5, 1) . '% / ' . number_format($snapshot['social_security_employer_percent'] ?? 10, 1) . '%') : 'OFF' }}</strong></span>
+        @if($isKenya)
+            <span>SHIF: <strong>{{ ($snapshot['apply_shif'] ?? true) ? number_format($snapshot['shif_rate_percent'] ?? 2.75, 2) . '%' : 'OFF' }}</strong></span>
+            <span>Housing Levy: <strong>{{ ($snapshot['apply_housing_levy'] ?? true) ? number_format($snapshot['housing_levy_percent'] ?? 1.50, 2) . '%' : 'OFF' }}</strong></span>
+        @endif
     </div>
 @endif
 
@@ -165,6 +221,34 @@
                                         <input class="form-input" type="number" step="0.01" name="retro_adjustment" value="{{ $item->retro_adjustment }}" style="padding: 0.3rem; font-size: 0.76rem;">
                                     </div>
                                     <div>
+                                        <label style="font-size: 0.68rem;">Tax Allow.</label>
+                                        <input class="form-input" type="number" step="0.01" min="0" name="taxable_allowances" value="{{ $item->taxable_allowances ?? 0 }}" style="padding: 0.3rem; font-size: 0.76rem;">
+                                    </div>
+                                    <div>
+                                        <label style="font-size: 0.68rem;">Non-Tax Allw.</label>
+                                        <input class="form-input" type="number" step="0.01" min="0" name="non_taxable_allowances" value="{{ $item->non_taxable_allowances ?? 0 }}" style="padding: 0.3rem; font-size: 0.76rem;">
+                                    </div>
+                                    <div>
+                                        <label style="font-size: 0.68rem;">Absenteeism</label>
+                                        <input class="form-input" type="number" step="0.01" min="0" name="absenteeism_deduction" value="{{ $item->absenteeism_deduction ?? 0 }}" style="padding: 0.3rem; font-size: 0.76rem;">
+                                    </div>
+                                    <div>
+                                        <label style="font-size: 0.68rem;">Att. Irreg.</label>
+                                        <input class="form-input" type="number" step="0.01" min="0" name="attendance_irregularity_deduction" value="{{ $item->attendance_irregularity_deduction ?? 0 }}" style="padding: 0.3rem; font-size: 0.76rem;">
+                                    </div>
+                                    <div>
+                                        <label style="font-size: 0.68rem;">Early Out</label>
+                                        <input class="form-input" type="number" step="0.01" min="0" name="early_checkout_deduction" value="{{ $item->early_checkout_deduction ?? 0 }}" style="padding: 0.3rem; font-size: 0.76rem;">
+                                    </div>
+                                    <div>
+                                        <label style="font-size: 0.68rem;">Task Pen.</label>
+                                        <input class="form-input" type="number" step="0.01" min="0" name="task_penalties" value="{{ $item->task_penalties ?? 0 }}" style="padding: 0.3rem; font-size: 0.76rem;">
+                                    </div>
+                                    <div>
+                                        <label style="font-size: 0.68rem;">Adv.</label>
+                                        <input class="form-input" type="number" step="0.01" min="0" name="salary_advances" value="{{ $item->salary_advances ?? 0 }}" style="padding: 0.3rem; font-size: 0.76rem;">
+                                    </div>
+                                    <div>
                                         <label style="font-size: 0.68rem;">Pre-Tax</label>
                                         <input class="form-input" type="number" step="0.01" name="pretax_deductions" value="{{ $item->pretax_deductions }}" style="padding: 0.3rem; font-size: 0.76rem;">
                                     </div>
@@ -192,13 +276,26 @@
                         </td>
                         <td style="font-size: 0.8rem;">
                             Base: {{ number_format($item->base_pay, 2) }}<br>
+                            Allowances: {{ number_format(($item->taxable_allowances ?? 0) + ($item->non_taxable_allowances ?? 0), 2) }}<br>
                             OT: {{ number_format($item->overtime_pay, 2) }} | Comm: {{ number_format($item->commission_pay, 2) }}<br>
                             <strong>Gross: {{ number_format($item->gross_pay, 2) }}</strong>
                         </td>
                         <td style="font-size: 0.8rem;">
-                            Tax: {{ number_format($item->income_tax, 2) }}<br>
-                            SS (Emp): {{ number_format($item->social_security_employee, 2) }}<br>
-                            Other: {{ number_format($item->pretax_deductions + $item->posttax_deductions + $item->late_penalty, 2) }}
+                            @if(($item->total_earnings_adjustments ?? 0) > 0)
+                                Earn Adj: -{{ number_format($item->total_earnings_adjustments, 2) }}<br>
+                            @endif
+                            @if($isKenya)
+                                NSSF T1/T2: {{ number_format($item->nssf_tier1 ?? 0, 2) }} / {{ number_format($item->nssf_tier2 ?? 0, 2) }}<br>
+                                SHIF: {{ number_format($item->shif_deduction ?? 0, 2) }} | AHL: {{ number_format($item->housing_levy_employee ?? 0, 2) }}<br>
+                            @else
+                                NSSF/SS: {{ number_format($item->social_security_employee, 2) }}<br>
+                            @endif
+                            PAYE Tax: {{ number_format($item->income_tax, 2) }}
+                            @if(($item->tax_relief ?? 0) > 0)
+                                <span style="font-size: 0.7rem; color: var(--text-muted);">(Relief: {{ number_format($item->tax_relief, 2) }})</span>
+                            @endif
+                            <br>
+                            Other/Adv: {{ number_format($item->pretax_deductions + $item->posttax_deductions + ($item->salary_advances ?? 0), 2) }}
                         </td>
                         <td style="font-size: 0.82rem;">
                             <strong style="color: #10b981; font-size: 0.95rem;">{{ number_format($item->net_pay, 2) }}</strong><br>

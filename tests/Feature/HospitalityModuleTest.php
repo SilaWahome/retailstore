@@ -41,6 +41,7 @@ class HospitalityModuleTest extends TestCase
             'email' => 'alice@serena.test',
             'password' => 'secret123',
             'password_confirmation' => 'secret123',
+            'country_code' => 'UG',
             'currency_code' => 'UGX',
             'currency_symbol' => 'UGX',
         ]);

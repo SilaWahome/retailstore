@@ -13,6 +13,7 @@ use App\Models\PayrollRunItem;
 use App\Models\Sale;
 use App\Models\User;
 use App\Services\PayrollCalculatorService;
+use App\Support\PayrollJurisdiction;
 use Carbon\Carbon;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -59,9 +60,11 @@ class PayrollController extends Controller
             ->get();
 
         $canConfigureOrApprove = $this->canApproveOrConfigure($user);
+        $jurisdiction = PayrollJurisdiction::get($policy->country_code);
 
         return view('payroll.index', compact(
             'policy',
+            'jurisdiction',
             'branches',
             'staffUsers',
             'profiles',
@@ -79,22 +82,76 @@ class PayrollController extends Controller
 
         $data = $request->validate([
             'pay_schedule' => 'required|in:weekly,biweekly,monthly',
-            'currency_code' => 'required|string|max:10',
+            'currency_code' => 'nullable|string|max:10',
+            'tax_calculation_mode' => 'nullable|in:statutory,flat',
             'overtime_multiplier' => 'required|numeric|min:1|max:5',
             'standard_monthly_hours' => 'required|numeric|min:1|max:744',
             'late_penalty_amount' => 'required|numeric|min:0',
             'tax_rate_percent' => 'required|numeric|min:0|max:100',
             'tax_exempt_threshold' => 'required|numeric|min:0',
+            'personal_relief_amount' => 'nullable|numeric|min:0',
             'social_security_employee_percent' => 'required|numeric|min:0|max:50',
             'social_security_employer_percent' => 'required|numeric|min:0|max:50',
+            'shif_rate_percent' => 'nullable|numeric|min:0|max:50',
+            'shif_min_amount' => 'nullable|numeric|min:0',
+            'housing_levy_percent' => 'nullable|numeric|min:0|max:50',
+            'nssf_tier1_limit' => 'nullable|numeric|min:0',
+            'nssf_tier2_limit' => 'nullable|numeric|min:0',
+            'nssf_rate_percent' => 'nullable|numeric|min:0|max:50',
             'anomaly_spike_percent' => 'required|numeric|min:0|max:500',
             'default_payment_method' => 'required|in:mobile_money,bank_transfer,cash,cheque',
         ]);
 
         $policy = PayrollPolicy::forTenant($user->tenant_id);
-        $policy->update($data);
 
-        $this->audit($user->tenant_id, null, 'policy_updated', $data, $request);
+        // Country & base currency are permanently locked to store registration
+        $update = [
+            'pay_schedule' => $data['pay_schedule'],
+            'country_code' => $policy->country_code,
+            'currency_code' => $policy->currency_code,
+            'tax_calculation_mode' => $data['tax_calculation_mode'] ?? $policy->tax_calculation_mode ?? 'statutory',
+            'overtime_multiplier' => $data['overtime_multiplier'],
+            'standard_monthly_hours' => $data['standard_monthly_hours'],
+            'late_penalty_amount' => $data['late_penalty_amount'],
+            'tax_rate_percent' => $data['tax_rate_percent'],
+            'tax_exempt_threshold' => $data['tax_exempt_threshold'],
+            'personal_relief_amount' => array_key_exists('personal_relief_amount', $data) && $data['personal_relief_amount'] !== null
+                ? $data['personal_relief_amount']
+                : $policy->personal_relief_amount,
+            'social_security_employee_percent' => $data['social_security_employee_percent'],
+            'social_security_employer_percent' => $data['social_security_employer_percent'],
+            'shif_rate_percent' => array_key_exists('shif_rate_percent', $data) && $data['shif_rate_percent'] !== null
+                ? $data['shif_rate_percent']
+                : $policy->shif_rate_percent,
+            'shif_min_amount' => array_key_exists('shif_min_amount', $data) && $data['shif_min_amount'] !== null
+                ? $data['shif_min_amount']
+                : $policy->shif_min_amount,
+            'housing_levy_percent' => array_key_exists('housing_levy_percent', $data) && $data['housing_levy_percent'] !== null
+                ? $data['housing_levy_percent']
+                : $policy->housing_levy_percent,
+            'nssf_tier1_limit' => array_key_exists('nssf_tier1_limit', $data) && $data['nssf_tier1_limit'] !== null
+                ? $data['nssf_tier1_limit']
+                : $policy->nssf_tier1_limit,
+            'nssf_tier2_limit' => array_key_exists('nssf_tier2_limit', $data) && $data['nssf_tier2_limit'] !== null
+                ? $data['nssf_tier2_limit']
+                : $policy->nssf_tier2_limit,
+            'nssf_rate_percent' => array_key_exists('nssf_rate_percent', $data) && $data['nssf_rate_percent'] !== null
+                ? $data['nssf_rate_percent']
+                : $policy->nssf_rate_percent,
+            'anomaly_spike_percent' => $data['anomaly_spike_percent'],
+            'default_payment_method' => $data['default_payment_method'],
+        ];
+
+        $hasToggles = $request->boolean('has_statutory_toggles');
+        foreach (['apply_paye', 'apply_nssf', 'apply_shif', 'apply_housing_levy'] as $boolKey) {
+            if ($hasToggles || $request->exists($boolKey)) {
+                $update[$boolKey] = $request->boolean($boolKey);
+            }
+        }
+
+        $policy->update($update);
+
+        $this->audit($user->tenant_id, null, 'policy_updated', $update, $request);
 
         return redirect()->route('payroll.index', ['tab' => 'policy'])
             ->with('success', 'Payroll rules & statutory rates updated.');
@@ -170,6 +227,7 @@ class PayrollController extends Controller
             'pay_date' => 'required|date',
             'branch_id' => ['nullable', Rule::exists('branches', 'id')->where('tenant_id', $tenantId)],
             'notes' => 'nullable|string|max:1000',
+            'tax_calculation_mode' => 'nullable|in:statutory,flat',
             'tax_rate_percent' => 'nullable|numeric|min:0|max:100',
             'social_security_employee_percent' => 'nullable|numeric|min:0|max:50',
             'social_security_employer_percent' => 'nullable|numeric|min:0|max:50',
@@ -191,6 +249,15 @@ class PayrollController extends Controller
         $policy = PayrollPolicy::forTenant($tenantId);
         $policySnapshot = $policy->toArray();
         if ($this->canApproveOrConfigure($user)) {
+            if (!empty($data['tax_calculation_mode'])) {
+                $policySnapshot['tax_calculation_mode'] = $data['tax_calculation_mode'];
+            }
+            $hasToggles = $request->boolean('has_statutory_toggles');
+            foreach (['apply_paye', 'apply_nssf', 'apply_shif', 'apply_housing_levy'] as $boolKey) {
+                if ($hasToggles || $request->exists($boolKey)) {
+                    $policySnapshot[$boolKey] = $request->boolean($boolKey);
+                }
+            }
             foreach (['tax_rate_percent', 'social_security_employee_percent', 'social_security_employer_percent'] as $rateField) {
                 if (array_key_exists($rateField, $data) && $data[$rateField] !== null) {
                     $policySnapshot[$rateField] = round((float) $data[$rateField], 2);
@@ -201,7 +268,14 @@ class PayrollController extends Controller
         $periodStart = Carbon::parse($data['period_start'])->startOfDay();
         $periodEnd = Carbon::parse($data['period_end'])->endOfDay();
 
-        $run = DB::transaction(function () use ($user, $tenantId, $data, $profiles, $policy, $policySnapshot, $payDate, $periodStart, $periodEnd, $calculator) {
+        $offDaysCount = 0;
+        for ($d = $periodStart->copy()->startOfDay(); $d->lte($periodEnd); $d->addDay()) {
+            if ($d->isSunday()) {
+                $offDaysCount++;
+            }
+        }
+
+        $run = DB::transaction(function () use ($user, $tenantId, $data, $profiles, $policy, $policySnapshot, $payDate, $periodStart, $periodEnd, $offDaysCount, $calculator) {
             $countThisYear = PayrollRun::where('tenant_id', $tenantId)
                 ->whereYear('created_at', now()->year)
                 ->count() + 1;
@@ -210,6 +284,7 @@ class PayrollController extends Controller
             $run = PayrollRun::create([
                 'tenant_id' => $tenantId,
                 'branch_id' => $data['branch_id'] ?? null,
+                'country_code' => $policy->country_code,
                 'run_number' => $runNumber,
                 'period_start' => $periodStart->toDateString(),
                 'period_end' => $periodEnd->toDateString(),
@@ -285,6 +360,19 @@ class PayrollController extends Controller
                     'retro_adjustment' => 0,
                     'pretax_deductions' => (float) $profile->default_pretax_deduction,
                     'posttax_deductions' => (float) $profile->default_posttax_deduction,
+                    'taxable_allowances' => 0,
+                    'non_taxable_allowances' => 0,
+                    'absenteeism_deduction' => 0,
+                    'attendance_irregularity_deduction' => 0,
+                    'early_checkout_deduction' => 0,
+                    'task_penalties' => 0,
+                    'salary_advances' => 0,
+                    'statutory_breakdown' => [
+                        'attendance' => [
+                            'attendances_count' => $attRecords->count(),
+                            'off_days_count' => $offDaysCount,
+                        ],
+                    ],
                 ]);
 
                 $calculator->recalculateItem($item, $policySnapshot, $priorStats['previous_item'], $priorStats['ytd']);
@@ -311,10 +399,11 @@ class PayrollController extends Controller
         $this->authorizePayrollViewer($user);
         $this->ensureSameTenant($run->tenant_id);
 
-        $run->load(['items.user', 'journalEntries', 'auditLogs.user', 'branch', 'creator', 'approver']);
+        $run->load(['items.user', 'journalEntries', 'auditLogs.user', 'branch', 'creator', 'approver', 'tenant']);
         $canApproveOrConfigure = $this->canApproveOrConfigure($user);
+        $jurisdiction = PayrollJurisdiction::get($run->country_code ?? $run->tenant?->country_code ?? 'UG');
 
-        return view('payroll.show', compact('run', 'canApproveOrConfigure'));
+        return view('payroll.show', compact('run', 'canApproveOrConfigure', 'jurisdiction'));
     }
 
     public function updateRunItem(Request $request, PayrollRun $run, PayrollRunItem $item, PayrollCalculatorService $calculator)
@@ -341,7 +430,28 @@ class PayrollController extends Controller
             'pretax_deductions' => 'required|numeric|min:0',
             'posttax_deductions' => 'required|numeric|min:0',
             'payment_method' => 'required|in:mobile_money,bank_transfer,cash,cheque',
+            'taxable_allowances' => 'nullable|numeric|min:0',
+            'non_taxable_allowances' => 'nullable|numeric|min:0',
+            'absenteeism_deduction' => 'nullable|numeric|min:0',
+            'attendance_irregularity_deduction' => 'nullable|numeric|min:0',
+            'early_checkout_deduction' => 'nullable|numeric|min:0',
+            'task_penalties' => 'nullable|numeric|min:0',
+            'salary_advances' => 'nullable|numeric|min:0',
         ]);
+
+        foreach ([
+            'taxable_allowances',
+            'non_taxable_allowances',
+            'absenteeism_deduction',
+            'attendance_irregularity_deduction',
+            'early_checkout_deduction',
+            'task_penalties',
+            'salary_advances',
+        ] as $optField) {
+            if (!array_key_exists($optField, $data) || $data[$optField] === null) {
+                unset($data[$optField]);
+            }
+        }
 
         $item->fill($data);
         $priorStats = $this->priorYtdAndPreviousItem($run->tenant_id, $item->user_id, $run->pay_date->year, $run->id);
@@ -373,18 +483,38 @@ class PayrollController extends Controller
         }
 
         $data = $request->validate([
-            'tax_rate_percent' => 'required|numeric|min:0|max:100',
-            'social_security_employee_percent' => 'required|numeric|min:0|max:50',
-            'social_security_employer_percent' => 'required|numeric|min:0|max:50',
+            'tax_calculation_mode' => 'nullable|in:statutory,flat',
+            'tax_rate_percent' => 'nullable|numeric|min:0|max:100',
+            'social_security_employee_percent' => 'nullable|numeric|min:0|max:50',
+            'social_security_employer_percent' => 'nullable|numeric|min:0|max:50',
             'tax_exempt_threshold' => 'nullable|numeric|min:0',
+            'personal_relief_amount' => 'nullable|numeric|min:0',
+            'shif_rate_percent' => 'nullable|numeric|min:0|max:50',
+            'housing_levy_percent' => 'nullable|numeric|min:0|max:50',
         ]);
 
         $policySnapshot = $run->policy_snapshot ?? [];
-        $policySnapshot['tax_rate_percent'] = round((float) $data['tax_rate_percent'], 2);
-        $policySnapshot['social_security_employee_percent'] = round((float) $data['social_security_employee_percent'], 2);
-        $policySnapshot['social_security_employer_percent'] = round((float) $data['social_security_employer_percent'], 2);
-        if (array_key_exists('tax_exempt_threshold', $data) && $data['tax_exempt_threshold'] !== null) {
-            $policySnapshot['tax_exempt_threshold'] = round((float) $data['tax_exempt_threshold'], 2);
+        if (!empty($data['tax_calculation_mode'])) {
+            $policySnapshot['tax_calculation_mode'] = $data['tax_calculation_mode'];
+        }
+        $hasToggles = $request->boolean('has_statutory_toggles');
+        foreach (['apply_paye', 'apply_nssf', 'apply_shif', 'apply_housing_levy'] as $boolKey) {
+            if ($hasToggles || $request->exists($boolKey)) {
+                $policySnapshot[$boolKey] = $request->boolean($boolKey);
+            }
+        }
+        foreach ([
+            'tax_rate_percent',
+            'social_security_employee_percent',
+            'social_security_employer_percent',
+            'tax_exempt_threshold',
+            'personal_relief_amount',
+            'shif_rate_percent',
+            'housing_levy_percent',
+        ] as $numField) {
+            if (array_key_exists($numField, $data) && $data[$numField] !== null) {
+                $policySnapshot[$numField] = round((float) $data[$numField], 2);
+            }
         }
 
         DB::transaction(function () use ($run, $policySnapshot, $calculator) {
@@ -502,37 +632,213 @@ class PayrollController extends Controller
         $this->ensureSameTenant($run->tenant_id);
 
         $items = $run->items()->orderBy('employee_name')->get();
+        $isKenya = strtoupper((string) ($run->country_code ?? 'UG')) === 'KE';
         $filename = "Statutory-Tax-Filing-{$run->run_number}.csv";
 
-        return response()->streamDownload(function () use ($items) {
+        return response()->streamDownload(function () use ($items, $isKenya) {
             $out = fopen('php://output', 'w');
-            fputcsv($out, [
-                'Employee Name',
-                'TIN / Tax ID',
-                'Payment Method',
-                'Gross Pay',
-                'Taxable Income',
-                'Income Tax (PAYE)',
-                'Employee Social Security',
-                'Employer Social Security',
-                'Total Statutory Due',
-            ]);
+            if ($isKenya) {
+                fputcsv($out, [
+                    'Employee Name',
+                    'KRA PIN / Tax ID',
+                    'Payment Method',
+                    'Gross Pay',
+                    'NSSF Tier I (Emp)',
+                    'NSSF Tier II (Emp)',
+                    'NSSF Employer',
+                    'SHIF',
+                    'Housing Levy (Emp)',
+                    'Housing Levy (Empr)',
+                    'Taxable Income',
+                    'Gross Tax',
+                    'Tax Relief',
+                    'PAYE Payable',
+                    'Total Statutory Due',
+                ]);
+                foreach ($items as $item) {
+                    $tin = $item->profile_snapshot['tax_id'] ?? '-';
+                    $totalStatutory = $item->income_tax
+                        + $item->social_security_employee
+                        + $item->social_security_employer
+                        + $item->shif_deduction
+                        + $item->housing_levy_employee
+                        + $item->housing_levy_employer;
+                    fputcsv($out, [
+                        $item->employee_name,
+                        $tin ?: '-',
+                        strtoupper(str_replace('_', ' ', $item->payment_method)),
+                        number_format($item->gross_pay, 2, '.', ''),
+                        number_format($item->nssf_tier1, 2, '.', ''),
+                        number_format($item->nssf_tier2, 2, '.', ''),
+                        number_format($item->social_security_employer, 2, '.', ''),
+                        number_format($item->shif_deduction, 2, '.', ''),
+                        number_format($item->housing_levy_employee, 2, '.', ''),
+                        number_format($item->housing_levy_employer, 2, '.', ''),
+                        number_format($item->taxable_income, 2, '.', ''),
+                        number_format($item->gross_tax, 2, '.', ''),
+                        number_format($item->tax_relief, 2, '.', ''),
+                        number_format($item->income_tax, 2, '.', ''),
+                        number_format($totalStatutory, 2, '.', ''),
+                    ]);
+                }
+            } else {
+                fputcsv($out, [
+                    'Employee Name',
+                    'TIN / Tax ID',
+                    'Payment Method',
+                    'Gross Pay',
+                    'Taxable Income',
+                    'Income Tax (PAYE)',
+                    'Employee NSSF / SS',
+                    'Employer NSSF / SS',
+                    'Total Statutory Due',
+                ]);
+
+                foreach ($items as $item) {
+                    $tin = $item->profile_snapshot['tax_id'] ?? '-';
+                    $totalStatutory = $item->income_tax + $item->social_security_employee + $item->social_security_employer;
+                    fputcsv($out, [
+                        $item->employee_name,
+                        $tin ?: '-',
+                        strtoupper(str_replace('_', ' ', $item->payment_method)),
+                        number_format($item->gross_pay, 2, '.', ''),
+                        number_format($item->taxable_income, 2, '.', ''),
+                        number_format($item->income_tax, 2, '.', ''),
+                        number_format($item->social_security_employee, 2, '.', ''),
+                        number_format($item->social_security_employer, 2, '.', ''),
+                        number_format($totalStatutory, 2, '.', ''),
+                    ]);
+                }
+            }
+            fclose($out);
+        }, $filename, ['Content-Type' => 'text/csv']);
+    }
+
+    public function exportPayrollCsv(PayrollRun $run)
+    {
+        $user = auth()->user();
+        $this->authorizePayrollViewer($user);
+        $this->ensureSameTenant($run->tenant_id);
+
+        $run->loadMissing(['tenant', 'items.user']);
+        $items = $run->items->sortBy('employee_name');
+        $countryCode = strtoupper((string) ($run->country_code ?? $run->tenant?->country_code ?? 'UG'));
+        $isKenya = $countryCode === 'KE';
+        $snap = $run->policy_snapshot ?? [];
+        $t1Limit = number_format((float) ($snap['nssf_tier1_limit'] ?? 9000), 0);
+        $t2Low = number_format(((float) ($snap['nssf_tier1_limit'] ?? 9000)) + 1, 0);
+        $t2High = number_format((float) ($snap['nssf_tier2_limit'] ?? 108000), 0);
+        $nssfRate = rtrim(rtrim(number_format((float) ($snap['nssf_rate_percent'] ?? 6), 2), '0'), '.');
+
+        $filename = "{$run->tenant?->name} - Payroll for {$run->period_start->format('Y-m-d')} to {$run->period_end->format('Y-m-d')} - {$run->currency_code}.csv";
+
+        return response()->streamDownload(function () use ($items, $run, $isKenya, $t1Limit, $t2Low, $t2High, $nssfRate) {
+            $out = fopen('php://output', 'w');
+            fputcsv($out, ['Name', 'Phone', 'Category', 'Type', 'Amount']);
+            fputcsv($out, ['Employees', '', '', '', '']);
 
             foreach ($items as $item) {
-                $tin = $item->profile_snapshot['tax_id'] ?? '-';
-                $totalStatutory = $item->income_tax + $item->social_security_employee + $item->social_security_employer;
-                fputcsv($out, [
-                    $item->employee_name,
-                    $tin ?: '-',
-                    strtoupper(str_replace('_', ' ', $item->payment_method)),
-                    number_format($item->gross_pay, 2, '.', ''),
-                    number_format($item->taxable_income, 2, '.', ''),
-                    number_format($item->income_tax, 2, '.', ''),
-                    number_format($item->social_security_employee, 2, '.', ''),
-                    number_format($item->social_security_employer, 2, '.', ''),
-                    number_format($totalStatutory, 2, '.', ''),
-                ]);
+                $phone = $item->profile_snapshot['mobile_money_number'] ?? '';
+                $name = $item->employee_name;
+                $registeredAt = $item->user?->created_at?->format('M d, Y') ?? '-';
+                $basicAndOt = round($item->base_pay + $item->overtime_pay + $item->retro_adjustment, 2);
+                $allowancesTotal = round($item->taxable_allowances + $item->non_taxable_allowances + $item->reimbursements, 2);
+                $otherEarningsExtras = round($item->bonuses + $item->commission_pay, 2);
+
+                $preTaxStat = $isKenya
+                    ? round($item->housing_levy_employee + $item->social_security_employee + $item->shif_deduction, 2)
+                    : 0.0;
+                $totalPreTax = round($preTaxStat + $item->pretax_deductions, 2);
+                $totalPostTax = round(($isKenya ? 0.0 : $item->social_security_employee) + $item->posttax_deductions, 2);
+                $empDedOnly = round($totalPreTax + $totalPostTax, 2);
+
+                $attInfo = $item->statutory_breakdown['attendance'] ?? ['attendances_count' => 0, 'off_days_count' => 0];
+
+                fputcsv($out, ["{$name}'s Payroll Data - {$run->tenant?->name}", '', '', '', '']);
+                fputcsv($out, ['Date Registered', '', '', '', $registeredAt]);
+                fputcsv($out, ['Net Pay', '', '', '', $item->net_pay]);
+
+                // Earnings
+                fputcsv($out, ['Earnings', '', '', '', '']);
+                fputcsv($out, [$name, $phone, 'Earnings', 'Basic Pay', $basicAndOt]);
+                fputcsv($out, ['Allowances', '', '', '', $allowancesTotal]);
+                fputcsv($out, ['Taxable Allowances', '', '', '', $item->taxable_allowances]);
+                fputcsv($out, ['Non-Taxable Allowances', '', '', '', round($item->non_taxable_allowances + $item->reimbursements, 2)]);
+                fputcsv($out, ['Commissions & Bonuses', '', '', '', $otherEarningsExtras]);
+                fputcsv($out, ['Gross Earnings', '', '', '', $item->gross_pay]);
+
+                // Earnings Adjustments
+                fputcsv($out, ['Earnings Adjustments', '', '', '', '']);
+                fputcsv($out, [$name, $phone, 'Earnings Adjustments', 'Absenteeism', $item->absenteeism_deduction > 0 ? -$item->absenteeism_deduction : 0]);
+                fputcsv($out, [$name, $phone, 'Earnings Adjustments', 'Attendance Irregularities', $item->attendance_irregularity_deduction > 0 ? -$item->attendance_irregularity_deduction : 0]);
+                fputcsv($out, [$name, $phone, 'Earnings Adjustments', 'Early Checkout', $item->early_checkout_deduction > 0 ? -$item->early_checkout_deduction : 0]);
+                fputcsv($out, [$name, $phone, 'Earnings Adjustments', 'Lateness', $item->late_penalty > 0 ? -$item->late_penalty : 0]);
+                fputcsv($out, [$name, $phone, 'Earnings Adjustments', 'Unpaid Leave', $item->unpaid_leave_deduction > 0 ? -$item->unpaid_leave_deduction : 0]);
+                fputcsv($out, [$name, $phone, 'Earnings Adjustments', 'Task Penalties', $item->task_penalties > 0 ? -$item->task_penalties : 0]);
+                fputcsv($out, ['Total Earnings Adjustments', '', '', '', $item->total_earnings_adjustments > 0 ? -$item->total_earnings_adjustments : 0]);
+
+                // Pre-Tax Deductions
+                fputcsv($out, ['Pre-Tax Deductions', '', '', '', '']);
+                if ($isKenya) {
+                    if ($item->housing_levy_employee > 0) {
+                        fputcsv($out, [$name, $phone, 'Pre-Tax Deductions', 'Housing Levy', -$item->housing_levy_employee]);
+                    }
+                    if ($item->nssf_tier1 > 0 || $item->nssf_tier2 > 0) {
+                        fputcsv($out, [$name, $phone, 'Pre-Tax Deductions', "NSSF Tier I ({$nssfRate}% on first {$run->currency_code} {$t1Limit})", -$item->nssf_tier1]);
+                        fputcsv($out, [$name, $phone, 'Pre-Tax Deductions', "NSSF Tier II ({$nssfRate}% on {$run->currency_code} {$t2Low}–{$t2High})", -$item->nssf_tier2]);
+                    } elseif ($item->social_security_employee > 0) {
+                        fputcsv($out, [$name, $phone, 'Pre-Tax Deductions', 'NSSF', -$item->social_security_employee]);
+                    }
+                    if ($item->shif_deduction > 0) {
+                        fputcsv($out, [$name, $phone, 'Pre-Tax Deductions', 'SHIF', -$item->shif_deduction]);
+                    }
+                }
+                if ($item->pretax_deductions > 0) {
+                    fputcsv($out, [$name, $phone, 'Pre-Tax Deductions', 'Voluntary Pre-Tax Deductions', -$item->pretax_deductions]);
+                }
+                if ($totalPreTax <= 0) {
+                    fputcsv($out, ['No pre-tax deductions.', '', '', '', 0]);
+                }
+                fputcsv($out, ['Total Pre-Tax Deductions', '', '', '', $totalPreTax > 0 ? -$totalPreTax : 0]);
+
+                fputcsv($out, ['Taxable Income', '', '', '', $item->taxable_income]);
+
+                // Tax Calculation
+                fputcsv($out, ['Tax Calculation', '', '', '', '']);
+                fputcsv($out, ['Gross Tax', '', '', '', $item->gross_tax]);
+                fputcsv($out, ['Tax Relief', '', '', '', $item->tax_relief]);
+                fputcsv($out, ['Tax Payable', '', '', '', $item->income_tax]);
+
+                // Post-Tax Deductions
+                fputcsv($out, ['Post-Tax Deductions', '', '', '', '']);
+                if (!$isKenya && $item->social_security_employee > 0) {
+                    fputcsv($out, [$name, $phone, 'Post-Tax Deductions', 'NSSF Employee', -$item->social_security_employee]);
+                }
+                if ($item->posttax_deductions > 0) {
+                    fputcsv($out, [$name, $phone, 'Post-Tax Deductions', 'Post-Tax / Loans', -$item->posttax_deductions]);
+                }
+                if ($totalPostTax <= 0) {
+                    fputcsv($out, ['No post-tax deductions.', '', '', '', 0]);
+                }
+                fputcsv($out, ['Total Post-Tax Deductions', '', '', '', $totalPostTax > 0 ? -$totalPostTax : 0]);
+                fputcsv($out, ['Salary Advances', '', '', '', $item->salary_advances > 0 ? -$item->salary_advances : 0]);
+
+                // Deduction Summary
+                fputcsv($out, ['Deduction Summary', '', '', '', '']);
+                fputcsv($out, ['Employee Deductions', '', '', '', $empDedOnly > 0 ? -$empDedOnly : 0]);
+                fputcsv($out, ['Earnings Adjustments', '', '', '', $item->total_earnings_adjustments > 0 ? -$item->total_earnings_adjustments : 0]);
+                fputcsv($out, ['Salary Advances', '', '', '', $item->salary_advances > 0 ? -$item->salary_advances : 0]);
+                fputcsv($out, ['Tax Payable', '', '', '', $item->income_tax > 0 ? -$item->income_tax : 0]);
+                fputcsv($out, ['Total Deductions', '', '', '', $item->total_deductions > 0 ? -$item->total_deductions : 0]);
+                fputcsv($out, ['Net Pay', '', '', '', $item->net_pay]);
+
+                // Attendance Information
+                fputcsv($out, ['Attendance Information', '', '', '', '']);
+                fputcsv($out, [$name, $phone, 'Attendances', 'Attendances', (int) ($attInfo['attendances_count'] ?? 0)]);
+                fputcsv($out, [$name, $phone, 'Attendances', 'Configured Off Days (sunday)', (int) ($attInfo['off_days_count'] ?? 0)]);
+                fputcsv($out, ['', '', '', '', '']);
             }
+
             fclose($out);
         }, $filename, ['Content-Type' => 'text/csv']);
     }

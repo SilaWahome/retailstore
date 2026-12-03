@@ -285,14 +285,35 @@
                     <input class="form-input" type="text" id="business_name" name="business_name" value="{{ old('business_name') }}" placeholder="e.g. Acme Traders" style="padding: 0.65rem; font-size: 0.9rem;">
                 </div>
 
+                <div class="form-group" style="margin: 0;">
+                    <label class="form-label" for="country_code" style="font-size: 0.85rem; font-weight: 600;">Country &amp; Statutory Payroll Jurisdiction *</label>
+                    <select class="form-input" id="country_code" name="country_code" required style="padding: 0.65rem; font-size: 0.9rem;">
+                        @php $selectedCountry = old('country_code', 'UG'); @endphp
+                        @foreach($countries as $country)
+                            <option value="{{ $country['code'] }}"
+                                data-currency-code="{{ $country['currency_code'] }}"
+                                data-currency-symbol="{{ $country['currency_symbol'] }}"
+                                data-phone="{{ $country['phone_placeholder'] }}"
+                                data-location="{{ $country['location_placeholder'] }}"
+                                data-payroll="{{ $country['payroll_summary'] }}"
+                                {{ $selectedCountry === $country['code'] ? 'selected' : '' }}>
+                                {{ $country['name'] }} ({{ $country['currency_code'] }} / {{ $country['currency_symbol'] }} — {{ $country['tax_authority'] }})
+                            </option>
+                        @endforeach
+                    </select>
+                    <small id="country-payroll-hint" style="display: block; color: var(--text-muted); font-size: 0.74rem; margin-top: 0.25rem;">
+                        Your store country and base currency cannot be changed in settings after registration so payroll, tax, and accounting remain consistent.
+                    </small>
+                </div>
+
                 <div class="form-row">
                     <div class="form-group" style="margin: 0;">
-                        <label class="form-label" for="currency_code" style="font-size: 0.85rem; font-weight: 600;">Currency Code *</label>
-                        <input class="form-input" type="text" id="currency_code" name="currency_code" value="{{ old('currency_code', 'USD') }}" required placeholder="e.g. USD" style="padding: 0.65rem; font-size: 0.9rem;">
+                        <label class="form-label" for="currency_code" style="font-size: 0.85rem; font-weight: 600;">Locked Currency Code</label>
+                        <input class="form-input" type="text" id="currency_code" name="currency_code" value="{{ old('currency_code', $countries[$selectedCountry]['currency_code'] ?? 'UGX') }}" readonly style="padding: 0.65rem; font-size: 0.9rem; opacity: 0.85; cursor: not-allowed;">
                     </div>
                     <div class="form-group" style="margin: 0;">
-                        <label class="form-label" for="currency_symbol" style="font-size: 0.85rem; font-weight: 600;">Currency Symbol *</label>
-                        <input class="form-input" type="text" id="currency_symbol" name="currency_symbol" value="{{ old('currency_symbol', '$') }}" required placeholder="e.g. $" style="padding: 0.65rem; font-size: 0.9rem;">
+                        <label class="form-label" for="currency_symbol" style="font-size: 0.85rem; font-weight: 600;">Locked Currency Symbol</label>
+                        <input class="form-input" type="text" id="currency_symbol" name="currency_symbol" value="{{ old('currency_symbol', $countries[$selectedCountry]['currency_symbol'] ?? 'USh') }}" readonly style="padding: 0.65rem; font-size: 0.9rem; opacity: 0.85; cursor: not-allowed;">
                     </div>
                 </div>
 
@@ -378,6 +399,34 @@
             radio.addEventListener('change', filterPlansByBusinessType);
         });
         filterPlansByBusinessType();
+
+        // Country -> Sync Locked Base Currency & Hints
+        function syncCountryCurrency() {
+            const select = document.getElementById('country_code');
+            if (!select) return;
+            const opt = select.options[select.selectedIndex];
+            if (!opt) return;
+
+            const codeInput = document.getElementById('currency_code');
+            const symInput = document.getElementById('currency_symbol');
+            const phoneInput = document.getElementById('phone');
+            const locInput = document.getElementById('location');
+            const hint = document.getElementById('country-payroll-hint');
+
+            if (codeInput) codeInput.value = opt.dataset.currencyCode || 'UGX';
+            if (symInput) symInput.value = opt.dataset.currencySymbol || 'USh';
+            if (phoneInput && opt.dataset.phone) phoneInput.placeholder = opt.dataset.phone;
+            if (locInput && opt.dataset.location) locInput.placeholder = opt.dataset.location;
+            if (hint && opt.dataset.payroll) {
+                hint.textContent = `Payroll & Tax Flow: ${opt.dataset.payroll}. Country & base currency are locked after registration.`;
+            }
+        }
+
+        const countrySel = document.getElementById('country_code');
+        if (countrySel) {
+            countrySel.addEventListener('change', syncCountryCurrency);
+            syncCountryCurrency();
+        }
 
         // Theme Toggle Handler
         const themeBtn = document.getElementById('theme-toggle-btn');

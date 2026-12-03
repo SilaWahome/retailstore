@@ -8,11 +8,14 @@ use App\Models\Currency;
 use App\Models\Category;
 use App\Models\Attendance;
 use App\Models\FingerprintTemplate;
+use App\Models\PayrollPolicy;
 use App\Services\AfisService;
+use App\Support\PayrollJurisdiction;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\Rule;
 use Carbon\Carbon;
 
 use Illuminate\Support\Facades\RateLimiter;
@@ -30,8 +33,9 @@ class AuthController extends Controller
             ->where('is_active', true)
             ->orderBy('price_ugx')
             ->get();
+        $countries = PayrollJurisdiction::all();
 
-        return view('auth.register', compact('plans'));
+        return view('auth.register', compact('plans', 'countries'));
     }
 
     public function register(Request $request)
@@ -41,11 +45,10 @@ class AuthController extends Controller
             'business_name' => 'nullable|string|max:191',
             'business_type' => 'required|in:retail,restaurant,hotel',
             'plan_id' => 'required|exists:subscription_plans,id',
+            'country_code' => ['required', Rule::in(PayrollJurisdiction::codes())],
             'name' => 'required|string|max:191',
             'email' => 'required|string|email|max:191|unique:users',
             'password' => 'required|string|min:6|confirmed',
-            'currency_code' => 'required|string|max:10',
-            'currency_symbol' => 'required|string|max:10',
             'phone' => 'nullable|string|max:20',
             'location' => 'nullable|string|max:191',
         ]);
@@ -55,14 +58,17 @@ class AuthController extends Controller
             return back()->withErrors(['plan_id' => 'Selected plan does not match the chosen business type.'])->withInput();
         }
 
+        $country = PayrollJurisdiction::get($request->country_code);
+
         DB::beginTransaction();
         try {
-            // Create tenant
+            // Create tenant with country locked at registration
             $tenant = Tenant::create([
                 'name' => $request->shop_name,
                 'business_name' => $request->business_name,
                 'phone' => $request->phone,
                 'location' => $request->location,
+                'country_code' => $country['code'],
                 'business_type' => $request->business_type,
                 'current_plan_id' => $plan->id,
                 'subscription_status' => 'trial',
@@ -79,14 +85,17 @@ class AuthController extends Controller
                 'role' => 'admin',
             ]);
 
-            // Create base currency for tenant
+            // Create locked base currency derived exclusively from the chosen country
             Currency::create([
                 'tenant_id' => $tenant->id,
-                'code' => strtoupper($request->currency_code),
-                'symbol' => $request->currency_symbol,
+                'code' => $country['currency_code'],
+                'symbol' => $country['currency_symbol'],
                 'exchange_rate' => 1.0000,
                 'is_base' => true,
             ]);
+
+            // Initialize country-specific statutory payroll rules
+            PayrollPolicy::forTenant($tenant->id);
 
             // Pre-install default categories so Food (KOT) vs Drinks (Direct) are ready
             foreach ([

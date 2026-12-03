@@ -114,89 +114,17 @@ class SettingController extends Controller
 
     public function setBaseCurrency(Request $request)
     {
-        if ($request->isMethod('get')) {
-            return redirect()->route('settings.index');
-        }
-
-        $tenantId = auth()->user()->tenant_id;
-
-        // If user submitted a new code and symbol directly (or from preset)
-        if ($request->filled('code') && $request->filled('symbol')) {
-            $code = strtoupper(trim($request->code));
-            $symbol = trim($request->symbol);
-
-            DB::beginTransaction();
-            try {
-                // Check if this currency code already exists for this tenant
-                $existing = Currency::where('tenant_id', $tenantId)->where('code', $code)->first();
-
-                if ($existing) {
-                    Currency::where('tenant_id', $tenantId)->where('is_base', true)->update(['is_base' => false]);
-                    $existing->update([
-                        'symbol' => $symbol,
-                        'exchange_rate' => 1.0000,
-                        'is_base' => true,
-                    ]);
-                    $targetCurrency = $existing;
-                } else {
-                    // Update current base currency or create new
-                    $currentBase = Currency::where('tenant_id', $tenantId)->where('is_base', true)->first();
-                    if ($currentBase) {
-                        $currentBase->update([
-                            'code' => $code,
-                            'symbol' => $symbol,
-                            'exchange_rate' => 1.0000,
-                        ]);
-                        $targetCurrency = $currentBase;
-                    } else {
-                        $targetCurrency = Currency::create([
-                            'tenant_id' => $tenantId,
-                            'code' => $code,
-                            'symbol' => $symbol,
-                            'exchange_rate' => 1.0000,
-                            'is_base' => true,
-                        ]);
-                    }
-                }
-
-                DB::commit();
-                session(['active_currency_id' => $targetCurrency->id]);
-
-                return redirect()->route('settings.index')->with('success', "Store display currency successfully changed to {$code} ({$symbol})!");
-            } catch (\Exception $e) {
-                DB::rollBack();
-                return back()->withErrors(['error' => 'Failed to update currency: ' . $e->getMessage()]);
-            }
-        }
-
-        // Otherwise if user selected by existing currency_id
-        $request->validate([
-            'currency_id' => 'required|exists:currencies,id',
-        ]);
-
-        DB::beginTransaction();
-        try {
-            Currency::where('tenant_id', $tenantId)->where('is_base', true)->update(['is_base' => false]);
-            $currency = Currency::where('tenant_id', $tenantId)->findOrFail($request->currency_id);
-            $currency->update([
-                'is_base' => true,
-                'exchange_rate' => 1.0000
-            ]);
-
-            DB::commit();
-            session(['active_currency_id' => $currency->id]);
-
-            return redirect()->route('settings.index')->with('success', 'Active display currency set to: ' . $currency->code . ' (' . $currency->symbol . ')');
-        } catch (\Exception $e) {
-            DB::rollBack();
-            return back()->withErrors(['error' => 'Failed to update active currency.']);
-        }
+        abort(403, 'Store country and base currency are locked at registration and cannot be changed in settings.');
     }
 
     public function updateCurrency(Request $request, Currency $currency)
     {
         if ($currency->tenant_id !== auth()->user()->tenant_id) {
             abort(403);
+        }
+
+        if ($currency->is_base) {
+            abort(403, 'Store base currency is locked at registration and cannot be modified.');
         }
 
         if ($request->isMethod('get')) {
@@ -214,7 +142,7 @@ class SettingController extends Controller
         $currency->update([
             'code' => $code,
             'symbol' => trim($request->symbol),
-            'exchange_rate' => $currency->is_base ? 1.0000 : (float)$request->exchange_rate,
+            'exchange_rate' => (float) $request->exchange_rate,
         ]);
 
         return redirect()->route('settings.index')->with('success', "Currency {$code} updated successfully.");

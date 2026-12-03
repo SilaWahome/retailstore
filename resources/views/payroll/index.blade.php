@@ -5,17 +5,24 @@
 @section('content')
 @php
     $activeTab = request('tab', 'runs');
+    $jurisdiction = $jurisdiction ?? \App\Support\PayrollJurisdiction::get($policy->country_code ?? 'UG');
+    $isKenya = strtoupper((string) ($policy->country_code ?? 'UG')) === 'KE';
 @endphp
 <div class="page-header">
     <div>
         <h1 class="page-title">Payroll &amp; Disbursement Journals</h1>
         <p style="color: var(--text-muted); font-size: 0.9rem; margin-top: 0.25rem;">
-            Configurable tax &amp; deduction rules, automated hours/commission pulls, frozen approval snapshots, and idempotent disbursement journals (journal-only — no automated payout).
+            {{ $jurisdiction['name'] }} ({{ $policy->currency_code }}) &bull; {{ $jurisdiction['payroll_summary'] }} &bull; Frozen approval snapshots &amp; idempotent disbursement journals.
         </p>
     </div>
-    <a href="{{ route('payroll.my_payslips') }}" class="btn-secondary" style="text-decoration: none; font-size: 0.84rem; font-weight: 600;">
-        My Payslips
-    </a>
+    <div style="display: flex; align-items: center; gap: 0.6rem; flex-wrap: wrap;">
+        <span class="badge" style="background: rgba(16, 185, 129, 0.14); color: #10b981; font-weight: 700;">
+            {{ $jurisdiction['name'] }} &bull; {{ $policy->currency_code }} ({{ $jurisdiction['tax_authority'] }})
+        </span>
+        <a href="{{ route('payroll.my_payslips') }}" class="btn-secondary" style="text-decoration: none; font-size: 0.84rem; font-weight: 600;">
+            My Payslips
+        </a>
+    </div>
 </div>
 
 <div style="display: flex; gap: 0.5rem; flex-wrap: wrap; margin-bottom: 1.5rem;">
@@ -31,14 +38,19 @@
         <span style="font-size: 0.78rem; color: var(--text-muted); font-weight: 500;">Click to expand / collapse</span>
     </summary>
     <div class="panel-body" style="border-top: 1px solid var(--card-border); display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 0.85rem; font-size: 0.82rem; line-height: 1.45;">
-        <div><strong>Gross Pay:</strong> Total earnings before deductions (Base Salary or Hourly Pay + Overtime + Commission + Bonus + Retro Adjustment).</div>
-        <div><strong>Income Tax (PAYE):</strong> Statutory tax calculated on taxable pay above the Tax-Exempt Threshold (defaults to policy rate; editable per run or set to 0).</div>
-        <div><strong>Social Security (Employee / Employer SS %):</strong> Employee pension/statutory contribution withheld from pay, plus the separate employer statutory contribution.</div>
-        <div><strong>Pre-Tax vs Post-Tax Deductions:</strong> Pre-tax items lower taxable income before PAYE (e.g. pension/medical); Post-tax items (e.g. staff loans/advances) are deducted after tax.</div>
-        <div><strong>Reimbursements:</strong> Non-taxable expense paybacks (transport, airtime, supplies) added directly onto Net Pay.</div>
-        <div><strong>Retro Adjustment:</strong> Correction (+/-) applied in the next payroll to fix an already approved/locked historical run without altering frozen history.</div>
-        <div><strong>Net Pay &amp; YTD:</strong> Final take-home pay sent via the worker's selected payment method, plus Year-to-Date totals since January 1.</div>
-        <div><strong>Disbursement Journal (Journal-Only):</strong> Double-entry accounting ledger entry recording payroll expense, tax payable, and net payable with zero live cash movement.</div>
+        <div><strong>Gross Earnings:</strong> Total pay before deductions (Basic/Hourly Pay + Overtime + Taxable &amp; Non-Taxable Allowances + Commissions + Bonuses + Reimbursements).</div>
+        <div><strong>Earnings Adjustments:</strong> Penalties deducted before statutory charges (Absenteeism, Attendance Irregularities, Early Checkout, Lateness, Unpaid Leave, Task Penalties).</div>
+        @if($isKenya)
+            <div><strong>NSSF Tier I &amp; Tier II (Kenya):</strong> Statutory 6% pension split between Tier I (first KES {{ number_format($policy->nssf_tier1_limit ?? 9000, 0) }}) and Tier II (up to KES {{ number_format($policy->nssf_tier2_limit ?? 108000, 0) }}), deducted pre-tax.</div>
+            <div><strong>SHIF (2.75%) &amp; Housing Levy (1.5%):</strong> Kenya pre-tax statutory health fund (min KES {{ number_format($policy->shif_min_amount ?? 300, 0) }}) and Affordable Housing Levy matched 1.5% by employer.</div>
+            <div><strong>KRA PAYE &amp; Personal Relief:</strong> Progressive monthly Kenya tax bands above KES 24,000 less monthly Personal Relief (KES {{ number_format($policy->personal_relief_amount ?? 2400, 0) }}).</div>
+        @else
+            <div><strong>URA PAYE (Uganda):</strong> Progressive monthly income tax brackets (0% up to UGX 235,000, then 10% / 20% / 30% / 40%), or custom flat % if selected.</div>
+            <div><strong>NSSF Uganda (5% / 10%):</strong> Employee contributes {{ number_format($policy->social_security_employee_percent, 1) }}% and Employer contributes {{ number_format($policy->social_security_employer_percent, 1) }}% statutory NSSF.</div>
+        @endif
+        <div><strong>Pre-Tax vs Post-Tax &amp; Advances:</strong> Pre-tax items lower taxable pay; Post-tax deductions and Salary Advances are subtracted after tax calculation.</div>
+        <div><strong>Net Pay &amp; YTD:</strong> Final take-home amount queued for payout via the selected payment channel, plus cumulative Year-to-Date totals.</div>
+        <div><strong>Disbursement Journal (Journal-Only):</strong> Balanced double-entry accounting ledger entries with zero automated money movement.</div>
     </div>
 </details>
 
@@ -84,19 +96,47 @@
                     <input class="form-input" type="text" id="run_notes" name="notes" placeholder="e.g. December monthly payroll batch">
                 </div>
                 @if($canConfigureOrApprove)
+                <input type="hidden" name="has_statutory_toggles" value="1">
+                <div class="form-group" style="margin: 0;">
+                    <label class="form-label" for="run_calc_mode" style="font-size: 0.78rem;">Tax Calculation Mode</label>
+                    <select class="form-input" id="run_calc_mode" name="tax_calculation_mode">
+                        <option value="statutory" {{ ($policy->tax_calculation_mode ?? 'statutory') === 'statutory' ? 'selected' : '' }}>
+                            {{ $jurisdiction['name'] }} Statutory Tables ({{ $jurisdiction['tax_authority'] }})
+                        </option>
+                        <option value="flat" {{ ($policy->tax_calculation_mode ?? 'statutory') === 'flat' ? 'selected' : '' }}>
+                            Custom Flat Rate %
+                        </option>
+                    </select>
+                </div>
+                <div style="display: flex; gap: 0.9rem; flex-wrap: wrap; font-size: 0.8rem; padding: 0.55rem 0.75rem; border-radius: 8px; border: 1px solid var(--card-border);">
+                    <label style="display: inline-flex; gap: 0.35rem; align-items: center; cursor: pointer;">
+                        <input type="checkbox" name="apply_paye" value="1" {{ ($policy->apply_paye ?? true) ? 'checked' : '' }}> Apply PAYE Tax
+                    </label>
+                    <label style="display: inline-flex; gap: 0.35rem; align-items: center; cursor: pointer;">
+                        <input type="checkbox" name="apply_nssf" value="1" {{ ($policy->apply_nssf ?? true) ? 'checked' : '' }}> Apply NSSF / SS
+                    </label>
+                    @if($isKenya)
+                        <label style="display: inline-flex; gap: 0.35rem; align-items: center; cursor: pointer;">
+                            <input type="checkbox" name="apply_shif" value="1" {{ ($policy->apply_shif ?? true) ? 'checked' : '' }}> Apply SHIF ({{ number_format($policy->shif_rate_percent ?? 2.75, 2) }}%)
+                        </label>
+                        <label style="display: inline-flex; gap: 0.35rem; align-items: center; cursor: pointer;">
+                            <input type="checkbox" name="apply_housing_levy" value="1" {{ ($policy->apply_housing_levy ?? true) ? 'checked' : '' }}> Apply Housing Levy ({{ number_format($policy->housing_levy_percent ?? 1.50, 2) }}%)
+                        </label>
+                    @endif
+                </div>
                 <div class="grid-2" style="grid-template-columns: 1fr 1fr 1fr; gap: 0.65rem;">
                     <div class="form-group" style="margin: 0;">
-                        <label class="form-label" for="run_tax_rate" style="font-size: 0.78rem;">Income Tax (PAYE) %</label>
+                        <label class="form-label" for="run_tax_rate" style="font-size: 0.78rem;">Flat Tax % (if Flat Mode)</label>
                         <input class="form-input" type="number" step="0.01" min="0" max="100" id="run_tax_rate" name="tax_rate_percent" value="{{ old('tax_rate_percent', $policy->tax_rate_percent) }}">
-                        <small style="color: var(--text-muted); font-size: 0.7rem;">Pre-filled from policy (set to 0 if not applicable).</small>
+                        <small style="color: var(--text-muted); font-size: 0.7rem;">Used in Custom Flat Mode (set to 0 if tax-free).</small>
                     </div>
                     <div class="form-group" style="margin: 0;">
-                        <label class="form-label" for="run_ss_emp" style="font-size: 0.78rem;">Employee SS %</label>
+                        <label class="form-label" for="run_ss_emp" style="font-size: 0.78rem;">Employee NSSF/SS %</label>
                         <input class="form-input" type="number" step="0.01" min="0" max="50" id="run_ss_emp" name="social_security_employee_percent" value="{{ old('social_security_employee_percent', $policy->social_security_employee_percent) }}">
                         <small style="color: var(--text-muted); font-size: 0.7rem;">Deducted from employee gross.</small>
                     </div>
                     <div class="form-group" style="margin: 0;">
-                        <label class="form-label" for="run_ss_empr" style="font-size: 0.78rem;">Employer SS %</label>
+                        <label class="form-label" for="run_ss_empr" style="font-size: 0.78rem;">Employer NSSF/SS %</label>
                         <input class="form-input" type="number" step="0.01" min="0" max="50" id="run_ss_empr" name="social_security_employer_percent" value="{{ old('social_security_employer_percent', $policy->social_security_employer_percent) }}">
                         <small style="color: var(--text-muted); font-size: 0.7rem;">Employer statutory cost.</small>
                     </div>
@@ -111,20 +151,27 @@
         <div class="glass-panel">
             <div class="panel-body" style="border-bottom: 1px solid var(--card-border);">
                 <h2 style="font-size: 1.15rem; font-weight: 700;">Active Policy Snapshot</h2>
-                <p style="color: var(--text-muted); font-size: 0.84rem; margin-top: 0.2rem;">Rules applied automatically to new runs:</p>
+                <p style="color: var(--text-muted); font-size: 0.84rem; margin-top: 0.2rem;">Locked country rules &amp; defaults applied to new runs:</p>
             </div>
             <div class="panel-body" style="display: grid; grid-template-columns: 1fr 1fr; gap: 0.75rem; font-size: 0.88rem;">
+                <div><span style="color: var(--text-muted);">Country / Tax Body:</span> <strong>{{ $jurisdiction['name'] }} ({{ $jurisdiction['tax_authority'] }})</strong></div>
+                <div><span style="color: var(--text-muted);">Locked Currency:</span> <strong>{{ $policy->currency_code }}</strong></div>
+                <div><span style="color: var(--text-muted);">Tax Mode:</span> <strong>{{ strtoupper($policy->tax_calculation_mode ?? 'statutory') }}</strong></div>
                 <div><span style="color: var(--text-muted);">Schedule:</span> <strong>{{ strtoupper($policy->pay_schedule) }}</strong></div>
-                <div><span style="color: var(--text-muted);">Currency:</span> <strong>{{ $policy->currency_code }}</strong></div>
-                <div><span style="color: var(--text-muted);">Income Tax:</span> <strong>{{ number_format($policy->tax_rate_percent, 2) }}%</strong></div>
-                <div><span style="color: var(--text-muted);">Tax-Free Threshold:</span> <strong>{{ number_format($policy->tax_exempt_threshold, 2) }}</strong></div>
-                <div><span style="color: var(--text-muted);">Employee SS:</span> <strong>{{ number_format($policy->social_security_employee_percent, 2) }}%</strong></div>
-                <div><span style="color: var(--text-muted);">Employer SS:</span> <strong>{{ number_format($policy->social_security_employer_percent, 2) }}%</strong></div>
+                @if($isKenya)
+                    <div><span style="color: var(--text-muted);">NSSF Tier I/II:</span> <strong>{{ ($policy->apply_nssf ?? true) ? number_format($policy->nssf_rate_percent ?? 6, 1) . '% (T1/T2)' : 'OFF' }}</strong></div>
+                    <div><span style="color: var(--text-muted);">SHIF:</span> <strong>{{ ($policy->apply_shif ?? true) ? number_format($policy->shif_rate_percent ?? 2.75, 2) . '%' : 'OFF' }}</strong></div>
+                    <div><span style="color: var(--text-muted);">Housing Levy:</span> <strong>{{ ($policy->apply_housing_levy ?? true) ? number_format($policy->housing_levy_percent ?? 1.5, 2) . '%' : 'OFF' }}</strong></div>
+                    <div><span style="color: var(--text-muted);">Personal Relief:</span> <strong>{{ $policy->currency_code }} {{ number_format($policy->personal_relief_amount ?? 2400, 0) }}</strong></div>
+                @else
+                    <div><span style="color: var(--text-muted);">PAYE:</span> <strong>{{ ($policy->apply_paye ?? true) ? (($policy->tax_calculation_mode ?? 'statutory') === 'statutory' ? 'URA Progressive' : number_format($policy->tax_rate_percent, 2) . '% Flat') : 'OFF' }}</strong></div>
+                    <div><span style="color: var(--text-muted);">NSSF (Emp / Empr):</span> <strong>{{ number_format($policy->social_security_employee_percent, 1) }}% / {{ number_format($policy->social_security_employer_percent, 1) }}%</strong></div>
+                @endif
                 <div><span style="color: var(--text-muted);">OT Multiplier:</span> <strong>{{ number_format($policy->overtime_multiplier, 2) }}x</strong></div>
                 <div><span style="color: var(--text-muted);">Default Method:</span> <strong>{{ strtoupper(str_replace('_', ' ', $policy->default_payment_method)) }}</strong></div>
                 @if($canConfigureOrApprove)
                     <div style="grid-column: span 2; padding-top: 0.5rem; border-top: 1px solid var(--card-border); display: flex; justify-content: space-between; align-items: center; gap: 0.5rem; flex-wrap: wrap;">
-                        <small style="color: var(--text-muted); font-size: 0.74rem;">Change defaults here or override % directly per pay run.</small>
+                        <small style="color: var(--text-muted); font-size: 0.74rem;">Currency &amp; country are locked; toggle statutory rules or override flat % per pay run.</small>
                         <button type="button" class="btn-secondary" style="font-size: 0.78rem; padding: 0.35rem 0.75rem; cursor: pointer;" onclick="window.activatePayrollTab && window.activatePayrollTab('policy')">
                             Edit Tax &amp; Policy Rules
                         </button>
@@ -355,7 +402,8 @@
         </div>
         <form action="{{ route('payroll.policy.update') }}" method="POST" class="panel-body" style="display: flex; flex-direction: column; gap: 1rem;">
             @csrf
-            <div class="grid-2">
+            <input type="hidden" name="has_statutory_toggles" value="1">
+            <div class="grid-2" style="grid-template-columns: 1fr 1fr 1fr; gap: 0.75rem;">
                 <div class="form-group" style="margin: 0;">
                     <label class="form-label">Pay Schedule *</label>
                     <select class="form-input" name="pay_schedule" {{ !$canConfigureOrApprove ? 'disabled' : '' }}>
@@ -373,12 +421,39 @@
                         <option value="cheque" {{ $policy->default_payment_method === 'cheque' ? 'selected' : '' }}>Cheque</option>
                     </select>
                 </div>
+                <div class="form-group" style="margin: 0;">
+                    <label class="form-label">Tax Calculation Mode *</label>
+                    <select class="form-input" name="tax_calculation_mode" {{ !$canConfigureOrApprove ? 'disabled' : '' }}>
+                        <option value="statutory" {{ ($policy->tax_calculation_mode ?? 'statutory') === 'statutory' ? 'selected' : '' }}>
+                            {{ $jurisdiction['name'] }} Statutory ({{ $jurisdiction['tax_authority'] }})
+                        </option>
+                        <option value="flat" {{ ($policy->tax_calculation_mode ?? 'statutory') === 'flat' ? 'selected' : '' }}>
+                            Custom Flat %
+                        </option>
+                    </select>
+                </div>
+            </div>
+            <div style="display: flex; gap: 1rem; flex-wrap: wrap; font-size: 0.84rem; padding: 0.65rem 0.85rem; border-radius: 8px; border: 1px solid var(--card-border);">
+                <label style="display: inline-flex; gap: 0.35rem; align-items: center;">
+                    <input type="checkbox" name="apply_paye" value="1" {{ ($policy->apply_paye ?? true) ? 'checked' : '' }} {{ !$canConfigureOrApprove ? 'disabled' : '' }}> Enable PAYE Income Tax
+                </label>
+                <label style="display: inline-flex; gap: 0.35rem; align-items: center;">
+                    <input type="checkbox" name="apply_nssf" value="1" {{ ($policy->apply_nssf ?? true) ? 'checked' : '' }} {{ !$canConfigureOrApprove ? 'disabled' : '' }}> Enable NSSF / Social Security
+                </label>
+                @if($isKenya)
+                    <label style="display: inline-flex; gap: 0.35rem; align-items: center;">
+                        <input type="checkbox" name="apply_shif" value="1" {{ ($policy->apply_shif ?? true) ? 'checked' : '' }} {{ !$canConfigureOrApprove ? 'disabled' : '' }}> Enable SHIF (Kenya)
+                    </label>
+                    <label style="display: inline-flex; gap: 0.35rem; align-items: center;">
+                        <input type="checkbox" name="apply_housing_levy" value="1" {{ ($policy->apply_housing_levy ?? true) ? 'checked' : '' }} {{ !$canConfigureOrApprove ? 'disabled' : '' }}> Enable Affordable Housing Levy (Kenya)
+                    </label>
+                @endif
             </div>
             <div class="grid-2" style="grid-template-columns: 1fr 1fr 1fr; gap: 0.75rem;">
                 <div class="form-group" style="margin: 0;">
-                    <label class="form-label">Currency Code *</label>
-                    <input class="form-input" type="text" name="currency_code" value="{{ $policy->currency_code }}" required {{ !$canConfigureOrApprove ? 'readonly' : '' }}>
-                    <small style="color: var(--text-muted); font-size: 0.72rem;">3-letter currency code shown on payslips.</small>
+                    <label class="form-label">Currency Code (Locked)</label>
+                    <input class="form-input" type="text" name="currency_code" value="{{ $policy->currency_code }}" readonly style="opacity: 0.85; cursor: not-allowed;">
+                    <small style="color: var(--text-muted); font-size: 0.72rem;">Locked to {{ $jurisdiction['name'] }} at registration.</small>
                 </div>
                 <div class="form-group" style="margin: 0;">
                     <label class="form-label">Overtime Multiplier *</label>
@@ -393,38 +468,73 @@
             </div>
             <div class="grid-2" style="grid-template-columns: 1fr 1fr 1fr; gap: 0.75rem;">
                 <div class="form-group" style="margin: 0;">
-                    <label class="form-label">Income Tax (PAYE) % *</label>
+                    <label class="form-label">Flat Income Tax (PAYE) % *</label>
                     <input class="form-input" type="number" step="0.01" name="tax_rate_percent" value="{{ $policy->tax_rate_percent }}" required {{ !$canConfigureOrApprove ? 'readonly' : '' }}>
-                    <small style="color: var(--text-muted); font-size: 0.72rem;">Default % withheld above threshold. Set to 0 to disable tax.</small>
+                    <small style="color: var(--text-muted); font-size: 0.72rem;">Used when Tax Mode = Custom Flat %. Set to 0 to disable.</small>
                 </div>
                 <div class="form-group" style="margin: 0;">
                     <label class="form-label">Tax-Exempt Threshold *</label>
                     <input class="form-input" type="number" step="0.01" name="tax_exempt_threshold" value="{{ $policy->tax_exempt_threshold }}" required {{ !$canConfigureOrApprove ? 'readonly' : '' }}>
-                    <small style="color: var(--text-muted); font-size: 0.72rem;">Tax-free earnings band before PAYE tax begins.</small>
+                    <small style="color: var(--text-muted); font-size: 0.72rem;">Flat-mode tax-free band before PAYE applies.</small>
                 </div>
                 <div class="form-group" style="margin: 0;">
                     <label class="form-label">Late Penalty / Day *</label>
                     <input class="form-input" type="number" step="0.01" name="late_penalty_amount" value="{{ $policy->late_penalty_amount }}" required {{ !$canConfigureOrApprove ? 'readonly' : '' }}>
-                    <small style="color: var(--text-muted); font-size: 0.72rem;">Post-tax deduction charged per late attendance day.</small>
+                    <small style="color: var(--text-muted); font-size: 0.72rem;">Earnings adjustment charged per late attendance day.</small>
                 </div>
             </div>
             <div class="grid-2" style="grid-template-columns: 1fr 1fr 1fr; gap: 0.75rem;">
                 <div class="form-group" style="margin: 0;">
-                    <label class="form-label">Employee SS / Pension % *</label>
+                    <label class="form-label">Employee NSSF / SS % *</label>
                     <input class="form-input" type="number" step="0.01" name="social_security_employee_percent" value="{{ $policy->social_security_employee_percent }}" required {{ !$canConfigureOrApprove ? 'readonly' : '' }}>
-                    <small style="color: var(--text-muted); font-size: 0.72rem;">Employee statutory pension % withheld from gross pay.</small>
+                    <small style="color: var(--text-muted); font-size: 0.72rem;">Employee statutory pension % withheld from pay.</small>
                 </div>
                 <div class="form-group" style="margin: 0;">
-                    <label class="form-label">Employer SS / Pension % *</label>
+                    <label class="form-label">Employer NSSF / SS % *</label>
                     <input class="form-input" type="number" step="0.01" name="social_security_employer_percent" value="{{ $policy->social_security_employer_percent }}" required {{ !$canConfigureOrApprove ? 'readonly' : '' }}>
-                    <small style="color: var(--text-muted); font-size: 0.72rem;">Company statutory contribution (logged on journal, not deducted).</small>
+                    <small style="color: var(--text-muted); font-size: 0.72rem;">Company statutory contribution (logged on journal).</small>
                 </div>
                 <div class="form-group" style="margin: 0;">
                     <label class="form-label">Pay Spike Anomaly Alert % *</label>
                     <input class="form-input" type="number" step="0.5" name="anomaly_spike_percent" value="{{ $policy->anomaly_spike_percent }}" required {{ !$canConfigureOrApprove ? 'readonly' : '' }}>
-                    <small style="color: var(--text-muted); font-size: 0.72rem;">Flags employees whose pay jumps by more than this % vs last run.</small>
+                    <small style="color: var(--text-muted); font-size: 0.72rem;">Flags employees whose pay jumps by more than this %.</small>
                 </div>
             </div>
+            @if($isKenya)
+            <div style="border-top: 1px dashed var(--card-border); padding-top: 0.75rem;">
+                <h3 style="font-size: 0.92rem; font-weight: 700; margin-bottom: 0.5rem;">Kenya Statutory Parameters (KRA / NSSF Tier I &amp; II / SHIF / Housing Levy)</h3>
+                <div class="grid-2" style="grid-template-columns: repeat(3, 1fr); gap: 0.75rem;">
+                    <div class="form-group" style="margin: 0;">
+                        <label class="form-label">Personal Relief ({{ $policy->currency_code }})</label>
+                        <input class="form-input" type="number" step="0.01" min="0" name="personal_relief_amount" value="{{ $policy->personal_relief_amount ?? 2400 }}" {{ !$canConfigureOrApprove ? 'readonly' : '' }}>
+                    </div>
+                    <div class="form-group" style="margin: 0;">
+                        <label class="form-label">SHIF Rate %</label>
+                        <input class="form-input" type="number" step="0.01" min="0" name="shif_rate_percent" value="{{ $policy->shif_rate_percent ?? 2.75 }}" {{ !$canConfigureOrApprove ? 'readonly' : '' }}>
+                    </div>
+                    <div class="form-group" style="margin: 0;">
+                        <label class="form-label">SHIF Min ({{ $policy->currency_code }})</label>
+                        <input class="form-input" type="number" step="0.01" min="0" name="shif_min_amount" value="{{ $policy->shif_min_amount ?? 300 }}" {{ !$canConfigureOrApprove ? 'readonly' : '' }}>
+                    </div>
+                    <div class="form-group" style="margin: 0;">
+                        <label class="form-label">Housing Levy %</label>
+                        <input class="form-input" type="number" step="0.01" min="0" name="housing_levy_percent" value="{{ $policy->housing_levy_percent ?? 1.50 }}" {{ !$canConfigureOrApprove ? 'readonly' : '' }}>
+                    </div>
+                    <div class="form-group" style="margin: 0;">
+                        <label class="form-label">NSSF Tier I Cap ({{ $policy->currency_code }})</label>
+                        <input class="form-input" type="number" step="0.01" min="0" name="nssf_tier1_limit" value="{{ $policy->nssf_tier1_limit ?? 9000 }}" {{ !$canConfigureOrApprove ? 'readonly' : '' }}>
+                    </div>
+                    <div class="form-group" style="margin: 0;">
+                        <label class="form-label">NSSF Tier II Cap ({{ $policy->currency_code }})</label>
+                        <input class="form-input" type="number" step="0.01" min="0" name="nssf_tier2_limit" value="{{ $policy->nssf_tier2_limit ?? 108000 }}" {{ !$canConfigureOrApprove ? 'readonly' : '' }}>
+                    </div>
+                </div>
+            </div>
+            @else
+            <div style="border-radius: 8px; padding: 0.7rem 0.9rem; background: rgba(59,130,246,0.08); border: 1px solid rgba(59,130,246,0.22); font-size: 0.8rem; color: var(--text-muted);">
+                <strong>{{ $jurisdiction['name'] }} Statutory Schedule:</strong> {{ $jurisdiction['payroll_summary'] }}. Choose <em>{{ $jurisdiction['name'] }} Statutory</em> above for progressive statutory brackets, or switch to <em>Custom Flat %</em> to apply your flat tax rate.
+            </div>
+            @endif
             @if($canConfigureOrApprove)
                 <button type="submit" class="btn-primary" style="width: auto; align-self: flex-start;">Save Policy Rules</button>
             @endif

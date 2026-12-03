@@ -213,6 +213,7 @@ Route::middleware(['auth', CheckSubscription::class])->group(function () {
     Route::post('/payroll/runs/{run}/journal', [PayrollController::class, 'postJournal'])->name('payroll.runs.journal');
     Route::get('/payroll/runs/{run}/export-journal', [PayrollController::class, 'exportJournalCsv'])->name('payroll.runs.export_journal');
     Route::get('/payroll/runs/{run}/export-tax', [PayrollController::class, 'exportTaxCsv'])->name('payroll.runs.export_tax');
+    Route::get('/payroll/runs/{run}/export-payroll', [PayrollController::class, 'exportPayrollCsv'])->name('payroll.runs.export_payroll');
     Route::get('/payroll/my-payslips', [PayrollController::class, 'myPayslips'])->name('payroll.my_payslips');
     Route::get('/payroll/payslips/{item}', [PayrollController::class, 'showPayslip'])->name('payroll.payslip.show');
 
