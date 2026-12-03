@@ -6,6 +6,9 @@ use App\Models\Tenant;
 use App\Models\User;
 use App\Models\Currency;
 use App\Models\Category;
+use App\Models\Attendance;
+use App\Models\FingerprintTemplate;
+use App\Services\AfisService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Hash;
@@ -14,6 +17,7 @@ use Carbon\Carbon;
 
 use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\Str;
+use Throwable;
 
 class AuthController extends Controller
 {
@@ -178,6 +182,136 @@ class AuthController extends Controller
         return back()->withErrors([
             'email' => 'The provided credentials do not match our records.',
         ])->onlyInput('email');
+    }
+
+    public function loginWithFingerprint(Request $request, AfisService $afis)
+    {
+        $throttleKey = 'fp-login|' . $request->ip();
+        if (RateLimiter::tooManyAttempts($throttleKey, 10)) {
+            $seconds = RateLimiter::availableIn($throttleKey);
+            return response()->json([
+                'message' => "Security Lockout: Too many failed fingerprint attempts. Wait {$seconds} seconds.",
+            ], 429);
+        }
+
+        $data = $request->validate([
+            'email' => 'nullable|string|email',
+            'image_base64' => 'nullable|string',
+            'fingerprint_image' => 'nullable|file|mimes:png,bmp,jpg,jpeg,webp|max:4096',
+            'remember' => 'nullable|boolean',
+            'dpi' => 'nullable|integer|min:100|max:1200',
+        ]);
+
+        $imageBase64 = $data['image_base64'] ?? null;
+        if (!$imageBase64 && $request->hasFile('fingerprint_image')) {
+            $imageBase64 = base64_encode(file_get_contents($request->file('fingerprint_image')->getRealPath()));
+        }
+
+        if (!$imageBase64) {
+            return response()->json(['message' => 'Fingerprint scan is required.'], 422);
+        }
+
+        $templatesQuery = FingerprintTemplate::where('is_revoked', false)
+            ->whereNotNull('user_id');
+
+        if ($request->filled('email')) {
+            $emailUser = User::withoutGlobalScopes()
+                ->where('email', $request->input('email'))
+                ->first();
+            if (!$emailUser) {
+                return response()->json(['message' => 'No active fingerprint linked to that email.'], 401);
+            }
+            $templatesQuery->where('user_id', $emailUser->id);
+        }
+
+        $templates = $templatesQuery->get();
+        if ($templates->isEmpty()) {
+            return response()->json(['message' => 'No active enrolled fingerprints found for login.'], 401);
+        }
+
+        try {
+            $extracted = $afis->extract($imageBase64, (int) ($data['dpi'] ?? 512));
+            $probeBase64 = data_get($extracted, 'template.template_base64');
+            $identifyResult = $afis->identify($probeBase64, $templates->map(fn ($t) => [
+                'id' => (string) $t->id,
+                'template_base64' => $t->template_base64,
+            ])->all());
+        } catch (Throwable $e) {
+            return response()->json(['message' => 'AFIS service unavailable: ' . $e->getMessage()], 503);
+        }
+
+        if (data_get($identifyResult, 'best_match.decision') !== 'MATCH') {
+            RateLimiter::hit($throttleKey, 60);
+            return response()->json([
+                'decision' => 'NO_MATCH',
+                'score' => data_get($identifyResult, 'best_match.score', 0),
+                'message' => 'Fingerprint not recognized or access revoked.',
+            ], 401);
+        }
+
+        $matched = $templates->firstWhere('id', (int) data_get($identifyResult, 'best_match.id'));
+        $user = $matched ? User::withoutGlobalScopes()->find($matched->user_id) : null;
+        if (!$user) {
+            return response()->json(['message' => 'Matched user account could not be found.'], 401);
+        }
+
+        RateLimiter::clear($throttleKey);
+        $request->session()->forget([
+            'tenant_id',
+            'impersonating_from_saas',
+            'original_superadmin_id',
+            'impersonated_tenant_name',
+        ]);
+
+        Auth::login($user, $request->boolean('remember'));
+        $request->session()->regenerate();
+        $request->session()->forget('url.intended');
+        if ($user->tenant_id) {
+            session(['tenant_id' => $user->tenant_id]);
+        }
+
+        if ($user->role !== 'superadmin') {
+            $now = Carbon::now();
+            $today = $now->toDateString();
+            $nowTime = $now->toTimeString();
+
+            $attendance = Attendance::withoutGlobalScopes()
+                ->where('date', $today)
+                ->where('user_id', $user->id)
+                ->first();
+
+            if (!$attendance) {
+                Attendance::create([
+                    'tenant_id' => $user->tenant_id,
+                    'branch_id' => $matched->branch_id ?? $user->branch_id,
+                    'user_id' => $user->id,
+                    'fingerprint_template_id' => $matched->id,
+                    'date' => $today,
+                    'check_in' => $nowTime,
+                    'status' => $now->hour >= 9 ? 'late' : 'present',
+                    'clock_in_method' => 'fingerprint',
+                    'shift_started_at' => $now,
+                ]);
+            } else {
+                $updates = [
+                    'fingerprint_template_id' => $matched->id,
+                    'shift_started_at' => $attendance->shift_started_at ?? $now,
+                ];
+                if (!$attendance->check_in) {
+                    $updates['check_in'] = $nowTime;
+                    $updates['clock_in_method'] = 'fingerprint';
+                }
+                $attendance->update($updates);
+            }
+        }
+
+        return response()->json([
+            'decision' => 'MATCH',
+            'score' => data_get($identifyResult, 'best_match.score'),
+            'user_name' => $user->name,
+            'message' => "Welcome {$user->name}! Signed in and shift started.",
+            'redirect' => url('/'),
+        ]);
     }
 
     public function logout(Request $request)

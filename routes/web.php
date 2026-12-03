@@ -73,6 +73,7 @@ Route::middleware('guest')->group(function () {
     Route::post('/register', [AuthController::class, 'register']);
     Route::get('/login', [AuthController::class, 'showLogin'])->name('login');
     Route::post('/login', [AuthController::class, 'login']);
+    Route::post('/login/fingerprint', [AuthController::class, 'loginWithFingerprint'])->name('login.fingerprint');
 });
 
 // Auth Routes

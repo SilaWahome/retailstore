@@ -259,4 +259,99 @@ class BiometricAttendanceTest extends TestCase
         Storage::disk('local')->assertExists($template->image_path);
         $this->assertStringStartsWith("\x89PNG", Storage::disk('local')->get($template->image_path));
     }
+
+    public function test_staff_can_login_with_fingerprint_and_auto_starts_shift(): void
+    {
+        $tenant = Tenant::create([
+            'name' => 'Biometric Login Shop',
+            'business_type' => 'retail',
+            'subscription_status' => 'active',
+        ]);
+
+        $branch = Branch::create([
+            'tenant_id' => $tenant->id,
+            'name' => 'HQ',
+            'code' => 'HQ',
+            'is_active' => true,
+        ]);
+
+        $staff = User::factory()->create([
+            'tenant_id' => $tenant->id,
+            'branch_id' => $branch->id,
+            'role' => 'cashier',
+            'name' => 'Samuel Teller',
+        ]);
+
+        $template = FingerprintTemplate::create([
+            'tenant_id' => $tenant->id,
+            'branch_id' => $branch->id,
+            'user_id' => $staff->id,
+            'person_name' => 'Samuel Teller',
+            'template_base64' => base64_encode('stored-tpl'),
+            'is_revoked' => false,
+        ]);
+
+        $mockAfis = Mockery::mock(AfisService::class);
+        $mockAfis->shouldReceive('extract')->once()->andReturn([
+            'template' => [
+                'template_base64' => base64_encode('probe-tpl'),
+                'hash_sha256' => 'probehash',
+            ],
+        ]);
+        $mockAfis->shouldReceive('identify')->once()->andReturn([
+            'best_match' => [
+                'id' => (string) $template->id,
+                'score' => 75.2,
+                'decision' => 'MATCH',
+            ],
+        ]);
+        $this->app->instance(AfisService::class, $mockAfis);
+
+        $base64UrlPng = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk-A8AAQUBAScY42YAAAAASUVORK5CYII';
+
+        $this->postJson(route('login.fingerprint'), [
+            'image_base64' => $base64UrlPng,
+        ])
+            ->assertOk()
+            ->assertJsonPath('decision', 'MATCH')
+            ->assertJsonPath('user_name', 'Samuel Teller');
+
+        $this->assertAuthenticatedAs($staff);
+        $this->assertSame($tenant->id, session('tenant_id'));
+
+        $attendance = Attendance::withoutGlobalScopes()->where('user_id', $staff->id)->first();
+        $this->assertNotNull($attendance);
+        $this->assertSame('fingerprint', $attendance->clock_in_method);
+        $this->assertNotNull($attendance->shift_started_at);
+    }
+
+    public function test_revoked_fingerprint_cannot_login(): void
+    {
+        $tenant = Tenant::create([
+            'name' => 'Revoked Login Shop',
+            'business_type' => 'retail',
+            'subscription_status' => 'active',
+        ]);
+
+        $staff = User::factory()->create([
+            'tenant_id' => $tenant->id,
+            'role' => 'cashier',
+        ]);
+
+        FingerprintTemplate::create([
+            'tenant_id' => $tenant->id,
+            'user_id' => $staff->id,
+            'person_name' => $staff->name,
+            'template_base64' => base64_encode('revoked-tpl'),
+            'is_revoked' => true,
+        ]);
+
+        $base64UrlPng = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk-A8AAQUBAScY42YAAAAASUVORK5CYII';
+
+        $this->postJson(route('login.fingerprint'), [
+            'image_base64' => $base64UrlPng,
+        ])->assertStatus(401);
+
+        $this->assertGuest();
+    }
 }

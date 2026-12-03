@@ -440,6 +440,28 @@
                 </button>
             </form>
 
+            {{-- Fingerprint Sign In --}}
+            <div style="display: flex; flex-direction: column; gap: 0.7rem;">
+                <div style="display: flex; align-items: center; gap: 0.75rem; color: var(--text-muted); font-size: 0.72rem; font-weight: 700; letter-spacing: 0.06em;">
+                    <span style="flex: 1; height: 1px; background: var(--card-border);"></span>
+                    <span>OR SIGN IN WITH FINGERPRINT</span>
+                    <span style="flex: 1; height: 1px; background: var(--card-border);"></span>
+                </div>
+
+                <button type="button" id="btn-fp-login" class="btn-secondary" style="padding: 0.8rem; font-size: 0.9rem; font-weight: 700; border-radius: var(--radius-sm); cursor: pointer; display: flex; align-items: center; justify-content: center; gap: 0.5rem;">
+                    <span>Scan Finger to Sign In</span>
+                </button>
+
+                <div style="text-align: center;">
+                    <label for="fp-login-file" style="font-size: 0.76rem; color: var(--text-muted); cursor: pointer; text-decoration: underline;">
+                        Upload scan file instead
+                    </label>
+                    <input type="file" id="fp-login-file" accept="image/png,image/bmp,image/jpeg,image/webp" style="display: none;">
+                </div>
+
+                <div id="fp-login-status" style="display: none; padding: 0.7rem 0.9rem; border-radius: var(--radius-sm); font-size: 0.82rem; font-weight: 600;"></div>
+            </div>
+
             {{-- Footer --}}
             <div style="text-align: center; border-top: 1px solid var(--card-border); padding-top: 1.15rem; font-size: 0.85rem; color: var(--text-muted);">
                 Need a new SaaS store account?
@@ -508,6 +530,150 @@
             document.getElementById('password').value = password;
             switchMode(mode);
         }
+    </script>
+    <script src="{{ asset('vendor/digitalpersona/websdk.client.ui.min.js') }}"></script>
+    <script src="{{ asset('vendor/digitalpersona/fingerprint.sdk.min.js') }}"></script>
+    <script>
+        (function () {
+            const btnFpLogin = document.getElementById('btn-fp-login');
+            const fpFileInput = document.getElementById('fp-login-file');
+            const fpStatus = document.getElementById('fp-login-status');
+            if (!btnFpLogin || !fpStatus) return;
+
+            const showFpStatus = (msg, ok) => {
+                fpStatus.style.display = 'block';
+                fpStatus.style.background = ok ? 'rgba(16, 185, 129, 0.14)' : 'rgba(239, 68, 68, 0.14)';
+                fpStatus.style.color = ok ? '#10b981' : '#ef4444';
+                fpStatus.textContent = msg;
+            };
+
+            const submitFingerprintLogin = async ({ imageBase64 = null, file = null }) => {
+                const fd = new FormData();
+                if (imageBase64) fd.append('image_base64', imageBase64);
+                if (file) fd.append('fingerprint_image', file);
+
+                const typedEmail = document.getElementById('email')?.value?.trim();
+                if (typedEmail) fd.append('email', typedEmail);
+                if (document.getElementById('remember')?.checked) fd.append('remember', '1');
+
+                const res = await fetch('{{ route("login.fingerprint") }}', {
+                    method: 'POST',
+                    headers: { 'X-CSRF-TOKEN': '{{ csrf_token() }}', 'Accept': 'application/json' },
+                    body: fd,
+                });
+                const data = await res.json();
+                if (!res.ok) {
+                    throw new Error(data.message || 'Fingerprint login failed.');
+                }
+                showFpStatus(data.message || 'Signed in! Redirecting...', true);
+                window.location.href = data.redirect || '{{ url("/") }}';
+            };
+
+            const captureDigitalPersona = async () => {
+                if (!window.WebSdk || !window.Fingerprint?.WebApi) {
+                    throw new Error('HID DigitalPersona SDK did not load.');
+                }
+                const api = new window.Fingerprint.WebApi();
+                const devices = await api.enumerateDevices();
+                if (!Array.isArray(devices) || devices.length === 0) {
+                    throw new Error('No DigitalPersona reader detected. Ensure USB reader and HID Lite Client are running.');
+                }
+
+                return await new Promise((resolve, reject) => {
+                    let settled = false;
+                    const timer = setTimeout(async () => {
+                        if (settled) return;
+                        settled = true;
+                        try { await api.stopAcquisition(); } catch (ignored) {}
+                        reject(new Error('Scan timed out (15s). Place finger firmly on the sensor and try again.'));
+                    }, 15000);
+
+                    const done = async (fn, val) => {
+                        if (settled) return;
+                        settled = true;
+                        clearTimeout(timer);
+                        try { await api.stopAcquisition(); } catch (ignored) {}
+                        fn(val);
+                    };
+
+                    api.onCommunicationFailed = () => done(reject, new Error('Cannot reach HID Authentication Device Client on this PC.'));
+                    api.onErrorOccurred = (ev) => done(reject, new Error(`DigitalPersona reader error (${ev?.error ?? 'unknown'}).`));
+                    api.onSamplesAcquired = (ev) => {
+                        try {
+                            const raw = typeof ev.samples === 'string' ? JSON.parse(ev.samples) : ev.samples;
+                            const first = Array.isArray(raw) ? raw[0] : raw;
+                            const sample = typeof first === 'string' ? first : (first?.Data || first?.data);
+                            if (!sample) return done(reject, new Error('Empty sample received.'));
+                            const b64 = typeof window.Fingerprint.b64UrlTo64 === 'function'
+                                ? window.Fingerprint.b64UrlTo64(sample)
+                                : sample;
+                            done(resolve, b64);
+                        } catch (e) {
+                            done(reject, new Error('Failed to parse fingerprint sample.'));
+                        }
+                    };
+
+                    api.startAcquisition(window.Fingerprint.SampleFormat.PngImage, devices[0])
+                        .catch((err) => done(reject, new Error(err?.message || 'Failed to start scanner.')));
+                });
+            };
+
+            const captureFromBridge = async () => {
+                let cfg = { preset: 'digitalpersona' };
+                try {
+                    cfg = JSON.parse(localStorage.getItem('retailstore_fp_bridge') || 'null') || cfg;
+                } catch (ignored) {}
+
+                if (!cfg.preset || cfg.preset === 'digitalpersona') {
+                    return await captureDigitalPersona();
+                }
+
+                const opts = { method: cfg.method || 'POST', headers: { 'Accept': 'application/json' } };
+                if ((cfg.method || 'POST') === 'POST') {
+                    opts.headers['Content-Type'] = 'application/json';
+                    opts.body = JSON.stringify({ Timeout: 10000, Quality: 50, ImageFormat: 'PNG' });
+                }
+                const res = await fetch(cfg.url, opts);
+                if (!res.ok) throw new Error(`Scanner bridge HTTP ${res.status}`);
+                const json = await res.json();
+                const b64 = json.BMPBase64 || json.ImageBase64 || json.image_base64 || json.base64 || json.image;
+                if (!b64) throw new Error('Scanner bridge did not return an image.');
+                return b64;
+            };
+
+            btnFpLogin.addEventListener('click', async () => {
+                btnFpLogin.disabled = true;
+                btnFpLogin.textContent = 'Place finger on scanner...';
+                fpStatus.style.display = 'none';
+                try {
+                    const imageBase64 = await captureFromBridge();
+                    btnFpLogin.textContent = 'Verifying fingerprint...';
+                    await submitFingerprintLogin({ imageBase64 });
+                } catch (err) {
+                    showFpStatus(err.message || 'Fingerprint login failed.', false);
+                } finally {
+                    btnFpLogin.disabled = false;
+                    btnFpLogin.textContent = 'Scan Finger to Sign In';
+                }
+            });
+
+            if (fpFileInput) {
+                fpFileInput.addEventListener('change', async () => {
+                    const file = fpFileInput.files?.[0];
+                    if (!file) return;
+                    btnFpLogin.disabled = true;
+                    fpStatus.style.display = 'none';
+                    try {
+                        await submitFingerprintLogin({ file });
+                    } catch (err) {
+                        showFpStatus(err.message || 'Fingerprint login failed.', false);
+                    } finally {
+                        fpFileInput.value = '';
+                        btnFpLogin.disabled = false;
+                    }
+                });
+            }
+        })();
     </script>
 </body>
 </html>
