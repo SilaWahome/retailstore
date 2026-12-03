@@ -25,6 +25,23 @@
     <button type="button" class="btn-secondary payroll-tab-btn" data-tab="journals" style="cursor: pointer; font-weight: 700;">Journal Ledger &amp; Audit Log</button>
 </div>
 
+<details class="glass-panel" style="margin-bottom: 1.5rem;">
+    <summary class="panel-body" style="cursor: pointer; font-weight: 700; font-size: 0.94rem; list-style: none; display: flex; justify-content: space-between; align-items: center;">
+        <span>Payroll Terms Guide (Employee &amp; Admin Definitions)</span>
+        <span style="font-size: 0.78rem; color: var(--text-muted); font-weight: 500;">Click to expand / collapse</span>
+    </summary>
+    <div class="panel-body" style="border-top: 1px solid var(--card-border); display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 0.85rem; font-size: 0.82rem; line-height: 1.45;">
+        <div><strong>Gross Pay:</strong> Total earnings before deductions (Base Salary or Hourly Pay + Overtime + Commission + Bonus + Retro Adjustment).</div>
+        <div><strong>Income Tax (PAYE):</strong> Statutory tax calculated on taxable pay above the Tax-Exempt Threshold (defaults to policy rate; editable per run or set to 0).</div>
+        <div><strong>Social Security (Employee / Employer SS %):</strong> Employee pension/statutory contribution withheld from pay, plus the separate employer statutory contribution.</div>
+        <div><strong>Pre-Tax vs Post-Tax Deductions:</strong> Pre-tax items lower taxable income before PAYE (e.g. pension/medical); Post-tax items (e.g. staff loans/advances) are deducted after tax.</div>
+        <div><strong>Reimbursements:</strong> Non-taxable expense paybacks (transport, airtime, supplies) added directly onto Net Pay.</div>
+        <div><strong>Retro Adjustment:</strong> Correction (+/-) applied in the next payroll to fix an already approved/locked historical run without altering frozen history.</div>
+        <div><strong>Net Pay &amp; YTD:</strong> Final take-home pay sent via the worker's selected payment method, plus Year-to-Date totals since January 1.</div>
+        <div><strong>Disbursement Journal (Journal-Only):</strong> Double-entry accounting ledger entry recording payroll expense, tax payable, and net payable with zero live cash movement.</div>
+    </div>
+</details>
+
 {{-- TAB 1: PAY RUNS --}}
 <div id="tab-runs" class="payroll-tab-pane">
     <div class="grid-2" style="margin-bottom: 2rem; align-items: start;">
@@ -66,6 +83,25 @@
                     <label class="form-label" for="run_notes">Notes</label>
                     <input class="form-input" type="text" id="run_notes" name="notes" placeholder="e.g. December monthly payroll batch">
                 </div>
+                @if($canConfigureOrApprove)
+                <div class="grid-2" style="grid-template-columns: 1fr 1fr 1fr; gap: 0.65rem;">
+                    <div class="form-group" style="margin: 0;">
+                        <label class="form-label" for="run_tax_rate" style="font-size: 0.78rem;">Income Tax (PAYE) %</label>
+                        <input class="form-input" type="number" step="0.01" min="0" max="100" id="run_tax_rate" name="tax_rate_percent" value="{{ old('tax_rate_percent', $policy->tax_rate_percent) }}">
+                        <small style="color: var(--text-muted); font-size: 0.7rem;">Pre-filled from policy (set to 0 if not applicable).</small>
+                    </div>
+                    <div class="form-group" style="margin: 0;">
+                        <label class="form-label" for="run_ss_emp" style="font-size: 0.78rem;">Employee SS %</label>
+                        <input class="form-input" type="number" step="0.01" min="0" max="50" id="run_ss_emp" name="social_security_employee_percent" value="{{ old('social_security_employee_percent', $policy->social_security_employee_percent) }}">
+                        <small style="color: var(--text-muted); font-size: 0.7rem;">Deducted from employee gross.</small>
+                    </div>
+                    <div class="form-group" style="margin: 0;">
+                        <label class="form-label" for="run_ss_empr" style="font-size: 0.78rem;">Employer SS %</label>
+                        <input class="form-input" type="number" step="0.01" min="0" max="50" id="run_ss_empr" name="social_security_employer_percent" value="{{ old('social_security_employer_percent', $policy->social_security_employer_percent) }}">
+                        <small style="color: var(--text-muted); font-size: 0.7rem;">Employer statutory cost.</small>
+                    </div>
+                </div>
+                @endif
                 <button type="submit" class="btn-primary" style="width: auto; align-self: flex-start;">
                     Generate Draft Pay Run
                 </button>
@@ -86,6 +122,14 @@
                 <div><span style="color: var(--text-muted);">Employer SS:</span> <strong>{{ number_format($policy->social_security_employer_percent, 2) }}%</strong></div>
                 <div><span style="color: var(--text-muted);">OT Multiplier:</span> <strong>{{ number_format($policy->overtime_multiplier, 2) }}x</strong></div>
                 <div><span style="color: var(--text-muted);">Default Method:</span> <strong>{{ strtoupper(str_replace('_', ' ', $policy->default_payment_method)) }}</strong></div>
+                @if($canConfigureOrApprove)
+                    <div style="grid-column: span 2; padding-top: 0.5rem; border-top: 1px solid var(--card-border); display: flex; justify-content: space-between; align-items: center; gap: 0.5rem; flex-wrap: wrap;">
+                        <small style="color: var(--text-muted); font-size: 0.74rem;">Change defaults here or override % directly per pay run.</small>
+                        <button type="button" class="btn-secondary" style="font-size: 0.78rem; padding: 0.35rem 0.75rem; cursor: pointer;" onclick="window.activatePayrollTab && window.activatePayrollTab('policy')">
+                            Edit Tax &amp; Policy Rules
+                        </button>
+                    </div>
+                @endif
             </div>
         </div>
     </div>
@@ -179,18 +223,22 @@
                             <option value="commission">Commission</option>
                             <option value="hybrid">Hybrid</option>
                         </select>
+                        <small style="color: var(--text-muted); font-size: 0.7rem;">Fixed salary, hourly, commission, or combined hybrid.</small>
                     </div>
                     <div class="form-group" style="margin: 0;">
                         <label class="form-label" style="font-size: 0.78rem;">Base Salary</label>
                         <input class="form-input" type="number" step="0.01" min="0" name="base_salary" required value="0">
+                        <small style="color: var(--text-muted); font-size: 0.7rem;">Fixed period pay before extras.</small>
                     </div>
                     <div class="form-group" style="margin: 0;">
                         <label class="form-label" style="font-size: 0.78rem;">Hourly Rate</label>
                         <input class="form-input" type="number" step="0.01" min="0" name="hourly_rate" required value="0">
+                        <small style="color: var(--text-muted); font-size: 0.7rem;">Used for hourly &amp; overtime pay.</small>
                     </div>
                     <div class="form-group" style="margin: 0;">
                         <label class="form-label" style="font-size: 0.78rem;">Commission %</label>
                         <input class="form-input" type="number" step="0.01" min="0" max="100" name="commission_rate_percent" required value="0">
+                        <small style="color: var(--text-muted); font-size: 0.7rem;">Share of worker's sales total.</small>
                     </div>
                 </div>
                 <div class="grid-2" style="grid-template-columns: 1fr 1fr 1fr; gap: 0.65rem;">
@@ -230,18 +278,22 @@
                     <div class="form-group" style="margin: 0;">
                         <label class="form-label" style="font-size: 0.78rem;">Annual Leave Days</label>
                         <input class="form-input" type="number" step="0.5" min="0" name="annual_leave_days" required value="21">
+                        <small style="color: var(--text-muted); font-size: 0.7rem;">Yearly paid leave entitlement.</small>
                     </div>
                     <div class="form-group" style="margin: 0;">
                         <label class="form-label" style="font-size: 0.78rem;">Leave Balance</label>
                         <input class="form-input" type="number" step="0.5" min="0" name="leave_balance_days" required value="21">
+                        <small style="color: var(--text-muted); font-size: 0.7rem;">Remaining paid days available.</small>
                     </div>
                     <div class="form-group" style="margin: 0;">
                         <label class="form-label" style="font-size: 0.78rem;">Pre-Tax Ded.</label>
                         <input class="form-input" type="number" step="0.01" min="0" name="default_pretax_deduction" required value="0">
+                        <small style="color: var(--text-muted); font-size: 0.7rem;">Subtracted before PAYE tax (e.g. pension).</small>
                     </div>
                     <div class="form-group" style="margin: 0;">
                         <label class="form-label" style="font-size: 0.78rem;">Post-Tax Ded.</label>
                         <input class="form-input" type="number" step="0.01" min="0" name="default_posttax_deduction" required value="0">
+                        <small style="color: var(--text-muted); font-size: 0.7rem;">Subtracted after tax (e.g. loan advance).</small>
                     </div>
                 </div>
                 <label style="font-size: 0.84rem; display: inline-flex; gap: 0.45rem; align-items: center;">
@@ -326,42 +378,51 @@
                 <div class="form-group" style="margin: 0;">
                     <label class="form-label">Currency Code *</label>
                     <input class="form-input" type="text" name="currency_code" value="{{ $policy->currency_code }}" required {{ !$canConfigureOrApprove ? 'readonly' : '' }}>
+                    <small style="color: var(--text-muted); font-size: 0.72rem;">3-letter currency code shown on payslips.</small>
                 </div>
                 <div class="form-group" style="margin: 0;">
                     <label class="form-label">Overtime Multiplier *</label>
                     <input class="form-input" type="number" step="0.05" name="overtime_multiplier" value="{{ $policy->overtime_multiplier }}" required {{ !$canConfigureOrApprove ? 'readonly' : '' }}>
+                    <small style="color: var(--text-muted); font-size: 0.72rem;">Hourly overtime rate multiplier (e.g. 1.5x normal rate).</small>
                 </div>
                 <div class="form-group" style="margin: 0;">
                     <label class="form-label">Std Monthly Hours *</label>
                     <input class="form-input" type="number" step="0.5" name="standard_monthly_hours" value="{{ $policy->standard_monthly_hours }}" required {{ !$canConfigureOrApprove ? 'readonly' : '' }}>
+                    <small style="color: var(--text-muted); font-size: 0.72rem;">Expected monthly hours used for hourly/salaried baseline.</small>
                 </div>
             </div>
             <div class="grid-2" style="grid-template-columns: 1fr 1fr 1fr; gap: 0.75rem;">
                 <div class="form-group" style="margin: 0;">
                     <label class="form-label">Income Tax (PAYE) % *</label>
                     <input class="form-input" type="number" step="0.01" name="tax_rate_percent" value="{{ $policy->tax_rate_percent }}" required {{ !$canConfigureOrApprove ? 'readonly' : '' }}>
+                    <small style="color: var(--text-muted); font-size: 0.72rem;">Default % withheld above threshold. Set to 0 to disable tax.</small>
                 </div>
                 <div class="form-group" style="margin: 0;">
                     <label class="form-label">Tax-Exempt Threshold *</label>
                     <input class="form-input" type="number" step="0.01" name="tax_exempt_threshold" value="{{ $policy->tax_exempt_threshold }}" required {{ !$canConfigureOrApprove ? 'readonly' : '' }}>
+                    <small style="color: var(--text-muted); font-size: 0.72rem;">Tax-free earnings band before PAYE tax begins.</small>
                 </div>
                 <div class="form-group" style="margin: 0;">
                     <label class="form-label">Late Penalty / Day *</label>
                     <input class="form-input" type="number" step="0.01" name="late_penalty_amount" value="{{ $policy->late_penalty_amount }}" required {{ !$canConfigureOrApprove ? 'readonly' : '' }}>
+                    <small style="color: var(--text-muted); font-size: 0.72rem;">Post-tax deduction charged per late attendance day.</small>
                 </div>
             </div>
             <div class="grid-2" style="grid-template-columns: 1fr 1fr 1fr; gap: 0.75rem;">
                 <div class="form-group" style="margin: 0;">
                     <label class="form-label">Employee SS / Pension % *</label>
                     <input class="form-input" type="number" step="0.01" name="social_security_employee_percent" value="{{ $policy->social_security_employee_percent }}" required {{ !$canConfigureOrApprove ? 'readonly' : '' }}>
+                    <small style="color: var(--text-muted); font-size: 0.72rem;">Employee statutory pension % withheld from gross pay.</small>
                 </div>
                 <div class="form-group" style="margin: 0;">
                     <label class="form-label">Employer SS / Pension % *</label>
                     <input class="form-input" type="number" step="0.01" name="social_security_employer_percent" value="{{ $policy->social_security_employer_percent }}" required {{ !$canConfigureOrApprove ? 'readonly' : '' }}>
+                    <small style="color: var(--text-muted); font-size: 0.72rem;">Company statutory contribution (logged on journal, not deducted).</small>
                 </div>
                 <div class="form-group" style="margin: 0;">
                     <label class="form-label">Pay Spike Anomaly Alert % *</label>
                     <input class="form-input" type="number" step="0.5" name="anomaly_spike_percent" value="{{ $policy->anomaly_spike_percent }}" required {{ !$canConfigureOrApprove ? 'readonly' : '' }}>
+                    <small style="color: var(--text-muted); font-size: 0.72rem;">Flags employees whose pay jumps by more than this % vs last run.</small>
                 </div>
             </div>
             @if($canConfigureOrApprove)
@@ -459,6 +520,7 @@ document.addEventListener('DOMContentLoaded', () => {
         });
     };
     btns.forEach(b => b.addEventListener('click', () => activate(b.dataset.tab)));
+    window.activatePayrollTab = activate;
     activate(@json($activeTab));
 });
 </script>

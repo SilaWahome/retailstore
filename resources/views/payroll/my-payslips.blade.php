@@ -16,14 +16,17 @@
     <div class="glass-panel panel-body">
         <div style="font-size: 0.78rem; color: var(--text-muted);">YTD Gross Earnings</div>
         <div style="font-size: 1.25rem; font-weight: 800;">{{ number_format($ytdGross, 2) }}</div>
+        <div style="font-size: 0.72rem; color: var(--text-muted); margin-top: 0.25rem;">Total salary, overtime, commissions &amp; bonuses earned from Jan 1 before deductions.</div>
     </div>
     <div class="glass-panel panel-body">
         <div style="font-size: 0.78rem; color: var(--text-muted);">YTD Income Tax Withheld</div>
         <div style="font-size: 1.25rem; font-weight: 800; color: #ef4444;">{{ number_format($ytdTax, 2) }}</div>
+        <div style="font-size: 0.72rem; color: var(--text-muted); margin-top: 0.25rem;">Cumulative PAYE income tax withheld across your approved pay stubs this year.</div>
     </div>
     <div class="glass-panel panel-body">
         <div style="font-size: 0.78rem; color: var(--text-muted);">YTD Net Pay</div>
         <div style="font-size: 1.25rem; font-weight: 800; color: #10b981;">{{ number_format($ytdNet, 2) }}</div>
+        <div style="font-size: 0.72rem; color: var(--text-muted); margin-top: 0.25rem;">Total take-home pay after taxes and deductions across this year's runs.</div>
     </div>
 </div>
 

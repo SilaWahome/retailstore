@@ -301,4 +301,103 @@ class PayrollWorkflowTest extends TestCase
         $this->assertNotEmpty($flags);
         $this->assertStringContainsString('Pay spike', $flags[0]);
     }
+
+    public function test_admin_can_change_prefilled_tax_rate_on_draft_run_and_views_show_definitions(): void
+    {
+        $tenant = Tenant::create([
+            'name' => 'Rates & Glossary Store',
+            'business_type' => 'retail',
+            'subscription_status' => 'active',
+        ]);
+
+        $admin = User::factory()->create(['tenant_id' => $tenant->id, 'role' => 'admin']);
+        $staff = User::factory()->create(['tenant_id' => $tenant->id, 'role' => 'cashier', 'name' => 'Rose Waitress']);
+
+        $this->actingAs($admin)->post(route('payroll.profiles.store'), [
+            'user_id' => $staff->id,
+            'pay_type' => 'salaried',
+            'base_salary' => 500000,
+            'hourly_rate' => 0,
+            'commission_rate_percent' => 0,
+            'payment_method' => 'mobile_money',
+            'mobile_money_provider' => 'Airtel',
+            'mobile_money_number' => '0701000111',
+            'annual_leave_days' => 21,
+            'leave_balance_days' => 21,
+            'default_pretax_deduction' => 0,
+            'default_posttax_deduction' => 0,
+            'is_active' => 1,
+        ])->assertRedirect();
+
+        // Default policy starts with 10% income tax & 5% employee SS
+        $this->actingAs($admin)->post(route('payroll.runs.store'), [
+            'period_start' => '2026-12-01',
+            'period_end' => '2026-12-31',
+            'pay_date' => '2026-12-31',
+        ])->assertRedirect();
+
+        $run = PayrollRun::firstOrFail();
+        $item = PayrollRunItem::where('payroll_run_id', $run->id)->where('user_id', $staff->id)->firstOrFail();
+        $this->assertEquals(47500.00, (float) $item->income_tax);
+
+        // Admin renders index & run worksheet showing definitions and rate editor
+        $this->actingAs($admin)->get(route('payroll.index'))
+            ->assertOk()
+            ->assertSee('Payroll Terms Guide')
+            ->assertSee('Income Tax (PAYE) %');
+
+        $this->actingAs($admin)->get(route('payroll.runs.show', $run))
+            ->assertOk()
+            ->assertSee('Adjust Tax & Statutory Rates for This Run')
+            ->assertSee('What Do These Columns Mean?');
+
+        // Change the pre-filled 10% tax and 5% SS directly to 0% on the draft run
+        $this->actingAs($admin)->post(route('payroll.runs.rates', $run), [
+            'tax_rate_percent' => 0,
+            'tax_exempt_threshold' => 0,
+            'social_security_employee_percent' => 0,
+            'social_security_employer_percent' => 0,
+        ])->assertRedirect(route('payroll.runs.show', $run));
+
+        $item->refresh();
+        $run->refresh();
+        $this->assertEquals(0.00, (float) $item->income_tax);
+        $this->assertEquals(0.00, (float) $item->social_security_employee);
+        $this->assertEquals(500000.00, (float) $item->net_pay);
+        $this->assertEquals(0.00, (float) $run->total_tax);
+        $this->assertEquals(500000.00, (float) $run->total_net);
+
+        // Approving locks the run so rate changes are blocked (422)
+        $this->actingAs($admin)->post(route('payroll.runs.approve', $run))->assertRedirect();
+        $this->actingAs($admin)->post(route('payroll.runs.rates', $run), [
+            'tax_rate_percent' => 15,
+            'tax_exempt_threshold' => 0,
+            'social_security_employee_percent' => 5,
+            'social_security_employer_percent' => 10,
+        ])->assertStatus(422);
+
+        // Employee payslip & self-service YTD view render explanations cleanly
+        $this->actingAs($staff)->get(route('payroll.payslip.show', $item))
+            ->assertOk()
+            ->assertSee('Understanding Your Payslip');
+
+        $this->actingAs($staff)->get(route('payroll.my_payslips'))
+            ->assertOk()
+            ->assertSee('YTD Gross Earnings')
+            ->assertSee('before deductions');
+
+        // Creating a fresh run can also override the policy's 10% directly on creation
+        $this->actingAs($admin)->post(route('payroll.runs.store'), [
+            'period_start' => '2027-01-01',
+            'period_end' => '2027-01-31',
+            'pay_date' => '2027-01-31',
+            'tax_rate_percent' => 0,
+            'social_security_employee_percent' => 0,
+            'social_security_employer_percent' => 0,
+        ])->assertRedirect();
+
+        $run2 = PayrollRun::orderByDesc('id')->firstOrFail();
+        $item2 = PayrollRunItem::where('payroll_run_id', $run2->id)->where('user_id', $staff->id)->firstOrFail();
+        $this->assertEquals(0.00, (float) $item2->income_tax);
+    }
 }

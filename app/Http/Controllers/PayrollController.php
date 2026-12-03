@@ -170,6 +170,9 @@ class PayrollController extends Controller
             'pay_date' => 'required|date',
             'branch_id' => ['nullable', Rule::exists('branches', 'id')->where('tenant_id', $tenantId)],
             'notes' => 'nullable|string|max:1000',
+            'tax_rate_percent' => 'nullable|numeric|min:0|max:100',
+            'social_security_employee_percent' => 'nullable|numeric|min:0|max:50',
+            'social_security_employer_percent' => 'nullable|numeric|min:0|max:50',
         ]);
 
         $profilesQuery = EmployeePayrollProfile::with('user')
@@ -187,6 +190,13 @@ class PayrollController extends Controller
 
         $policy = PayrollPolicy::forTenant($tenantId);
         $policySnapshot = $policy->toArray();
+        if ($this->canApproveOrConfigure($user)) {
+            foreach (['tax_rate_percent', 'social_security_employee_percent', 'social_security_employer_percent'] as $rateField) {
+                if (array_key_exists($rateField, $data) && $data[$rateField] !== null) {
+                    $policySnapshot[$rateField] = round((float) $data[$rateField], 2);
+                }
+            }
+        }
         $payDate = Carbon::parse($data['pay_date']);
         $periodStart = Carbon::parse($data['period_start'])->startOfDay();
         $periodEnd = Carbon::parse($data['period_end'])->endOfDay();
@@ -350,6 +360,58 @@ class PayrollController extends Controller
 
         return redirect()->route('payroll.runs.show', $run)
             ->with('success', "Updated pay figures for {$item->employee_name}.");
+    }
+
+    public function updateRunRates(Request $request, PayrollRun $run, PayrollCalculatorService $calculator)
+    {
+        $user = auth()->user();
+        $this->authorizeApproveOrConfigure($user);
+        $this->ensureSameTenant($run->tenant_id);
+
+        if ($run->isLocked()) {
+            return back()->withErrors(['error' => 'This pay run is approved/locked. Make corrections via a Retro Adjustment on the next pay run.'], 'default')->setStatusCode(422);
+        }
+
+        $data = $request->validate([
+            'tax_rate_percent' => 'required|numeric|min:0|max:100',
+            'social_security_employee_percent' => 'required|numeric|min:0|max:50',
+            'social_security_employer_percent' => 'required|numeric|min:0|max:50',
+            'tax_exempt_threshold' => 'nullable|numeric|min:0',
+        ]);
+
+        $policySnapshot = $run->policy_snapshot ?? [];
+        $policySnapshot['tax_rate_percent'] = round((float) $data['tax_rate_percent'], 2);
+        $policySnapshot['social_security_employee_percent'] = round((float) $data['social_security_employee_percent'], 2);
+        $policySnapshot['social_security_employer_percent'] = round((float) $data['social_security_employer_percent'], 2);
+        if (array_key_exists('tax_exempt_threshold', $data) && $data['tax_exempt_threshold'] !== null) {
+            $policySnapshot['tax_exempt_threshold'] = round((float) $data['tax_exempt_threshold'], 2);
+        }
+
+        DB::transaction(function () use ($run, $policySnapshot, $calculator) {
+            $run->policy_snapshot = $policySnapshot;
+            if ($run->status === 'draft') {
+                $run->status = 'reviewed';
+            }
+            $run->save();
+
+            foreach ($run->items()->get() as $item) {
+                $priorStats = $this->priorYtdAndPreviousItem($run->tenant_id, $item->user_id, $run->pay_date->year, $run->id);
+                $calculator->recalculateItem($item, $policySnapshot, $priorStats['previous_item'], $priorStats['ytd']);
+                $item->save();
+            }
+
+            $calculator->recalculateRunTotals($run);
+        });
+
+        $this->audit($run->tenant_id, $run->id, 'run_rates_updated', [
+            'tax_rate_percent' => $policySnapshot['tax_rate_percent'],
+            'social_security_employee_percent' => $policySnapshot['social_security_employee_percent'],
+            'social_security_employer_percent' => $policySnapshot['social_security_employer_percent'],
+            'tax_exempt_threshold' => $policySnapshot['tax_exempt_threshold'] ?? 0,
+        ], $request);
+
+        return redirect()->route('payroll.runs.show', $run)
+            ->with('success', "Updated tax and statutory rates for {$run->run_number} and recalculated all employees.");
     }
 
     public function approveRun(Request $request, PayrollRun $run)

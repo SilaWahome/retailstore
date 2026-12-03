@@ -52,6 +52,66 @@
     </div>
 </div>
 
+@php
+    $snapshot = $run->policy_snapshot ?? [];
+@endphp
+
+@if($canApproveOrConfigure && !$run->isLocked())
+    <div class="glass-panel" style="margin-bottom: 1.5rem;">
+        <div class="panel-body" style="border-bottom: 1px solid var(--card-border);">
+            <h2 style="font-size: 1.05rem; font-weight: 700;">Adjust Tax &amp; Statutory Rates for This Run</h2>
+            <p style="color: var(--text-muted); font-size: 0.82rem; margin-top: 0.2rem;">
+                Pre-filled from your policy (e.g. 10% PAYE tax). Change any rate below (or set to 0) and recalculate every employee on this draft run immediately.
+            </p>
+        </div>
+        <form action="{{ route('payroll.runs.rates', $run) }}" method="POST" class="panel-body" style="display: grid; grid-template-columns: repeat(auto-fit, minmax(165px, 1fr)); gap: 0.75rem; align-items: end;">
+            @csrf
+            <div class="form-group" style="margin: 0;">
+                <label class="form-label" for="run_rate_tax" style="font-size: 0.78rem;">Income Tax (PAYE) % *</label>
+                <input class="form-input" type="number" step="0.01" min="0" max="100" id="run_rate_tax" name="tax_rate_percent" required value="{{ old('tax_rate_percent', $snapshot['tax_rate_percent'] ?? 10) }}">
+            </div>
+            <div class="form-group" style="margin: 0;">
+                <label class="form-label" for="run_rate_threshold" style="font-size: 0.78rem;">Tax-Exempt Threshold</label>
+                <input class="form-input" type="number" step="0.01" min="0" id="run_rate_threshold" name="tax_exempt_threshold" value="{{ old('tax_exempt_threshold', $snapshot['tax_exempt_threshold'] ?? 0) }}">
+            </div>
+            <div class="form-group" style="margin: 0;">
+                <label class="form-label" for="run_rate_ss_emp" style="font-size: 0.78rem;">Employee SS % *</label>
+                <input class="form-input" type="number" step="0.01" min="0" max="50" id="run_rate_ss_emp" name="social_security_employee_percent" required value="{{ old('social_security_employee_percent', $snapshot['social_security_employee_percent'] ?? 5) }}">
+            </div>
+            <div class="form-group" style="margin: 0;">
+                <label class="form-label" for="run_rate_ss_empr" style="font-size: 0.78rem;">Employer SS % *</label>
+                <input class="form-input" type="number" step="0.01" min="0" max="50" id="run_rate_ss_empr" name="social_security_employer_percent" required value="{{ old('social_security_employer_percent', $snapshot['social_security_employer_percent'] ?? 10) }}">
+            </div>
+            <button type="submit" class="btn-primary" style="cursor: pointer; white-space: nowrap;">Update Rates &amp; Recalculate Run</button>
+        </form>
+    </div>
+@else
+    <div class="glass-panel panel-body" style="margin-bottom: 1.5rem; font-size: 0.82rem; color: var(--text-muted); display: flex; gap: 1rem; flex-wrap: wrap;">
+        <span><strong>Run Tax &amp; Statutory Snapshot:</strong></span>
+        <span>Income Tax (PAYE): <strong>{{ number_format($snapshot['tax_rate_percent'] ?? 0, 2) }}%</strong></span>
+        <span>Tax-Exempt Threshold: <strong>{{ number_format($snapshot['tax_exempt_threshold'] ?? 0, 2) }}</strong></span>
+        <span>Employee SS: <strong>{{ number_format($snapshot['social_security_employee_percent'] ?? 0, 2) }}%</strong></span>
+        <span>Employer SS: <strong>{{ number_format($snapshot['social_security_employer_percent'] ?? 0, 2) }}%</strong></span>
+    </div>
+@endif
+
+<details class="glass-panel" style="margin-bottom: 1.5rem;">
+    <summary class="panel-body" style="cursor: pointer; font-weight: 700; font-size: 0.92rem; list-style: none; display: flex; justify-content: space-between; align-items: center;">
+        <span>What Do These Columns Mean? (Payroll Worksheet Guide)</span>
+        <span style="font-size: 0.78rem; color: var(--text-muted); font-weight: 500;">Click to expand / collapse</span>
+    </summary>
+    <div class="panel-body" style="border-top: 1px solid var(--card-border); display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 0.8rem; font-size: 0.81rem; line-height: 1.45;">
+        <div><strong>Hrs / OT Hrs:</strong> Regular hours worked in the period plus Overtime hours paid at the policy OT multiplier.</div>
+        <div><strong>Unpaid d:</strong> Unpaid leave days deducted proportionally from base pay.</div>
+        <div><strong>Bonus:</strong> Taxable extra reward added to Gross Pay (e.g. target or holiday bonus).</div>
+        <div><strong>Reimb.:</strong> Non-taxable expense paybacks (e.g. transport or airtime) added straight to Net Pay.</div>
+        <div><strong>Retro:</strong> Positive or negative correction carried forward from an earlier locked run.</div>
+        <div><strong>Pre-Tax / Post-Tax:</strong> Pre-tax lowers taxable pay before PAYE (pension/insurance); Post-tax is deducted after tax (loans/advances).</div>
+        <div><strong>Income Tax (PAYE) &amp; SS:</strong> Tax withheld above the tax-exempt threshold, plus Employee Social Security % deducted from pay.</div>
+        <div><strong>Net &amp; YTD / Anomalies:</strong> Final take-home pay, cumulative Year-to-Date totals, and automatic alerts for unusual spikes or missing hours.</div>
+    </div>
+</details>
+
 <div class="glass-panel" style="margin-bottom: 2rem; overflow: hidden;">
     <div class="panel-body" style="border-bottom: 1px solid var(--card-border);">
         <h2 style="font-size: 1.15rem; font-weight: 700;">Employee Gross-to-Net Worksheet</h2>

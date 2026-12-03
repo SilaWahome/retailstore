@@ -39,10 +39,16 @@ class PayrollPolicy extends Model
     {
         $baseCurrency = Currency::where('tenant_id', $tenantId)->where('is_base', true)->first();
 
-        return static::withoutGlobalScopes()->firstOrCreate(
+        $policy = static::withoutGlobalScopes()->firstOrCreate(
             ['tenant_id' => $tenantId],
             ['currency_code' => $baseCurrency?->code ?? 'UGX']
         );
+
+        if ($policy->wasRecentlyCreated) {
+            $policy->refresh();
+        }
+
+        return $policy;
     }
 
     public function tenant()

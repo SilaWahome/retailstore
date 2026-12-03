@@ -79,5 +79,19 @@
             <div>YTD Net: <strong>{{ $currency }} {{ number_format($item->ytd_net, 2) }}</strong></div>
         </div>
     </div>
+
+    <div style="margin-top: 1.5rem; padding-top: 1.25rem; border-top: 1px solid var(--card-border);">
+        <h3 style="font-size: 0.95rem; font-weight: 700; margin-bottom: 0.65rem;">Understanding Your Payslip</h3>
+        <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 0.75rem; font-size: 0.8rem; color: var(--text-muted); line-height: 1.45;">
+            <div><strong style="color: var(--text-main);">Gross Pay:</strong> Total earnings before deductions (Base Pay + Overtime + Commissions + Bonuses + Retro Adjustments, minus Unpaid Leave).</div>
+            <div><strong style="color: var(--text-main);">Income Tax (PAYE):</strong> Statutory tax withheld on taxable income above your tax-exempt band (Rate on this run: {{ number_format($run?->policy_snapshot['tax_rate_percent'] ?? 0, 2) }}%).</div>
+            <div><strong style="color: var(--text-main);">Employee Social Security:</strong> Statutory pension/social contribution deducted from your pay ({{ number_format($run?->policy_snapshot['social_security_employee_percent'] ?? 0, 2) }}%).</div>
+            <div><strong style="color: var(--text-main);">Pre-Tax vs Post-Tax Deductions:</strong> Pre-tax items (e.g. pension/benefits) reduce taxable pay before tax; Post-tax items (e.g. staff loans/advances) are deducted after tax.</div>
+            <div><strong style="color: var(--text-main);">Reimbursements (Non-Taxable):</strong> Business expenses you paid out of pocket (e.g. transport/airtime) refunded back to you tax-free.</div>
+            <div><strong style="color: var(--text-main);">Retro Adjustment:</strong> Positive or negative correction carried from an earlier closed payroll period.</div>
+            <div><strong style="color: var(--text-main);">Net Pay:</strong> Your final take-home amount (Gross Pay + Reimbursements &minus; Total Deductions).</div>
+            <div><strong style="color: var(--text-main);">YTD (Year-to-Date):</strong> Running cumulative total of your Gross Pay, Tax Withheld, and Net Pay from January 1 through this pay date.</div>
+        </div>
+    </div>
 </div>
 @endsection
