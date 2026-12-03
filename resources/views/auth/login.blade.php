@@ -448,14 +448,22 @@
                     <span style="flex: 1; height: 1px; background: var(--card-border);"></span>
                 </div>
 
-                <button type="button" id="btn-fp-login" class="btn-secondary" style="padding: 0.8rem; font-size: 0.9rem; font-weight: 700; border-radius: var(--radius-sm); cursor: pointer; display: flex; align-items: center; justify-content: center; gap: 0.5rem;">
-                    <span>Scan Finger to Sign In</span>
-                </button>
+                <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 0.6rem;">
+                    <button type="button" id="btn-fp-login" class="btn-secondary" style="padding: 0.75rem; font-size: 0.84rem; font-weight: 700; border-radius: var(--radius-sm); cursor: pointer;">
+                        Scan Finger to Sign In
+                    </button>
+                    <button type="button" id="btn-fp-checkin" class="btn-secondary" style="padding: 0.75rem; font-size: 0.84rem; font-weight: 700; border-radius: var(--radius-sm); cursor: pointer; border-color: rgba(16, 185, 129, 0.45); color: #10b981;">
+                        Office Check-In / Out (No Login)
+                    </button>
+                </div>
 
-                <div style="text-align: center;">
-                    <label for="fp-login-file" style="font-size: 0.76rem; color: var(--text-muted); cursor: pointer; text-decoration: underline;">
-                        Upload scan file instead
-                    </label>
+                <div style="display: flex; justify-content: center; gap: 1rem; flex-wrap: wrap;">
+                    <button type="button" id="trigger-upload-login" style="background: transparent; border: none; padding: 0; font-size: 0.75rem; color: var(--text-muted); cursor: pointer; text-decoration: underline;">
+                        Upload scan to sign in
+                    </button>
+                    <button type="button" id="trigger-upload-checkin" style="background: transparent; border: none; padding: 0; font-size: 0.75rem; color: #10b981; cursor: pointer; text-decoration: underline;">
+                        Upload scan for check-in only
+                    </button>
                     <input type="file" id="fp-login-file" accept="image/png,image/bmp,image/jpeg,image/webp" style="display: none;">
                 </div>
 
@@ -536,9 +544,14 @@
     <script>
         (function () {
             const btnFpLogin = document.getElementById('btn-fp-login');
+            const btnFpCheckin = document.getElementById('btn-fp-checkin');
             const fpFileInput = document.getElementById('fp-login-file');
+            const triggerUploadLogin = document.getElementById('trigger-upload-login');
+            const triggerUploadCheckin = document.getElementById('trigger-upload-checkin');
             const fpStatus = document.getElementById('fp-login-status');
-            if (!btnFpLogin || !fpStatus) return;
+            if (!btnFpLogin || !btnFpCheckin || !fpStatus) return;
+
+            let fpUploadMode = 'login';
 
             const showFpStatus = (msg, ok) => {
                 fpStatus.style.display = 'block';
@@ -567,6 +580,23 @@
                 }
                 showFpStatus(data.message || 'Signed in! Redirecting...', true);
                 window.location.href = data.redirect || '{{ url("/") }}';
+            };
+
+            const submitFingerprintCheckinOnly = async ({ imageBase64 = null, file = null }) => {
+                const fd = new FormData();
+                if (imageBase64) fd.append('image_base64', imageBase64);
+                if (file) fd.append('fingerprint_image', file);
+
+                const res = await fetch('{{ route("attendance.kiosk_checkin") }}', {
+                    method: 'POST',
+                    headers: { 'X-CSRF-TOKEN': '{{ csrf_token() }}', 'Accept': 'application/json' },
+                    body: fd,
+                });
+                const data = await res.json();
+                if (!res.ok) {
+                    throw new Error(data.message || 'Check-in failed.');
+                }
+                showFpStatus(data.message || 'Attendance recorded.', true);
             };
 
             const captureDigitalPersona = async () => {
@@ -643,6 +673,7 @@
 
             btnFpLogin.addEventListener('click', async () => {
                 btnFpLogin.disabled = true;
+                btnFpCheckin.disabled = true;
                 btnFpLogin.textContent = 'Place finger on scanner...';
                 fpStatus.style.display = 'none';
                 try {
@@ -653,23 +684,62 @@
                     showFpStatus(err.message || 'Fingerprint login failed.', false);
                 } finally {
                     btnFpLogin.disabled = false;
+                    btnFpCheckin.disabled = false;
                     btnFpLogin.textContent = 'Scan Finger to Sign In';
                 }
             });
+
+            btnFpCheckin.addEventListener('click', async () => {
+                btnFpLogin.disabled = true;
+                btnFpCheckin.disabled = true;
+                btnFpCheckin.textContent = 'Place finger on scanner...';
+                fpStatus.style.display = 'none';
+                try {
+                    const imageBase64 = await captureFromBridge();
+                    btnFpCheckin.textContent = 'Recording check-in...';
+                    await submitFingerprintCheckinOnly({ imageBase64 });
+                } catch (err) {
+                    showFpStatus(err.message || 'Office check-in failed.', false);
+                } finally {
+                    btnFpLogin.disabled = false;
+                    btnFpCheckin.disabled = false;
+                    btnFpCheckin.textContent = 'Office Check-In / Out (No Login)';
+                }
+            });
+
+            if (triggerUploadLogin && fpFileInput) {
+                triggerUploadLogin.addEventListener('click', () => {
+                    fpUploadMode = 'login';
+                    fpFileInput.click();
+                });
+            }
+
+            if (triggerUploadCheckin && fpFileInput) {
+                triggerUploadCheckin.addEventListener('click', () => {
+                    fpUploadMode = 'checkin';
+                    fpFileInput.click();
+                });
+            }
 
             if (fpFileInput) {
                 fpFileInput.addEventListener('change', async () => {
                     const file = fpFileInput.files?.[0];
                     if (!file) return;
                     btnFpLogin.disabled = true;
+                    btnFpCheckin.disabled = true;
                     fpStatus.style.display = 'none';
                     try {
-                        await submitFingerprintLogin({ file });
+                        if (fpUploadMode === 'checkin') {
+                            await submitFingerprintCheckinOnly({ file });
+                        } else {
+                            await submitFingerprintLogin({ file });
+                        }
                     } catch (err) {
-                        showFpStatus(err.message || 'Fingerprint login failed.', false);
+                        showFpStatus(err.message || 'Fingerprint scan failed.', false);
                     } finally {
                         fpFileInput.value = '';
                         btnFpLogin.disabled = false;
+                        btnFpCheckin.disabled = false;
                     }
                 });
             }

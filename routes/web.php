@@ -74,6 +74,7 @@ Route::middleware('guest')->group(function () {
     Route::get('/login', [AuthController::class, 'showLogin'])->name('login');
     Route::post('/login', [AuthController::class, 'login']);
     Route::post('/login/fingerprint', [AuthController::class, 'loginWithFingerprint'])->name('login.fingerprint');
+    Route::post('/attendance/kiosk-checkin', [AuthController::class, 'fingerprintCheckInOnly'])->name('attendance.kiosk_checkin');
 });
 
 // Auth Routes
@@ -164,6 +165,7 @@ Route::middleware(['auth', CheckSubscription::class])->group(function () {
     Route::get('/attendance/biometrics', [BiometricAttendanceController::class, 'index'])->name('attendance.biometrics.index');
     Route::post('/attendance/biometrics/enroll', [BiometricAttendanceController::class, 'enrollFingerprint'])->name('attendance.biometrics.enroll');
     Route::get('/attendance/biometrics/{template}/image', [BiometricAttendanceController::class, 'showFingerprintImage'])->name('attendance.biometrics.image');
+    Route::post('/attendance/biometrics/{template}/toggle-login-access', [BiometricAttendanceController::class, 'toggleLoginAccess'])->name('attendance.biometrics.toggle_login_access');
     Route::post('/attendance/biometrics/{template}/revoke', [BiometricAttendanceController::class, 'toggleRevoke'])->name('attendance.biometrics.revoke');
     Route::post('/attendance/biometrics/fingerprint-clock-in', [BiometricAttendanceController::class, 'fingerprintClockIn'])->name('attendance.biometrics.clock_in');
     Route::post('/attendance/biometrics/branches/{branch}/geofence', [BiometricAttendanceController::class, 'updateBranchGeofence'])->name('attendance.biometrics.geofence');

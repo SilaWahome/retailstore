@@ -202,18 +202,12 @@ class AuthController extends Controller
             'dpi' => 'nullable|integer|min:100|max:1200',
         ]);
 
-        $imageBase64 = $data['image_base64'] ?? null;
-        if (!$imageBase64 && $request->hasFile('fingerprint_image')) {
-            $imageBase64 = base64_encode(file_get_contents($request->file('fingerprint_image')->getRealPath()));
-        }
-
+        $imageBase64 = $this->resolveFingerprintBase64($request, $data);
         if (!$imageBase64) {
             return response()->json(['message' => 'Fingerprint scan is required.'], 422);
         }
 
-        $templatesQuery = FingerprintTemplate::where('is_revoked', false)
-            ->whereNotNull('user_id');
-
+        $templatesQuery = FingerprintTemplate::where('is_revoked', false);
         if ($request->filled('email')) {
             $emailUser = User::withoutGlobalScopes()
                 ->where('email', $request->input('email'))
@@ -229,28 +223,29 @@ class AuthController extends Controller
             return response()->json(['message' => 'No active enrolled fingerprints found for login.'], 401);
         }
 
-        try {
-            $extracted = $afis->extract($imageBase64, (int) ($data['dpi'] ?? 512));
-            $probeBase64 = data_get($extracted, 'template.template_base64');
-            $identifyResult = $afis->identify($probeBase64, $templates->map(fn ($t) => [
-                'id' => (string) $t->id,
-                'template_base64' => $t->template_base64,
-            ])->all());
-        } catch (Throwable $e) {
-            return response()->json(['message' => 'AFIS service unavailable: ' . $e->getMessage()], 503);
+        $result = $this->identifyFromTemplates($afis, $imageBase64, (int) ($data['dpi'] ?? 512), $templates);
+        if ($result['error'] !== null) {
+            return response()->json(['message' => $result['error']], 503);
         }
 
-        if (data_get($identifyResult, 'best_match.decision') !== 'MATCH') {
+        if (!$result['matched']) {
             RateLimiter::hit($throttleKey, 60);
             return response()->json([
                 'decision' => 'NO_MATCH',
-                'score' => data_get($identifyResult, 'best_match.score', 0),
+                'score' => $result['score'],
                 'message' => 'Fingerprint not recognized or access revoked.',
             ], 401);
         }
 
-        $matched = $templates->firstWhere('id', (int) data_get($identifyResult, 'best_match.id'));
-        $user = $matched ? User::withoutGlobalScopes()->find($matched->user_id) : null;
+        $matched = $result['matched'];
+        if (!$matched->allow_system_login || !$matched->user_id) {
+            return response()->json([
+                'decision' => 'CHECKIN_ONLY',
+                'message' => "System login is disabled for {$matched->person_name}. Use 'Office Check-In / Out (No Login)' to record attendance.",
+            ], 403);
+        }
+
+        $user = User::withoutGlobalScopes()->find($matched->user_id);
         if (!$user) {
             return response()->json(['message' => 'Matched user account could not be found.'], 401);
         }
@@ -271,47 +266,201 @@ class AuthController extends Controller
         }
 
         if ($user->role !== 'superadmin') {
-            $now = Carbon::now();
-            $today = $now->toDateString();
-            $nowTime = $now->toTimeString();
-
-            $attendance = Attendance::withoutGlobalScopes()
-                ->where('date', $today)
-                ->where('user_id', $user->id)
-                ->first();
-
-            if (!$attendance) {
-                Attendance::create([
-                    'tenant_id' => $user->tenant_id,
-                    'branch_id' => $matched->branch_id ?? $user->branch_id,
-                    'user_id' => $user->id,
-                    'fingerprint_template_id' => $matched->id,
-                    'date' => $today,
-                    'check_in' => $nowTime,
-                    'status' => $now->hour >= 9 ? 'late' : 'present',
-                    'clock_in_method' => 'fingerprint',
-                    'shift_started_at' => $now,
-                ]);
-            } else {
-                $updates = [
-                    'fingerprint_template_id' => $matched->id,
-                    'shift_started_at' => $attendance->shift_started_at ?? $now,
-                ];
-                if (!$attendance->check_in) {
-                    $updates['check_in'] = $nowTime;
-                    $updates['clock_in_method'] = 'fingerprint';
-                }
-                $attendance->update($updates);
-            }
+            $this->recordFingerprintShiftStart($matched, $user);
         }
 
         return response()->json([
             'decision' => 'MATCH',
-            'score' => data_get($identifyResult, 'best_match.score'),
+            'score' => $result['score'],
             'user_name' => $user->name,
             'message' => "Welcome {$user->name}! Signed in and shift started.",
             'redirect' => url('/'),
         ]);
+    }
+
+    public function fingerprintCheckInOnly(Request $request, AfisService $afis)
+    {
+        $throttleKey = 'fp-checkin|' . $request->ip();
+        if (RateLimiter::tooManyAttempts($throttleKey, 20)) {
+            $seconds = RateLimiter::availableIn($throttleKey);
+            return response()->json([
+                'message' => "Too many attempts. Please wait {$seconds} seconds.",
+            ], 429);
+        }
+
+        $data = $request->validate([
+            'image_base64' => 'nullable|string',
+            'fingerprint_image' => 'nullable|file|mimes:png,bmp,jpg,jpeg,webp|max:4096',
+            'dpi' => 'nullable|integer|min:100|max:1200',
+        ]);
+
+        $imageBase64 = $this->resolveFingerprintBase64($request, $data);
+        if (!$imageBase64) {
+            return response()->json(['message' => 'Fingerprint scan is required.'], 422);
+        }
+
+        $templates = FingerprintTemplate::where('is_revoked', false)->get();
+        if ($templates->isEmpty()) {
+            return response()->json(['message' => 'No active fingerprints enrolled yet.'], 404);
+        }
+
+        $result = $this->identifyFromTemplates($afis, $imageBase64, (int) ($data['dpi'] ?? 512), $templates);
+        if ($result['error'] !== null) {
+            return response()->json(['message' => $result['error']], 503);
+        }
+
+        if (!$result['matched']) {
+            RateLimiter::hit($throttleKey, 60);
+            return response()->json([
+                'decision' => 'NO_MATCH',
+                'score' => $result['score'],
+                'message' => 'Fingerprint not recognized or access revoked.',
+            ], 401);
+        }
+
+        RateLimiter::clear($throttleKey);
+        $matched = $result['matched'];
+        $now = Carbon::now();
+        $today = $now->toDateString();
+        $nowTime = $now->toTimeString();
+
+        $attendance = Attendance::withoutGlobalScopes()
+            ->where('date', $today)
+            ->where(function ($q) use ($matched) {
+                if ($matched->user_id) {
+                    $q->where('user_id', $matched->user_id)
+                        ->orWhere('fingerprint_template_id', $matched->id);
+                } else {
+                    $q->where('fingerprint_template_id', $matched->id);
+                }
+            })
+            ->first();
+
+        if (!$attendance) {
+            $attendance = Attendance::create([
+                'tenant_id' => $matched->tenant_id,
+                'branch_id' => $matched->branch_id,
+                'user_id' => $matched->user_id,
+                'fingerprint_template_id' => $matched->id,
+                'date' => $today,
+                'check_in' => $nowTime,
+                'status' => $now->hour >= 9 ? 'late' : 'present',
+                'clock_in_method' => 'fingerprint',
+                'shift_started_at' => $now,
+            ]);
+
+            return response()->json([
+                'status' => 'checked_in',
+                'person_name' => $matched->person_name,
+                'check_in' => $attendance->check_in,
+                'score' => $result['score'],
+                'message' => "Checked in: {$matched->person_name} at {$nowTime} (Attendance only — no system login).",
+            ]);
+        }
+
+        if (!$attendance->check_out) {
+            $checkInAt = Carbon::parse($today . ' ' . $attendance->check_in);
+            $hoursWorked = round(max(0, $checkInAt->diffInMinutes($now)) / 60, 2);
+
+            $attendance->update([
+                'fingerprint_template_id' => $matched->id,
+                'check_out' => $nowTime,
+                'clock_out_method' => 'fingerprint',
+                'hours_worked' => $hoursWorked,
+            ]);
+
+            return response()->json([
+                'status' => 'checked_out',
+                'person_name' => $matched->person_name,
+                'check_in' => $attendance->check_in,
+                'check_out' => $attendance->check_out,
+                'hours_worked' => $hoursWorked,
+                'score' => $result['score'],
+                'message' => "Checked out: {$matched->person_name} at {$nowTime} ({$hoursWorked} hrs in office).",
+            ]);
+        }
+
+        return response()->json([
+            'status' => 'already_completed',
+            'person_name' => $matched->person_name,
+            'check_in' => $attendance->check_in,
+            'check_out' => $attendance->check_out,
+            'hours_worked' => $attendance->hours_worked,
+            'message' => "{$matched->person_name} already checked in and checked out today.",
+        ]);
+    }
+
+    private function resolveFingerprintBase64(Request $request, array $data): ?string
+    {
+        if (!empty($data['image_base64'])) {
+            return $data['image_base64'];
+        }
+
+        if ($request->hasFile('fingerprint_image')) {
+            return base64_encode(file_get_contents($request->file('fingerprint_image')->getRealPath()));
+        }
+
+        return null;
+    }
+
+    private function identifyFromTemplates(AfisService $afis, string $imageBase64, int $dpi, $templates): array
+    {
+        try {
+            $extracted = $afis->extract($imageBase64, $dpi);
+            $probeBase64 = data_get($extracted, 'template.template_base64');
+            $identifyResult = $afis->identify($probeBase64, $templates->map(fn ($t) => [
+                'id' => (string) $t->id,
+                'template_base64' => $t->template_base64,
+            ])->all());
+        } catch (Throwable $e) {
+            return ['matched' => null, 'score' => 0, 'error' => 'AFIS service unavailable: ' . $e->getMessage()];
+        }
+
+        $score = data_get($identifyResult, 'best_match.score', 0);
+        if (data_get($identifyResult, 'best_match.decision') !== 'MATCH') {
+            return ['matched' => null, 'score' => $score, 'error' => null];
+        }
+
+        $matched = $templates->firstWhere('id', (int) data_get($identifyResult, 'best_match.id'));
+
+        return ['matched' => $matched, 'score' => $score, 'error' => null];
+    }
+
+    private function recordFingerprintShiftStart(FingerprintTemplate $matched, User $user): void
+    {
+        $now = Carbon::now();
+        $today = $now->toDateString();
+        $nowTime = $now->toTimeString();
+
+        $attendance = Attendance::withoutGlobalScopes()
+            ->where('date', $today)
+            ->where('user_id', $user->id)
+            ->first();
+
+        if (!$attendance) {
+            Attendance::create([
+                'tenant_id' => $user->tenant_id,
+                'branch_id' => $matched->branch_id ?? $user->branch_id,
+                'user_id' => $user->id,
+                'fingerprint_template_id' => $matched->id,
+                'date' => $today,
+                'check_in' => $nowTime,
+                'status' => $now->hour >= 9 ? 'late' : 'present',
+                'clock_in_method' => 'fingerprint',
+                'shift_started_at' => $now,
+            ]);
+            return;
+        }
+
+        $updates = [
+            'fingerprint_template_id' => $matched->id,
+            'shift_started_at' => $attendance->shift_started_at ?? $now,
+        ];
+        if (!$attendance->check_in) {
+            $updates['check_in'] = $nowTime;
+            $updates['clock_in_method'] = 'fingerprint';
+        }
+        $attendance->update($updates);
     }
 
     public function logout(Request $request)

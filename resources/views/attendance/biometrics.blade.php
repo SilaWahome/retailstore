@@ -149,6 +149,13 @@
                     <input class="form-input" type="file" id="enroll_fp_file" name="fingerprint_image" accept="image/png,image/bmp,image/jpeg,image/webp">
                 </div>
             </div>
+            <div class="form-group" style="margin: 0;">
+                <label class="form-label" for="enroll_allow_login">Access Rights</label>
+                <select class="form-input" id="enroll_allow_login" name="allow_system_login">
+                    <option value="1">System Login + Office Check-In (Cashier / Manager / Admin)</option>
+                    <option value="0">Office Check-In Only (No System Login — e.g. Waitress)</option>
+                </select>
+            </div>
             <div style="display: flex; gap: 0.75rem; align-items: center; flex-wrap: wrap;">
                 <button type="button" id="btn-live-enroll" class="btn-secondary" style="width: auto; cursor: pointer; font-weight: 700;">
                     Scan Finger Live
@@ -252,6 +259,7 @@
                     <th>Linked Staff</th>
                     <th>Branch</th>
                     <th>Enrolled By</th>
+                    <th>Access Rights</th>
                     <th>Status</th>
                     <th>Action</th>
                 </tr>
@@ -275,6 +283,13 @@
                         <td>{{ $tpl->branch?->name ?? 'All Branches' }}</td>
                         <td>{{ $tpl->enrolledBy?->name ?? 'System' }}</td>
                         <td>
+                            @if($tpl->allow_system_login)
+                                <span class="badge" style="background: rgba(59, 130, 246, 0.15); color: #3b82f6;">LOGIN + CHECK-IN</span>
+                            @else
+                                <span class="badge" style="background: rgba(245, 158, 11, 0.15); color: #d97706;">CHECK-IN ONLY</span>
+                            @endif
+                        </td>
+                        <td>
                             @if($tpl->is_revoked)
                                 <span class="badge" style="background: rgba(239, 68, 68, 0.15); color: #ef4444;">REVOKED</span>
                             @else
@@ -283,12 +298,22 @@
                         </td>
                         <td>
                             @if($canAdminBiometrics)
-                                <form action="{{ route('attendance.biometrics.revoke', $tpl) }}" method="POST" style="margin: 0;">
-                                    @csrf
-                                    <button type="submit" class="btn-secondary" style="padding: 0.35rem 0.75rem; font-size: 0.78rem; cursor: pointer; color: {{ $tpl->is_revoked ? '#10b981' : '#ef4444' }};">
-                                        {{ $tpl->is_revoked ? 'Restore Access' : 'Revoke Access' }}
-                                    </button>
-                                </form>
+                                <div style="display: flex; gap: 0.4rem; flex-wrap: wrap;">
+                                    @if($tpl->user_id)
+                                        <form action="{{ route('attendance.biometrics.toggle_login_access', $tpl) }}" method="POST" style="margin: 0;">
+                                            @csrf
+                                            <button type="submit" class="btn-secondary" style="padding: 0.35rem 0.65rem; font-size: 0.75rem; cursor: pointer;">
+                                                {{ $tpl->allow_system_login ? 'Set Check-In Only' : 'Allow System Login' }}
+                                            </button>
+                                        </form>
+                                    @endif
+                                    <form action="{{ route('attendance.biometrics.revoke', $tpl) }}" method="POST" style="margin: 0;">
+                                        @csrf
+                                        <button type="submit" class="btn-secondary" style="padding: 0.35rem 0.75rem; font-size: 0.78rem; cursor: pointer; color: {{ $tpl->is_revoked ? '#10b981' : '#ef4444' }};">
+                                            {{ $tpl->is_revoked ? 'Restore Access' : 'Revoke Access' }}
+                                        </button>
+                                    </form>
+                                </div>
                             @else
                                 <span style="font-size: 0.78rem; color: var(--text-muted); font-style: italic;">Admin Only</span>
                             @endif
@@ -296,7 +321,7 @@
                     </tr>
                 @empty
                     <tr>
-                        <td colspan="{{ $isSuperadmin ? 7 : 6 }}" style="text-align: center; color: var(--text-muted); padding: 1.75rem;">No fingerprints enrolled yet.</td>
+                        <td colspan="{{ $isSuperadmin ? 8 : 7 }}" style="text-align: center; color: var(--text-muted); padding: 1.75rem;">No fingerprints enrolled yet.</td>
                     </tr>
                 @endforelse
             </tbody>

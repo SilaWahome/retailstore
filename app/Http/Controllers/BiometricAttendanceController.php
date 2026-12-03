@@ -96,6 +96,7 @@ class BiometricAttendanceController extends Controller
             'dpi' => 'nullable|integer|min:100|max:1200',
             'fingerprint_image' => 'nullable|file|mimes:png,bmp,jpg,jpeg,webp|max:4096',
             'image_base64' => 'nullable|string',
+            'allow_system_login' => 'nullable|boolean',
         ]);
 
         $imageBase64 = $data['image_base64'] ?? null;
@@ -124,6 +125,9 @@ class BiometricAttendanceController extends Controller
             : $authUser->tenant_id;
 
         $imagePath = $this->storePrivateFingerprintImage($imageBase64);
+        $allowLogin = $linkedUser
+            ? ($request->has('allow_system_login') ? $request->boolean('allow_system_login') : true)
+            : false;
 
         FingerprintTemplate::create([
             'tenant_id' => $tenantId,
@@ -134,10 +138,32 @@ class BiometricAttendanceController extends Controller
             'hash_sha256' => data_get($extracted, 'template.hash_sha256'),
             'image_path' => $imagePath,
             'is_revoked' => false,
+            'allow_system_login' => $allowLogin,
             'enrolled_by' => $authUser->id,
         ]);
 
         return back()->with('success', "Fingerprint enrolled for {$data['person_name']}.");
+    }
+
+    public function toggleLoginAccess(FingerprintTemplate $template)
+    {
+        $authUser = auth()->user();
+        if (!in_array($authUser->role, ['superadmin', 'admin'], true)) {
+            abort(403);
+        }
+        if ($authUser->role !== 'superadmin' && $template->tenant_id !== $authUser->tenant_id) {
+            abort(403);
+        }
+
+        $willAllowLogin = !$template->allow_system_login;
+        if ($willAllowLogin && !$template->user_id) {
+            return back()->withErrors(['error' => 'Link a staff user account before enabling system login for this fingerprint.']);
+        }
+
+        $template->update(['allow_system_login' => $willAllowLogin]);
+        $label = $willAllowLogin ? 'System Login + Check-In' : 'Office Check-In Only (No System Login)';
+
+        return back()->with('success', "Updated biometric access for {$template->person_name} to: {$label}.");
     }
 
     public function showFingerprintImage(FingerprintTemplate $template)

@@ -354,4 +354,151 @@ class BiometricAttendanceTest extends TestCase
 
         $this->assertGuest();
     }
+
+    public function test_checkin_only_staff_can_check_in_and_out_without_login_and_admin_can_toggle_login_access(): void
+    {
+        $tenant = Tenant::create([
+            'name' => 'Hospitality Kiosk',
+            'business_type' => 'restaurant',
+            'subscription_status' => 'active',
+        ]);
+
+        $admin = User::factory()->create([
+            'tenant_id' => $tenant->id,
+            'role' => 'admin',
+        ]);
+
+        $manager = User::factory()->create([
+            'tenant_id' => $tenant->id,
+            'role' => 'manager',
+        ]);
+
+        $waitress = User::factory()->create([
+            'tenant_id' => $tenant->id,
+            'role' => 'cashier',
+            'name' => 'Mary Waitress',
+        ]);
+
+        $template = FingerprintTemplate::create([
+            'tenant_id' => $tenant->id,
+            'user_id' => $waitress->id,
+            'person_name' => 'Mary Waitress',
+            'template_base64' => base64_encode('waitress-tpl'),
+            'is_revoked' => false,
+            'allow_system_login' => false,
+        ]);
+
+        $mockAfis = Mockery::mock(AfisService::class);
+        $mockAfis->shouldReceive('extract')->times(3)->andReturn([
+            'template' => [
+                'template_base64' => base64_encode('probe-tpl'),
+                'hash_sha256' => 'probehash',
+            ],
+        ]);
+        $mockAfis->shouldReceive('identify')->times(3)->andReturn([
+            'best_match' => [
+                'id' => (string) $template->id,
+                'score' => 68.4,
+                'decision' => 'MATCH',
+            ],
+        ]);
+        $this->app->instance(AfisService::class, $mockAfis);
+
+        $base64UrlPng = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk-A8AAQUBAScY42YAAAAASUVORK5CYII';
+
+        // 1. Waitress tries system login -> blocked (CHECKIN_ONLY), remains guest
+        $this->postJson(route('login.fingerprint'), [
+            'image_base64' => $base64UrlPng,
+        ])
+            ->assertStatus(403)
+            ->assertJsonPath('decision', 'CHECKIN_ONLY');
+        $this->assertGuest();
+
+        // 2. Waitress scans on Office Check-In / Out (No Login) -> checked in, still guest
+        $this->postJson(route('attendance.kiosk_checkin'), [
+            'image_base64' => $base64UrlPng,
+        ])
+            ->assertOk()
+            ->assertJsonPath('status', 'checked_in')
+            ->assertJsonPath('person_name', 'Mary Waitress');
+        $this->assertGuest();
+
+        // 3. Second scan -> checked out with hours_worked calculated, still guest
+        $this->postJson(route('attendance.kiosk_checkin'), [
+            'image_base64' => $base64UrlPng,
+        ])
+            ->assertOk()
+            ->assertJsonPath('status', 'checked_out')
+            ->assertJsonPath('person_name', 'Mary Waitress');
+        $this->assertGuest();
+
+        $attendance = Attendance::withoutGlobalScopes()->where('user_id', $waitress->id)->first();
+        $this->assertNotNull($attendance);
+        $this->assertNotNull($attendance->check_in);
+        $this->assertNotNull($attendance->check_out);
+        $this->assertNotNull($attendance->hours_worked);
+
+        // 4. Manager cannot change login access rights (Admin & Superadmin only)
+        $this->actingAs($manager)
+            ->post(route('attendance.biometrics.toggle_login_access', $template))
+            ->assertStatus(403);
+
+        // 5. Admin grants System Login right
+        $this->actingAs($admin)
+            ->post(route('attendance.biometrics.toggle_login_access', $template))
+            ->assertRedirect();
+        $this->assertTrue($template->fresh()->allow_system_login);
+    }
+
+    public function test_unlinked_waitress_can_check_in_without_user_account(): void
+    {
+        $tenant = Tenant::create([
+            'name' => 'No Login Cafe',
+            'business_type' => 'restaurant',
+            'subscription_status' => 'active',
+        ]);
+
+        $template = FingerprintTemplate::create([
+            'tenant_id' => $tenant->id,
+            'user_id' => null,
+            'person_name' => 'Grace Floor Waitress',
+            'template_base64' => base64_encode('grace-tpl'),
+            'is_revoked' => false,
+            'allow_system_login' => false,
+        ]);
+
+        $mockAfis = Mockery::mock(AfisService::class);
+        $mockAfis->shouldReceive('extract')->once()->andReturn([
+            'template' => [
+                'template_base64' => base64_encode('probe-tpl'),
+                'hash_sha256' => 'probehash',
+            ],
+        ]);
+        $mockAfis->shouldReceive('identify')->once()->andReturn([
+            'best_match' => [
+                'id' => (string) $template->id,
+                'score' => 70.0,
+                'decision' => 'MATCH',
+            ],
+        ]);
+        $this->app->instance(AfisService::class, $mockAfis);
+
+        $base64UrlPng = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk-A8AAQUBAScY42YAAAAASUVORK5CYII';
+
+        $this->postJson(route('attendance.kiosk_checkin'), [
+            'image_base64' => $base64UrlPng,
+        ])
+            ->assertOk()
+            ->assertJsonPath('status', 'checked_in')
+            ->assertJsonPath('person_name', 'Grace Floor Waitress');
+
+        $this->assertGuest();
+
+        $attendance = Attendance::withoutGlobalScopes()
+            ->where('fingerprint_template_id', $template->id)
+            ->first();
+        $this->assertNotNull($attendance);
+        $this->assertNull($attendance->user_id);
+        $this->assertSame('fingerprint', $attendance->clock_in_method);
+    }
 }

@@ -15,6 +15,7 @@ class FingerprintTemplate extends Model
         'hash_sha256',
         'image_path',
         'is_revoked',
+        'allow_system_login',
         'revoked_at',
         'revoked_by',
         'enrolled_by',
@@ -22,6 +23,7 @@ class FingerprintTemplate extends Model
 
     protected $casts = [
         'is_revoked' => 'boolean',
+        'allow_system_login' => 'boolean',
         'revoked_at' => 'datetime',
     ];
 
