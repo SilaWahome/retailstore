@@ -413,24 +413,6 @@
                 </div>
             @endif
 
-            @if(session('success'))
-                <div class="alert alert-success">
-                    {{ session('success') }}
-                </div>
-            @endif
-
-            @if(session('error'))
-                <div class="alert alert-danger" style="background: rgba(239, 68, 68, 0.15); border: 1px solid rgba(239, 68, 68, 0.4); color: #fca5a5; padding: 0.85rem 1.25rem; border-radius: var(--radius-sm); margin-bottom: 1.25rem;">
-                    {{ session('error') }}
-                </div>
-            @endif
-
-            @if($errors->any())
-                <div class="alert alert-danger">
-                    {{ $errors->first() }}
-                </div>
-            @endif
-
             @if(isset($authTenant) && $authTenant && in_array($authUser->role ?? '', ['admin', 'manager']) && $authTenant->isBillDueOrPromptable() && !request()->routeIs('settings.*'))
                 <div style="background: rgba(245, 158, 11, 0.14); border: 1px solid rgba(245, 158, 11, 0.4); color: #fde68a; padding: 0.85rem 1.25rem; border-radius: var(--radius-sm); margin-bottom: 1.25rem; display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 0.75rem;">
                     <span style="font-size: 0.9rem; font-weight: 600;">
@@ -550,6 +532,8 @@
             }
         });
     </script>
+
+    @include('partials.ui_dialogs')
 
     @if(Auth::check() && Auth::user()->role === 'admin')
         @include('partials.soft_delete_modal')

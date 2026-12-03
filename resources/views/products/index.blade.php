@@ -129,7 +129,10 @@
 
                                 {{-- Enable / Disable toggle --}}
                                 <form action="{{ route('products.toggle-active', $product) }}" method="POST"
-                                      onsubmit="return confirm('{{ $product->is_active ? 'Disable this product on POS?' : 'Enable this product on POS?' }}')"
+                                      data-confirm-title="{{ $product->is_active ? 'Disable Product?' : 'Enable Product?' }}"
+                                      data-confirm="{{ $product->is_active ? 'Disable this product on POS?' : 'Enable this product on POS?' }}"
+                                      data-confirm-ok="Okay"
+                                      data-confirm-tone="{{ $product->is_active ? 'warning' : 'success' }}"
                                       style="margin: 0;">
                                     @csrf
                                     @if($product->is_active)
@@ -145,7 +148,12 @@
                                     @endif
                                 </form>
 
-                                <form action="{{ route('products.delete', $product) }}" method="POST" onsubmit="return confirm('Are you sure you want to delete this product?');" style="margin: 0;">
+                                <form action="{{ route('products.delete', $product) }}" method="POST"
+                                      data-confirm-title="Delete Product?"
+                                      data-confirm="Are you sure you want to delete this product?"
+                                      data-confirm-ok="Okay, Delete"
+                                      data-confirm-tone="danger"
+                                      style="margin: 0;">
                                     @csrf
                                     <button type="submit" class="btn-secondary" style="color: #ef4444; border-color: rgba(239, 68, 68, 0.2); padding: 0.4rem 0.6rem; font-size: 0.8rem; background: rgba(239, 68, 68, 0.02); border: 1px solid rgba(239, 68, 68, 0.2);">Delete</button>
                                 </form>

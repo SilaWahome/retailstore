@@ -64,7 +64,12 @@
                     Pulls approved attendance hours, late counts, and sales commissions for the selected period into an editable draft.
                 </p>
             </div>
-            <form action="{{ route('payroll.runs.store') }}" method="POST" class="panel-body" style="display: flex; flex-direction: column; gap: 0.9rem;">
+            <form action="{{ route('payroll.runs.store') }}" method="POST"
+                  data-confirm-title="Save Pay Run as Draft?"
+                  data-confirm="Do you want to generate and save this payroll batch as an editable draft?"
+                  data-confirm-ok="Okay, Save as Draft"
+                  data-confirm-tone="primary"
+                  class="panel-body" style="display: flex; flex-direction: column; gap: 0.9rem;">
                 @csrf
                 <div class="grid-2">
                     <div class="form-group" style="margin: 0;">
@@ -239,7 +244,12 @@
                 <h2 style="font-size: 1.15rem; font-weight: 700;">Setup / Update Employee Pay Profile</h2>
                 <p style="color: var(--text-muted); font-size: 0.84rem; margin-top: 0.2rem;">Configure pay structure (salaried, hourly, commission, hybrid) and disbursement method.</p>
             </div>
-            <form action="{{ route('payroll.profiles.store') }}" method="POST" class="panel-body" style="display: flex; flex-direction: column; gap: 0.9rem;">
+            <form action="{{ route('payroll.profiles.store') }}" method="POST"
+                  data-confirm-title="Save Employee Pay Profile?"
+                  data-confirm="Save this employee's salary structure and payment details?"
+                  data-confirm-ok="Okay, Save"
+                  data-confirm-tone="success"
+                  class="panel-body" style="display: flex; flex-direction: column; gap: 0.9rem;">
                 @csrf
                 <div class="grid-2">
                     <div class="form-group" style="margin: 0;">
@@ -400,7 +410,12 @@
             <h2 style="font-size: 1.15rem; font-weight: 700;">Configurable Payroll, Tax &amp; Anomaly Rules</h2>
             <p style="color: var(--text-muted); font-size: 0.84rem; margin-top: 0.2rem;">Changes apply to new pay runs only; approved historical runs stay frozen.</p>
         </div>
-        <form action="{{ route('payroll.policy.update') }}" method="POST" class="panel-body" style="display: flex; flex-direction: column; gap: 1rem;">
+        <form action="{{ route('payroll.policy.update') }}" method="POST"
+              data-confirm-title="Save Payroll Policy Rules?"
+              data-confirm="Apply these tax and statutory rules to future payroll runs? Approved historical runs stay frozen."
+              data-confirm-ok="Okay, Save Rules"
+              data-confirm-tone="primary"
+              class="panel-body" style="display: flex; flex-direction: column; gap: 1rem;">
             @csrf
             <input type="hidden" name="has_statutory_toggles" value="1">
             <div class="grid-2" style="grid-template-columns: 1fr 1fr 1fr; gap: 0.75rem;">

@@ -70,13 +70,23 @@
                                 @endif
 
                                 @if($po->status === 'pending')
-                                    <form action="{{ route('purchase_orders.receive', $po) }}" method="POST" onsubmit="return confirm('Marking as Received will add PO quantities to active stock. Proceed?');" style="margin: 0;">
+                                    <form action="{{ route('purchase_orders.receive', $po) }}" method="POST"
+                                          data-confirm-title="Receive Purchase Order?"
+                                          data-confirm="Marking as Received will add PO quantities to active stock. Proceed?"
+                                          data-confirm-ok="Okay, Receive Stock"
+                                          data-confirm-tone="success"
+                                          style="margin: 0;">
                                         @csrf
                                         <button type="submit" class="btn-secondary" style="color: var(--accent-emerald); border-color: rgba(16, 185, 129, 0.2); background: rgba(16, 185, 129, 0.05); padding: 0.35rem 0.65rem; font-size: 0.75rem;">
                                             Receive Stock
                                         </button>
                                     </form>
-                                    <form action="{{ route('purchase_orders.cancel', $po) }}" method="POST" onsubmit="return confirm('Are you sure you want to cancel this PO?');" style="margin: 0;">
+                                    <form action="{{ route('purchase_orders.cancel', $po) }}" method="POST"
+                                          data-confirm-title="Cancel Purchase Order?"
+                                          data-confirm="Are you sure you want to cancel this PO?"
+                                          data-confirm-ok="Okay, Cancel PO"
+                                          data-confirm-tone="danger"
+                                          style="margin: 0;">
                                         @csrf
                                         <button type="submit" class="btn-secondary" style="color: var(--accent-coral); border-color: rgba(239, 68, 68, 0.2); background: rgba(239, 68, 68, 0.05); padding: 0.35rem 0.65rem; font-size: 0.75rem;">
                                             Cancel

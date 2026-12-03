@@ -700,4 +700,45 @@ class PayrollWorkflowTest extends TestCase
 
         $this->assertSame('KES', $policy->fresh()->currency_code);
     }
+
+    public function test_flash_notifications_and_confirmations_use_modal_dialogs(): void
+    {
+        $tenant = Tenant::create([
+            'name' => 'Modal Dialog Store',
+            'country_code' => 'KE',
+            'business_type' => 'retail',
+            'subscription_status' => 'active',
+        ]);
+
+        $admin = User::factory()->create(['tenant_id' => $tenant->id, 'role' => 'admin']);
+
+        // Payroll dashboard renders native notification & confirmation dialogs + draft prompt
+        $this->actingAs($admin)->get(route('payroll.index'))
+            ->assertOk()
+            ->assertSee('id="appNotificationDialog"', false)
+            ->assertSee('id="appConfirmDialog"', false)
+            ->assertSee('closedby="any"', false)
+            ->assertSee('data-confirm-ok="Okay, Save as Draft"', false)
+            ->assertSee('data-auto-open="0"', false);
+
+        // Following redirect after saving policy opens notification modal instead of top alert banner
+        $response = $this->actingAs($admin)->followingRedirects()->post(route('payroll.policy.update'), [
+            'pay_schedule' => 'monthly',
+            'overtime_multiplier' => 1.5,
+            'standard_monthly_hours' => 160,
+            'late_penalty_amount' => 0,
+            'tax_rate_percent' => 10,
+            'tax_exempt_threshold' => 24000,
+            'social_security_employee_percent' => 6,
+            'social_security_employer_percent' => 6,
+            'anomaly_spike_percent' => 25,
+            'default_payment_method' => 'mobile_money',
+        ]);
+
+        $response->assertOk()
+            ->assertSee('data-auto-open="1"', false)
+            ->assertSee('Saved &amp; Confirmed', false)
+            ->assertSee('Payroll rules &amp; statutory rates updated.', false)
+            ->assertDontSee('<div class="alert alert-success">', false);
+    }
 }

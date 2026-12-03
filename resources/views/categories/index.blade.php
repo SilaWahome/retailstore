@@ -41,7 +41,12 @@
                             <td>
                                 <div style="display: flex; gap: 0.5rem; align-items: center;">
                                     <button type="button" onclick="openEditModal({{ $cat->id }}, '{{ addslashes($cat->name) }}', '{{ addslashes($cat->description) }}')" class="btn-secondary" style="padding: 0.3rem 0.6rem; font-size: 0.8rem;">Edit</button>
-                                    <form action="{{ route('categories.delete', $cat) }}" method="POST" onsubmit="return confirm('Delete category {{ addslashes($cat->name) }}?');" style="margin: 0;">
+                                    <form action="{{ route('categories.delete', $cat) }}" method="POST"
+                                          data-confirm-title="Delete Category?"
+                                          data-confirm="Delete category {{ $cat->name }}?"
+                                          data-confirm-ok="Okay, Delete"
+                                          data-confirm-tone="danger"
+                                          style="margin: 0;">
                                         @csrf
                                         <button type="submit" class="btn-secondary" style="color: #ef4444; border-color: rgba(239, 68, 68, 0.2); padding: 0.3rem 0.6rem; font-size: 0.8rem;">Delete</button>
                                     </form>

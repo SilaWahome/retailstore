@@ -231,7 +231,12 @@
                                 <td>
                                     <div style="display: flex; align-items: center; gap: 0.4rem;">
                                         @if(! $currency->is_base)
-                                            <form action="{{ route('settings.delete-currency', $currency) }}" method="POST" onsubmit="return confirm('Delete this currency?');" style="margin: 0;">
+                                            <form action="{{ route('settings.delete-currency', $currency) }}" method="POST"
+                                                  data-confirm-title="Delete Support Currency?"
+                                                  data-confirm="Delete {{ $currency->code }} from your supported checkout currencies?"
+                                                  data-confirm-ok="Okay, Delete"
+                                                  data-confirm-tone="danger"
+                                                  style="margin: 0;">
                                                 @csrf
                                                 <button type="submit" class="btn-secondary" style="color: #ef4444; border-color: rgba(239, 68, 68, 0.2); padding: 0.3rem 0.55rem; font-size: 0.78rem;">Delete</button>
                                             </form>

@@ -112,7 +112,12 @@
                                         <button type="button" onclick="openEditUserModal({{ $staff->id }}, '{{ addslashes($staff->name) }}', '{{ addslashes($staff->email) }}', '{{ $staff->role }}', '{{ $staff->branch_id }}')" class="btn-secondary" style="padding: 0.3rem 0.6rem; font-size: 0.8rem;">Edit</button>
                                         
                                         @if($staff->id !== auth()->id())
-                                            <form action="{{ route('users.delete', $staff) }}" method="POST" onsubmit="return confirm('Remove user {{ addslashes($staff->name) }} from store?');" style="margin: 0;">
+                                            <form action="{{ route('users.delete', $staff) }}" method="POST"
+                                                  data-confirm-title="Remove Staff User?"
+                                                  data-confirm="Remove user {{ $staff->name }} from store?"
+                                                  data-confirm-ok="Okay, Remove"
+                                                  data-confirm-tone="danger"
+                                                  style="margin: 0;">
                                                 @csrf
                                                 <button type="submit" class="btn-secondary" style="color: #ef4444; border-color: rgba(239, 68, 68, 0.2); padding: 0.3rem 0.6rem; font-size: 0.8rem;">Delete</button>
                                             </form>

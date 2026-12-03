@@ -28,12 +28,22 @@
             <a href="{{ route('payroll.runs.export_journal', $run) }}" class="btn-secondary" style="text-decoration: none; font-size: 0.82rem;">Export GL Journal CSV</a>
         @endif
         @if($canApproveOrConfigure && !$run->isLocked())
-            <form action="{{ route('payroll.runs.approve', $run) }}" method="POST" style="margin: 0;" onsubmit="return confirm('Approve & lock figures? Once locked, historical payslips are frozen.');">
+            <form action="{{ route('payroll.runs.approve', $run) }}" method="POST"
+                  data-confirm-title="Approve & Lock Pay Run?"
+                  data-confirm="Locking freezes all historical payslips for this run. Continue?"
+                  data-confirm-ok="Okay, Approve & Lock"
+                  data-confirm-tone="warning"
+                  style="margin: 0;">
                 @csrf
                 <button type="submit" class="btn-primary" style="cursor: pointer;">Approve &amp; Lock Run</button>
             </form>
         @elseif($canApproveOrConfigure && $run->status === 'approved')
-            <form action="{{ route('payroll.runs.journal', $run) }}" method="POST" style="margin: 0;">
+            <form action="{{ route('payroll.runs.journal', $run) }}" method="POST"
+                  data-confirm-title="Post Disbursement Journal?"
+                  data-confirm="Post balanced double-entry journal lines for this pay run? No live money will be disbursed."
+                  data-confirm-ok="Okay, Post Journal"
+                  data-confirm-tone="success"
+                  style="margin: 0;">
                 @csrf
                 <button type="submit" class="btn-primary" style="cursor: pointer;">Post Disbursement Journal</button>
             </form>
@@ -77,7 +87,12 @@
                 Switch between {{ $jurisdiction['name'] }} statutory brackets or custom flat rates, toggle individual statutory deductions, and recalculate every employee on this run.
             </p>
         </div>
-        <form action="{{ route('payroll.runs.rates', $run) }}" method="POST" class="panel-body" style="display: flex; flex-direction: column; gap: 0.85rem;">
+        <form action="{{ route('payroll.runs.rates', $run) }}" method="POST"
+              data-confirm-title="Recalculate Pay Run Rates?"
+              data-confirm="Update the tax and statutory settings for this draft run and recalculate every employee?"
+              data-confirm-ok="Okay, Recalculate"
+              data-confirm-tone="primary"
+              class="panel-body" style="display: flex; flex-direction: column; gap: 0.85rem;">
             @csrf
             <input type="hidden" name="has_statutory_toggles" value="1">
             <div style="display: flex; gap: 1rem; flex-wrap: wrap; align-items: center;">

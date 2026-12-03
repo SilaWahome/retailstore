@@ -172,7 +172,12 @@
                         </td>
                         @if(in_array(auth()->user()->role, ['admin', 'manager', 'accountant']))
                             <td>
-                                <form action="{{ route('expenses.destroy', $expense) }}" method="POST" onsubmit="return confirm('Delete this expense ({{ number_format($expense->amount, 2) }})?');" style="margin: 0;">
+                                <form action="{{ route('expenses.destroy', $expense) }}" method="POST"
+                                      data-confirm-title="Delete Expense?"
+                                      data-confirm="Delete this expense ({{ number_format($expense->amount, 2) }})?"
+                                      data-confirm-ok="Okay, Delete"
+                                      data-confirm-tone="danger"
+                                      style="margin: 0;">
                                     @csrf
                                     @method('DELETE')
                                     <button type="submit" class="btn-secondary" style="color: #ef4444; border-color: rgba(239, 68, 68, 0.3); padding: 0.3rem 0.6rem; font-size: 0.78rem; cursor: pointer;">
