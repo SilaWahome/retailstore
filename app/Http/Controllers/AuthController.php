@@ -132,14 +132,40 @@ class AuthController extends Controller
             return redirect('/');
         }
 
-        $sliderProducts = \App\Models\Product::withoutGlobalScopes()
-            ->with(['tenant.currencies' => fn ($q) => $q->where('is_base', true)])
+        $candidateProducts = \App\Models\Product::withoutGlobalScopes()
+            ->with([
+                'tenant.currencies' => fn ($q) => $q->where('is_base', true),
+                'tenant.branches' => fn ($q) => $q->where('is_active', true)->orderBy('id'),
+                'branch',
+            ])
             ->whereNotNull('image_path')
             ->where('image_path', '!=', '')
             ->where('is_active', true)
             ->latest()
-            ->take(8)
+            ->take(60)
             ->get();
+
+        // Interleave products across all clients (round-robin) so every tenant is represented
+        $groups = $candidateProducts->groupBy('tenant_id')->values();
+        $sliderProducts = collect();
+        $pass = 0;
+        while ($sliderProducts->count() < 12) {
+            $addedInPass = false;
+            foreach ($groups as $group) {
+                $item = $group->get($pass);
+                if ($item) {
+                    $sliderProducts->push($item);
+                    $addedInPass = true;
+                    if ($sliderProducts->count() >= 12) {
+                        break;
+                    }
+                }
+            }
+            if (!$addedInPass) {
+                break;
+            }
+            $pass++;
+        }
 
         return view('auth.login', compact('sliderProducts'));
     }

@@ -289,13 +289,32 @@
                 @foreach($sliderProducts as $idx => $sp)
                     @php
                         $spSym = $sp->tenant?->currencies?->first()?->symbol ?? '';
+                        $spStoreName = $sp->tenant?->business_name ?: $sp->tenant?->name;
+                        $spLocation = $sp->branch?->address ?: $sp->tenant?->location ?: $sp->tenant?->branches?->first()?->address;
+                        $spPhone = $sp->branch?->phone ?: $sp->tenant?->phone ?: $sp->tenant?->branches?->first()?->phone;
                     @endphp
-                    <div class="hero-slide" data-slide="{{ $idx }}" style="position:absolute;inset:0;transition:opacity 0.6s ease;opacity:{{ $idx === 0 ? '1' : '0' }};">
+                    <div class="hero-slide" data-slide="{{ $idx }}" style="position:absolute;inset:0;transition:opacity 0.6s ease;opacity:{{ $idx === 0 ? '1' : '0' }};pointer-events:{{ $idx === 0 ? 'auto' : 'none' }};">
                         <img src="{{ asset('storage/' . $sp->image_path) }}" alt="{{ $sp->name }}" style="width:100%;height:100%;object-fit:cover;">
-                        <div style="position:absolute;top:1.75rem;left:2rem;z-index:3;background:rgba(15,23,42,0.75);backdrop-filter:blur(8px);padding:0.65rem 1.1rem;border-radius:12px;border:1px solid rgba(255,255,255,0.18);color:#fff;">
-                            <div style="font-size:0.75rem;text-transform:uppercase;letter-spacing:0.06em;color:#c4b5fd;font-weight:700;">Featured Product</div>
-                            <div style="font-size:1.15rem;font-weight:800;">{{ $sp->name }}</div>
+                        <div style="position:absolute;top:1.75rem;left:2rem;z-index:3;max-width:340px;background:rgba(15,23,42,0.78);backdrop-filter:blur(8px);padding:0.75rem 1.15rem;border-radius:12px;border:1px solid rgba(255,255,255,0.18);color:#fff;">
+                            <div style="font-size:0.75rem;text-transform:uppercase;letter-spacing:0.06em;color:#c4b5fd;font-weight:700;">
+                                Featured Product @if($spStoreName) &bull; {{ $spStoreName }} @endif
+                            </div>
+                            <div style="font-size:1.15rem;font-weight:800;margin-top:0.15rem;">{{ $sp->name }}</div>
                             <div style="font-size:0.95rem;font-weight:700;color:#34d399;">{{ $spSym }} {{ number_format($sp->price, 0) }}</div>
+                            @if($spLocation || $spPhone)
+                                <div style="margin-top:0.5rem;padding-top:0.45rem;border-top:1px solid rgba(255,255,255,0.15);display:flex;flex-direction:column;gap:0.2rem;font-size:0.78rem;color:rgba(255,255,255,0.9);">
+                                    @if($spLocation)
+                                        <div>📍 {{ $spLocation }}</div>
+                                    @endif
+                                    @if($spPhone)
+                                        <div>
+                                            <a href="tel:{{ preg_replace('/[^0-9+]/', '', $spPhone) }}" style="color:#c4b5fd;text-decoration:none;font-weight:600;">
+                                                📞 {{ $spPhone }}
+                                            </a>
+                                        </div>
+                                    @endif
+                                </div>
+                            @endif
                         </div>
                     </div>
                 @endforeach
@@ -310,8 +329,10 @@
                         window.moveHeroSlide = function(dir) {
                             if (!slides.length) return;
                             slides[currentSlide].style.opacity = '0';
+                            slides[currentSlide].style.pointerEvents = 'none';
                             currentSlide = (currentSlide + dir + slides.length) % slides.length;
                             slides[currentSlide].style.opacity = '1';
+                            slides[currentSlide].style.pointerEvents = 'auto';
                         };
                         if (slides.length > 1) {
                             setInterval(() => window.moveHeroSlide(1), 4500);
