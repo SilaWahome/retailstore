@@ -23,22 +23,24 @@ return new class extends Migration
             }
         });
 
-        Schema::create('fingerprint_templates', function (Blueprint $table) {
-            $table->id();
-            $table->foreignId('tenant_id')->nullable()->constrained()->nullOnDelete();
-            $table->foreignId('branch_id')->nullable()->constrained()->nullOnDelete();
-            $table->foreignId('user_id')->nullable()->constrained()->nullOnDelete();
-            $table->string('person_name', 150);
-            $table->longText('template_base64');
-            $table->string('hash_sha256', 128)->nullable();
-            $table->boolean('is_revoked')->default(false);
-            $table->timestamp('revoked_at')->nullable();
-            $table->foreignId('revoked_by')->nullable()->constrained('users')->nullOnDelete();
-            $table->foreignId('enrolled_by')->nullable()->constrained('users')->nullOnDelete();
-            $table->timestamps();
+        if (!Schema::hasTable('fingerprint_templates')) {
+            Schema::create('fingerprint_templates', function (Blueprint $table) {
+                $table->id();
+                $table->foreignId('tenant_id')->nullable()->constrained()->nullOnDelete();
+                $table->foreignId('branch_id')->nullable()->constrained()->nullOnDelete();
+                $table->foreignId('user_id')->nullable()->constrained()->nullOnDelete();
+                $table->string('person_name', 150);
+                $table->longText('template_base64');
+                $table->string('hash_sha256', 128)->nullable();
+                $table->boolean('is_revoked')->default(false);
+                $table->timestamp('revoked_at')->nullable();
+                $table->foreignId('revoked_by')->nullable()->constrained('users')->nullOnDelete();
+                $table->foreignId('enrolled_by')->nullable()->constrained('users')->nullOnDelete();
+                $table->timestamps();
 
-            $table->index(['tenant_id', 'is_revoked']);
-        });
+                $table->index(['tenant_id', 'is_revoked']);
+            });
+        }
 
         Schema::table('attendances', function (Blueprint $table) {
             if (!Schema::hasColumn('attendances', 'fingerprint_template_id')) {
@@ -82,22 +84,24 @@ return new class extends Migration
             }
         });
 
-        Schema::create('attendance_scan_logs', function (Blueprint $table) {
-            $table->id();
-            $table->foreignId('tenant_id')->nullable()->constrained()->nullOnDelete();
-            $table->foreignId('branch_id')->nullable()->constrained()->nullOnDelete();
-            $table->foreignId('user_id')->nullable()->constrained()->nullOnDelete();
-            $table->string('action', 40);
-            $table->decimal('latitude', 10, 7);
-            $table->decimal('longitude', 10, 7);
-            $table->unsignedInteger('distance_meters')->nullable();
-            $table->boolean('within_geofence')->default(false);
-            $table->string('ip_address', 45)->nullable();
-            $table->string('notes')->nullable();
-            $table->timestamps();
+        if (!Schema::hasTable('attendance_scan_logs')) {
+            Schema::create('attendance_scan_logs', function (Blueprint $table) {
+                $table->id();
+                $table->foreignId('tenant_id')->nullable()->constrained()->nullOnDelete();
+                $table->foreignId('branch_id')->nullable()->constrained()->nullOnDelete();
+                $table->foreignId('user_id')->nullable()->constrained()->nullOnDelete();
+                $table->string('action', 40);
+                $table->decimal('latitude', 10, 7);
+                $table->decimal('longitude', 10, 7);
+                $table->unsignedInteger('distance_meters')->nullable();
+                $table->boolean('within_geofence')->default(false);
+                $table->string('ip_address', 45)->nullable();
+                $table->string('notes')->nullable();
+                $table->timestamps();
 
-            $table->index(['tenant_id', 'created_at']);
-        });
+                $table->index(['tenant_id', 'created_at']);
+            });
+        }
     }
 
     public function down(): void
