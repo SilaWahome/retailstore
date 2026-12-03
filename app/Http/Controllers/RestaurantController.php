@@ -676,7 +676,7 @@ class RestaurantController extends Controller
     private function recordOrderAsSale(RestaurantOrder $order, string $paymentMethod, float $amountPaid): void
     {
         $order->loadMissing(['items.menuItem.category', 'table']);
-        $baseCurrency = Currency::getBaseCurrency($order->tenant_id);
+        $baseCurrency = Currency::where('tenant_id', $order->tenant_id)->where('is_base', true)->first();
         $total = (float) $order->total_amount_ugx;
 
         $sale = Sale::create([

@@ -19,6 +19,7 @@ use App\Http\Controllers\RestaurantController;
 use App\Http\Controllers\HotelController;
 use App\Http\Controllers\SubscriptionBillingController;
 use App\Http\Controllers\BiometricAttendanceController;
+use App\Http\Controllers\PayrollController;
 use App\Http\Middleware\CheckSubscription;
 
 // Redirect homepage based on role & business type
@@ -199,6 +200,20 @@ Route::middleware(['auth', CheckSubscription::class])->group(function () {
         Route::post('/finances/withdrawals', [DisbursementController::class, 'withdraw'])->name('finances.withdraw');
         Route::get('/finances/withdrawals/{transaction}/status', [DisbursementController::class, 'checkStatus'])->name('finances.check-status');
     });
+
+    // Payroll & Disbursement Journals (RBAC enforced in PayrollController)
+    Route::get('/payroll', [PayrollController::class, 'index'])->name('payroll.index');
+    Route::post('/payroll/policy', [PayrollController::class, 'updatePolicy'])->name('payroll.policy.update');
+    Route::post('/payroll/profiles', [PayrollController::class, 'storeProfile'])->name('payroll.profiles.store');
+    Route::post('/payroll/runs', [PayrollController::class, 'storeRun'])->name('payroll.runs.store');
+    Route::get('/payroll/runs/{run}', [PayrollController::class, 'showRun'])->name('payroll.runs.show');
+    Route::post('/payroll/runs/{run}/items/{item}', [PayrollController::class, 'updateRunItem'])->name('payroll.runs.items.update');
+    Route::post('/payroll/runs/{run}/approve', [PayrollController::class, 'approveRun'])->name('payroll.runs.approve');
+    Route::post('/payroll/runs/{run}/journal', [PayrollController::class, 'postJournal'])->name('payroll.runs.journal');
+    Route::get('/payroll/runs/{run}/export-journal', [PayrollController::class, 'exportJournalCsv'])->name('payroll.runs.export_journal');
+    Route::get('/payroll/runs/{run}/export-tax', [PayrollController::class, 'exportTaxCsv'])->name('payroll.runs.export_tax');
+    Route::get('/payroll/my-payslips', [PayrollController::class, 'myPayslips'])->name('payroll.my_payslips');
+    Route::get('/payroll/payslips/{item}', [PayrollController::class, 'showPayslip'])->name('payroll.payslip.show');
 
     // SaaS Superadmin Dashboard
     Route::middleware('can:manage-saas')->group(function () {

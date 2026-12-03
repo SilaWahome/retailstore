@@ -210,6 +210,19 @@
                             <span class="menu-bullet"></span> Daily Expenses
                         </a>
                     </li>
+                    <li>
+                        <a href="{{ route('payroll.index') }}" class="menu-link {{ request()->routeIs('payroll.index') || request()->routeIs('payroll.runs.*') ? 'active' : '' }}">
+                            <span class="menu-bullet"></span> Payroll &amp; Journals
+                        </a>
+                    </li>
+                    @endif
+
+                    @if(Auth::check() && Auth::user()->role !== 'superadmin')
+                    <li>
+                        <a href="{{ route('payroll.my_payslips') }}" class="menu-link {{ request()->routeIs('payroll.my_payslips') || request()->routeIs('payroll.payslip.*') ? 'active' : '' }}">
+                            <span class="menu-bullet"></span> My Payslips
+                        </a>
+                    </li>
                     @endif
 
                     @if(Auth::check() && Auth::user()->role === 'admin')
