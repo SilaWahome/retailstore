@@ -239,9 +239,17 @@
 
                 <div style="display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; padding: 1rem; border-radius: 10px; border: 1px dashed var(--card-border); background: rgba(148, 163, 184, 0.05);">
                     <div style="font-weight: 700; font-size: 0.92rem; margin-bottom: 0.6rem;">Standard Store QR Code</div>
-                    <div class="branch-qr-box" data-token="{{ $branch->qr_token }}" style="background: #fff; padding: 10px; border-radius: 8px; display: inline-block;"></div>
+                    <div class="branch-qr-box" data-token="{{ $branch->qr_token }}" data-branch-name="{{ $branch->name }}" style="background: #fff; padding: 10px; border-radius: 8px; display: inline-block;"></div>
                     <code style="font-size: 0.72rem; margin-top: 0.6rem; color: var(--text-muted); word-break: break-all;">{{ $branch->qr_token }}</code>
-                    <p style="font-size: 0.75rem; color: var(--text-muted); margin-top: 0.4rem;">
+                    <div style="display: flex; gap: 0.5rem; flex-wrap: wrap; justify-content: center; margin-top: 0.65rem;">
+                        <button type="button" class="btn-secondary btn-download-branch-qr" data-token="{{ $branch->qr_token }}" data-branch-name="{{ $branch->name }}" style="padding: 0.35rem 0.75rem; font-size: 0.78rem; font-weight: 600; cursor: pointer;">
+                            Download QR (PNG)
+                        </button>
+                        <button type="button" class="btn-secondary btn-print-branch-qr" data-token="{{ $branch->qr_token }}" data-branch-name="{{ $branch->name }}" style="padding: 0.35rem 0.75rem; font-size: 0.78rem; font-weight: 600; cursor: pointer;">
+                            Print QR
+                        </button>
+                    </div>
+                    <p style="font-size: 0.75rem; color: var(--text-muted); margin-top: 0.45rem;">
                         Use the LuxeShop Android APK (Server: <code>{{ url('/') }}</code>) to scan this QR code on arrival &amp; departure.
                     </p>
                 </div>
@@ -457,6 +465,129 @@ document.addEventListener('DOMContentLoaded', () => {
             });
         });
     }
+
+    const buildBranchQrPosterDataUrl = async (token, branchName) => {
+        if (!window.QRCode) {
+            throw new Error('QR code generator script did not load.');
+        }
+
+        const temp = document.createElement('div');
+        temp.style.position = 'fixed';
+        temp.style.left = '-9999px';
+        temp.style.top = '-9999px';
+        document.body.appendChild(temp);
+
+        try {
+            new QRCode(temp, {
+                text: JSON.stringify({ type: 'retailstore_attendance', qr_token: token }),
+                width: 420,
+                height: 420,
+                correctLevel: window.QRCode.CorrectLevel.H,
+            });
+
+            const qrCanvas = temp.querySelector('canvas');
+            const qrImg = temp.querySelector('img');
+
+            const poster = document.createElement('canvas');
+            poster.width = 600;
+            poster.height = 760;
+            const ctx = poster.getContext('2d');
+
+            ctx.fillStyle = '#ffffff';
+            ctx.fillRect(0, 0, poster.width, poster.height);
+
+            ctx.strokeStyle = '#e2e8f0';
+            ctx.lineWidth = 4;
+            ctx.strokeRect(18, 18, poster.width - 36, poster.height - 36);
+
+            ctx.fillStyle = '#0f172a';
+            ctx.textAlign = 'center';
+            ctx.font = 'bold 30px sans-serif';
+            ctx.fillText(branchName || 'Store Branch', poster.width / 2, 86, 520);
+
+            ctx.fillStyle = '#475569';
+            ctx.font = '600 18px sans-serif';
+            ctx.fillText('Staff Attendance Sign-In / Sign-Out', poster.width / 2, 122, 520);
+
+            const drawQrAndExport = () => {
+                if (qrCanvas) {
+                    ctx.drawImage(qrCanvas, 90, 160, 420, 420);
+                } else if (qrImg && qrImg.complete) {
+                    ctx.drawImage(qrImg, 90, 160, 420, 420);
+                }
+                ctx.fillStyle = '#0f172a';
+                ctx.font = '600 17px sans-serif';
+                ctx.fillText('Scan with the LuxeShop Attendance APK', poster.width / 2, 636, 520);
+
+                ctx.fillStyle = '#64748b';
+                ctx.font = '15px monospace';
+                ctx.fillText(token, poster.width / 2, 672, 520);
+
+                return poster.toDataURL('image/png');
+            };
+
+            if (!qrCanvas && qrImg && !qrImg.complete) {
+                await new Promise((resolve) => {
+                    qrImg.onload = resolve;
+                    qrImg.onerror = resolve;
+                });
+            }
+
+            return drawQrAndExport();
+        } finally {
+            document.body.removeChild(temp);
+        }
+    };
+
+    document.querySelectorAll('.btn-download-branch-qr').forEach((btn) => {
+        btn.addEventListener('click', async () => {
+            const token = btn.dataset.token;
+            const branchName = btn.dataset.branchName || 'branch';
+            if (!token) return;
+            try {
+                const dataUrl = await buildBranchQrPosterDataUrl(token, branchName);
+                const slug = branchName.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'branch';
+                const link = document.createElement('a');
+                link.href = dataUrl;
+                link.download = `attendance-qr-${slug}.png`;
+                document.body.appendChild(link);
+                link.click();
+                document.body.removeChild(link);
+            } catch (err) {
+                alert(err.message || 'Unable to generate QR PNG.');
+            }
+        });
+    });
+
+    document.querySelectorAll('.btn-print-branch-qr').forEach((btn) => {
+        btn.addEventListener('click', async () => {
+            const token = btn.dataset.token;
+            const branchName = btn.dataset.branchName || 'branch';
+            if (!token) return;
+            try {
+                const dataUrl = await buildBranchQrPosterDataUrl(token, branchName);
+                const win = window.open('', '_blank', 'width=700,height=860');
+                if (!win) {
+                    alert('Please allow pop-ups to print the QR code poster.');
+                    return;
+                }
+                const doc = win.document;
+                doc.open();
+                doc.write('<!DOCTYPE html><html><head><title>Attendance QR Poster</title><style>body{margin:0;display:flex;justify-content:center;align-items:center;min-height:100vh;background:#f8fafc;}img{max-width:560px;width:92%;height:auto;border-radius:12px;box-shadow:0 10px 30px rgba(0,0,0,0.1);}@media print{body{background:#fff;}img{box-shadow:none;width:480px;}}</style></head><body></body></html>');
+                doc.close();
+                const img = doc.createElement('img');
+                img.alt = branchName + ' Attendance QR Code';
+                img.onload = () => {
+                    win.focus();
+                    win.print();
+                };
+                img.src = dataUrl;
+                doc.body.appendChild(img);
+            } catch (err) {
+                alert(err.message || 'Unable to print QR poster.');
+            }
+        });
+    });
 
     // Use browser GPS to fill shop pin
     document.querySelectorAll('.use-gps-btn').forEach((btn) => {

@@ -522,11 +522,20 @@ class BiometricAttendanceTest extends TestCase
             'role' => 'admin',
         ]);
 
+        $branch = Branch::create([
+            'tenant_id' => $tenant->id,
+            'name' => 'ZK Main Branch',
+            'code' => 'ZK-01',
+            'is_active' => true,
+        ]);
+
         $this->actingAs($admin)
             ->get(route('attendance.biometrics.index'))
             ->assertOk()
             ->assertSee('vendor/zkteco/zkteco.sdk.js', false)
             ->assertSee('LuxeShop-ZKTeco-Bridge-Windows.zip', false)
-            ->assertSee('zkteco_sdk', false);
+            ->assertSee('zkteco_sdk', false)
+            ->assertSee('btn-download-branch-qr', false)
+            ->assertSee('Download QR (PNG)', false);
     }
 }
