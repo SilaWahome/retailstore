@@ -9,6 +9,14 @@
         <p style="color: var(--text-muted); font-size: 0.9rem; margin-top: 0.25rem;">
             Manage staff fingerprints (AFIS), pin shop GPS coordinates for QR clock-in/out, and monitor hours in office.
         </p>
+        <div style="display: flex; flex-wrap: wrap; gap: 0.5rem; margin-top: 0.5rem;">
+            <span class="badge" style="background: rgba(16, 185, 129, 0.14); color: #10b981; font-size: 0.76rem;">
+                Official Office Hours: {{ \App\Models\Attendance::officeHoursLabel() }}
+            </span>
+            <span class="badge" style="background: rgba(99, 102, 241, 0.14); color: #818cf8; font-size: 0.76rem;">
+                Server Time: {{ now()->format('D, d M Y h:i A') }} EAT ({{ config('app.timezone') }})
+            </span>
+        </div>
     </div>
     <div style="display: flex; gap: 0.5rem; align-items: center; flex-wrap: wrap;">
         <a href="{{ route('attendance.biometrics.export_attendance', $tenantId ? ['tenant_id' => $tenantId] : []) }}" class="btn-secondary" style="text-decoration: none; font-size: 0.82rem; font-weight: 600;">
@@ -384,7 +392,14 @@
                             @endif
                         </td>
                         <td>{{ $att->shift_started_at ? $att->shift_started_at->format('H:i:s') : '-' }}</td>
-                        <td>{{ $att->check_out ?? '-' }}</td>
+                        <td>
+                            {{ $att->check_out ?? '-' }}
+                            @if($att->clock_out_method === 'auto_close')
+                                <span style="font-size: 0.7rem; color: #f59e0b; font-weight: 600;">(AUTO-CLOSED 9:00 PM)</span>
+                            @elseif($att->clock_out_method)
+                                <span style="font-size: 0.72rem; color: var(--text-muted);">({{ strtoupper($att->clock_out_method) }})</span>
+                            @endif
+                        </td>
                         <td style="font-weight: 700; color: var(--primary);">
                             {{ $att->hours_worked !== null ? number_format($att->hours_worked, 2) . ' hrs' : '-' }}
                         </td>

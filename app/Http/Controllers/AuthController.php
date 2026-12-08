@@ -379,7 +379,7 @@ class AuthController extends Controller
                 'fingerprint_template_id' => $matched->id,
                 'date' => $today,
                 'check_in' => $nowTime,
-                'status' => $now->hour >= 9 ? 'late' : 'present',
+                'status' => Attendance::resolveCheckInStatus($now),
                 'clock_in_method' => 'fingerprint',
                 'shift_started_at' => $now,
             ]);
@@ -398,7 +398,7 @@ class AuthController extends Controller
             $attendance->update([
                 'fingerprint_template_id' => $matched->id,
                 'check_in' => $nowTime,
-                'status' => $now->hour >= 9 ? 'late' : 'present',
+                'status' => Attendance::resolveCheckInStatus($now),
                 'clock_in_method' => $method,
                 'shift_started_at' => $attendance->shift_started_at ?? $now,
             ]);
@@ -501,7 +501,7 @@ class AuthController extends Controller
                 'fingerprint_template_id' => $matched->id,
                 'date' => $today,
                 'check_in' => $nowTime,
-                'status' => $now->hour >= 9 ? 'late' : 'present',
+                'status' => Attendance::resolveCheckInStatus($now),
                 'clock_in_method' => 'fingerprint',
                 'shift_started_at' => $now,
             ]);
@@ -514,7 +514,7 @@ class AuthController extends Controller
         ];
         if (!$attendance->check_in) {
             $updates['check_in'] = $nowTime;
-            $updates['status'] = $now->hour >= 9 ? 'late' : 'present';
+            $updates['status'] = Attendance::resolveCheckInStatus($now);
             $updates['clock_in_method'] = $attendance->premise_verified_at ? 'qr+fingerprint' : 'fingerprint';
         }
         $attendance->update($updates);
@@ -566,8 +566,8 @@ class AuthController extends Controller
 
         if (!$attendance) {
             // Check-in
-            // Determine status: if check-in is after 09:00:00, they are late
-            $status = Carbon::now()->hour >= 9 ? 'late' : 'present';
+            // Determine status using configured official office open time (7:00 AM EAT)
+            $status = \App\Models\Attendance::resolveCheckInStatus(Carbon::now());
             
             \App\Models\Attendance::create([
                 'tenant_id' => $user->tenant_id,

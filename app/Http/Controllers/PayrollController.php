@@ -297,6 +297,8 @@ class PayrollController extends Controller
                 'notes' => $data['notes'] ?? null,
             ]);
 
+            Attendance::autoCloseOpenShifts((int) $tenantId);
+
             foreach ($profiles as $profile) {
                 $emp = $profile->user;
                 if (!$emp) {

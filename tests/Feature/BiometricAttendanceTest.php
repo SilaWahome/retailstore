@@ -567,4 +567,64 @@ class BiometricAttendanceTest extends TestCase
             ->assertSee('btn-download-branch-qr', false)
             ->assertSee('Download QR (PNG)', false);
     }
+
+    public function test_eat_timezone_and_official_office_hours_7am_to_9pm(): void
+    {
+        $this->assertSame('Africa/Kampala', config('app.timezone'));
+        $this->assertSame('07:00', Attendance::officeOpenTime());
+        $this->assertSame('21:00', Attendance::officeCloseTime());
+
+        $tz = config('app.timezone');
+        $this->assertSame('present', Attendance::resolveCheckInStatus(\Carbon\Carbon::parse('2026-12-08 06:58:00', $tz)));
+        $this->assertSame('present', Attendance::resolveCheckInStatus(\Carbon\Carbon::parse('2026-12-08 07:00:00', $tz)));
+        $this->assertSame('late', Attendance::resolveCheckInStatus(\Carbon\Carbon::parse('2026-12-08 07:01:00', $tz)));
+
+        $tenant = Tenant::create([
+            'name' => 'EAT Store',
+            'business_type' => 'retail',
+            'subscription_status' => 'active',
+        ]);
+        $branch = Branch::create([
+            'tenant_id' => $tenant->id,
+            'name' => 'Kampala Branch',
+            'code' => 'KLA-01',
+            'is_active' => true,
+        ]);
+        $staffA = User::factory()->create(['tenant_id' => $tenant->id, 'branch_id' => $branch->id, 'role' => 'cashier']);
+        $staffB = User::factory()->create(['tenant_id' => $tenant->id, 'branch_id' => $branch->id, 'role' => 'cashier']);
+
+        $dayShift = Attendance::create([
+            'tenant_id' => $tenant->id,
+            'branch_id' => $branch->id,
+            'user_id' => $staffA->id,
+            'date' => '2026-12-08',
+            'check_in' => '07:00:00',
+            'status' => 'present',
+            'clock_in_method' => 'fingerprint',
+        ]);
+
+        $lateNightShift = Attendance::create([
+            'tenant_id' => $tenant->id,
+            'branch_id' => $branch->id,
+            'user_id' => $staffB->id,
+            'date' => '2026-12-08',
+            'check_in' => '21:15:00',
+            'status' => 'late',
+            'clock_in_method' => 'fingerprint',
+        ]);
+
+        $closed = Attendance::autoCloseOpenShifts(
+            $tenant->id,
+            \Carbon\Carbon::parse('2026-12-08 21:30:00', $tz)
+        );
+        $this->assertSame(1, $closed);
+
+        $dayShift->refresh();
+        $this->assertSame('21:00:00', $dayShift->check_out);
+        $this->assertSame('auto_close', $dayShift->clock_out_method);
+        $this->assertSame(14.0, (float) $dayShift->hours_worked);
+
+        $lateNightShift->refresh();
+        $this->assertNull($lateNightShift->check_out);
+    }
 }

@@ -24,6 +24,8 @@ class BiometricAttendanceController extends Controller
         $canAdminBiometrics = in_array($user->role, ['superadmin', 'admin'], true);
         $tenantId = $isSuperadmin ? $request->input('tenant_id') : $user->tenant_id;
 
+        Attendance::autoCloseOpenShifts($tenantId ? (int) $tenantId : null);
+
         $templatesQuery = FingerprintTemplate::with(['user', 'branch', 'tenant', 'enrolledBy', 'revokedBy'])
             ->orderByDesc('created_at');
         if ($tenantId) {
@@ -319,7 +321,7 @@ class BiometricAttendanceController extends Controller
                 'fingerprint_template_id' => $matched->id,
                 'date' => $today,
                 'check_in' => $nowTime,
-                'status' => $now->hour >= 9 ? 'late' : 'present',
+                'status' => Attendance::resolveCheckInStatus($now),
                 'clock_in_method' => 'fingerprint',
                 'shift_started_at' => $now,
             ]);
@@ -330,7 +332,7 @@ class BiometricAttendanceController extends Controller
             ];
             if (!$attendance->check_in) {
                 $updates['check_in'] = $nowTime;
-                $updates['status'] = $now->hour >= 9 ? 'late' : 'present';
+                $updates['status'] = Attendance::resolveCheckInStatus($now);
                 $updates['clock_in_method'] = $attendance->premise_verified_at ? 'qr+fingerprint' : 'fingerprint';
             }
             $attendance->update($updates);

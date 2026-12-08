@@ -3,6 +3,7 @@
 namespace App\Models;
 
 use App\Traits\HasTenant;
+use Carbon\Carbon;
 use Illuminate\Database\Eloquent\Model;
 
 class Attendance extends Model
@@ -60,5 +61,82 @@ class Attendance extends Model
     public function user()
     {
         return $this->belongsTo(User::class);
+    }
+
+    public static function officeOpenTime(): string
+    {
+        return (string) config('attendance.office_open', '07:00');
+    }
+
+    public static function officeCloseTime(): string
+    {
+        return (string) config('attendance.office_close', '21:00');
+    }
+
+    public static function officeHoursLabel(): string
+    {
+        $tz = (string) config('app.timezone', 'Africa/Kampala');
+        $open = Carbon::createFromFormat('H:i', substr(self::officeOpenTime(), 0, 5), $tz)->format('g:i A');
+        $close = Carbon::createFromFormat('H:i', substr(self::officeCloseTime(), 0, 5), $tz)->format('g:i A');
+
+        return "{$open} – {$close} EAT";
+    }
+
+    public static function resolveCheckInStatus(Carbon $checkedInAt): string
+    {
+        $openTime = self::officeOpenTime();
+        $openTimeFull = strlen($openTime) === 5 ? $openTime . ':00' : $openTime;
+        $graceMinutes = max(0, (int) config('attendance.late_grace_minutes', 0));
+
+        $cutoff = Carbon::parse($checkedInAt->toDateString() . ' ' . $openTimeFull, $checkedInAt->getTimezone())
+            ->addMinutes($graceMinutes);
+
+        return $checkedInAt->gt($cutoff) ? 'late' : 'present';
+    }
+
+    public static function autoCloseOpenShifts(?int $tenantId = null, ?Carbon $now = null): int
+    {
+        $now = $now ? $now->copy() : Carbon::now();
+        $today = $now->toDateString();
+        $closeTime = self::officeCloseTime();
+        $closeTimeFull = strlen($closeTime) === 5 ? $closeTime . ':00' : $closeTime;
+        $todayCloseAt = Carbon::parse($today . ' ' . $closeTimeFull, $now->getTimezone());
+
+        $query = self::withoutGlobalScopes()
+            ->whereNotNull('check_in')
+            ->whereNull('check_out');
+
+        if ($tenantId !== null) {
+            $query->where('tenant_id', $tenantId);
+        }
+
+        $query->where(function ($q) use ($today, $now, $todayCloseAt) {
+            $q->where('date', '<', $today);
+            if ($now->gte($todayCloseAt)) {
+                $q->orWhere('date', $today);
+            }
+        });
+
+        $closedCount = 0;
+        foreach ($query->get() as $att) {
+            $checkInAt = Carbon::parse($att->date . ' ' . $att->check_in, $now->getTimezone());
+            $shiftCloseAt = Carbon::parse($att->date . ' ' . $closeTimeFull, $now->getTimezone());
+
+            if ($att->date === $today && $checkInAt->gt($shiftCloseAt)) {
+                continue;
+            }
+
+            $effectiveCloseAt = $checkInAt->gt($shiftCloseAt) ? $checkInAt : $shiftCloseAt;
+            $hoursWorked = round(max(0, $checkInAt->diffInMinutes($effectiveCloseAt)) / 60, 2);
+
+            $att->update([
+                'check_out' => $effectiveCloseAt->format('H:i:s'),
+                'clock_out_method' => 'auto_close',
+                'hours_worked' => $hoursWorked,
+            ]);
+            $closedCount++;
+        }
+
+        return $closedCount;
     }
 }
