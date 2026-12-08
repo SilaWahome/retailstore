@@ -177,6 +177,11 @@
                         </a>
                     </li>
                     <li>
+                        <a href="{{ route('non_sellable.index') }}" class="menu-link {{ request()->routeIs('non_sellable.*') ? 'active' : '' }}">
+                            <span class="menu-bullet"></span> Non-Sellable Inventory
+                        </a>
+                    </li>
+                    <li>
                         <a href="{{ route('categories.index') }}" class="menu-link {{ request()->routeIs('categories.*') ? 'active' : '' }}">
                             <span class="menu-bullet"></span> Product Categories
                         </a>

@@ -387,13 +387,14 @@ class BiometricAttendanceController extends Controller
     public function qrScan(Request $request)
     {
         $data = $request->validate([
-            'qr_token' => 'required|string|max:100',
+            'qr_token' => 'required|string|max:500',
             'latitude' => 'required|numeric|between:-90,90',
             'longitude' => 'required|numeric|between:-180,180',
             'user_id' => 'nullable|exists:users,id',
         ]);
 
-        $branch = Branch::where('qr_token', $data['qr_token'])->where('is_active', true)->first();
+        $token = Branch::extractQrTokenFromPayload($data['qr_token']);
+        $branch = Branch::where('qr_token', $token)->where('is_active', true)->first();
         if (!$branch) {
             return response()->json(['message' => 'Invalid or inactive store QR code.'], 404);
         }

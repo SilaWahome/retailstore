@@ -501,4 +501,30 @@ class BiometricAttendanceTest extends TestCase
         $this->assertNull($attendance->user_id);
         $this->assertSame('fingerprint', $attendance->clock_in_method);
     }
+
+    public function test_zkteco_sdk_is_loaded_on_login_and_biometrics_pages(): void
+    {
+        $this->assertFileExists(public_path('vendor/zkteco/zkteco.sdk.js'));
+
+        $this->get(route('login'))
+            ->assertOk()
+            ->assertSee('vendor/zkteco/zkteco.sdk.js', false)
+            ->assertSee('zkteco_sdk', false);
+
+        $tenant = Tenant::create([
+            'name' => 'ZK Store',
+            'business_type' => 'retail',
+            'subscription_status' => 'active',
+        ]);
+        $admin = User::factory()->create([
+            'tenant_id' => $tenant->id,
+            'role' => 'admin',
+        ]);
+
+        $this->actingAs($admin)
+            ->get(route('attendance.biometrics.index'))
+            ->assertOk()
+            ->assertSee('vendor/zkteco/zkteco.sdk.js', false)
+            ->assertSee('zkteco_sdk', false);
+    }
 }

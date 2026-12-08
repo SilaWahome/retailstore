@@ -37,8 +37,9 @@
             <label class="form-label" for="fp-bridge-preset" style="font-size: 0.78rem;">USB Scanner Driver / Bridge</label>
             <select class="form-input" id="fp-bridge-preset" style="padding: 0.55rem 0.75rem; font-size: 0.85rem;">
                 <option value="digitalpersona" selected>HID DigitalPersona SDK (U.are.U 4500 / 5100 / 5300)</option>
+                <option value="zkteco_sdk">ZKTeco WebSDK (ZKBioOnline / ISSOnline — ZK4500 / ZK9500 / SLK20R)</option>
+                <option value="zkteco">ZKTeco Local Bridge (WebSocket / HTTP — ws:// or http://127.0.0.1:8081)</option>
                 <option value="secugen">SecuGen WebAPI (https://localhost:8443/SGIFPCapture)</option>
-                <option value="zkteco">ZKTeco / Generic Bridge (http://127.0.0.1:8081/capture)</option>
                 <option value="mantra">Mantra MFS100 / Local Bridge (http://127.0.0.1:11100/capture)</option>
                 <option value="custom">Custom Local Scanner Bridge URL</option>
             </select>
@@ -56,6 +57,9 @@
         </div>
         <div id="fp-dp-hint" style="flex: 1.5 1 260px; font-size: 0.82rem; color: var(--text-muted); padding-bottom: 0.35rem;">
             Uses HID DigitalPersona WebSDK + Lite Client (<a href="https://digitalpersona.hidglobal.com/lite-client/" target="_blank" rel="noopener" style="color: var(--primary); font-weight: 600;">HID Authentication Device Client</a>) on this PC.
+        </div>
+        <div id="fp-zk-hint" style="flex: 1.5 1 260px; font-size: 0.82rem; color: var(--text-muted); padding-bottom: 0.35rem; display: none;">
+            Auto-connects to ZKTeco <strong>ZKBioOnline / ISSOnline</strong> (<code>127.0.0.1:2443/22001</code> or <code>24308/24008</code>) for ZK4500, ZK9500 &amp; SLK20R readers. Leave URL blank to auto-detect.
         </div>
         <div style="display: flex; align-items: center; gap: 0.6rem;">
             <button type="button" id="btn-test-scanner" class="btn-secondary" style="font-size: 0.82rem; font-weight: 600; cursor: pointer;">
@@ -233,7 +237,7 @@
                     <div class="branch-qr-box" data-token="{{ $branch->qr_token }}" style="background: #fff; padding: 10px; border-radius: 8px; display: inline-block;"></div>
                     <code style="font-size: 0.72rem; margin-top: 0.6rem; color: var(--text-muted); word-break: break-all;">{{ $branch->qr_token }}</code>
                     <p style="font-size: 0.75rem; color: var(--text-muted); margin-top: 0.4rem;">
-                        Staff scan this QR via the mobile APK on arrival &amp; departure.
+                        Use the LuxeShop Android APK (Server: <code>{{ url('/') }}</code>) to scan this QR code on arrival &amp; departure.
                     </p>
                 </div>
             </div>
@@ -429,6 +433,7 @@
 
 <script src="{{ asset('vendor/digitalpersona/websdk.client.ui.min.js') }}"></script>
 <script src="{{ asset('vendor/digitalpersona/fingerprint.sdk.min.js') }}"></script>
+<script src="{{ asset('vendor/zkteco/zkteco.sdk.js') }}"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
 @if($googleMapsApiKey)
 <script src="https://maps.googleapis.com/maps/api/js?key={{ urlencode($googleMapsApiKey) }}"></script>
@@ -485,6 +490,7 @@ document.addEventListener('DOMContentLoaded', () => {
     // Live USB Fingerprint Scanner Bridge (HID DigitalPersona SDK + HTTP bridge presets)
     const BRIDGE_STORAGE_KEY = 'retailstore_fp_bridge';
     const PRESETS = {
+        zkteco_sdk: { url: '', method: 'GET' },
         secugen: { url: 'https://localhost:8443/SGIFPCapture', method: 'POST' },
         zkteco: { url: 'http://127.0.0.1:8081/capture', method: 'POST' },
         mantra: { url: 'http://127.0.0.1:11100/capture', method: 'POST' },
@@ -496,15 +502,25 @@ document.addEventListener('DOMContentLoaded', () => {
     const urlWrapEl = document.getElementById('fp-http-url-wrap');
     const methodWrapEl = document.getElementById('fp-http-method-wrap');
     const dpHintEl = document.getElementById('fp-dp-hint');
+    const zkHintEl = document.getElementById('fp-zk-hint');
     const statusEl = document.getElementById('fp-bridge-status');
 
     const syncScannerModeUi = () => {
-        const isDp = presetEl?.value === 'digitalpersona';
+        const mode = presetEl?.value || 'digitalpersona';
+        const isDp = mode === 'digitalpersona';
+        const isZkSdk = mode === 'zkteco_sdk';
+
         if (urlWrapEl) urlWrapEl.style.display = isDp ? 'none' : 'block';
-        if (methodWrapEl) methodWrapEl.style.display = isDp ? 'none' : 'block';
-        if (urlEl) urlEl.disabled = isDp;
-        if (methodEl) methodEl.disabled = isDp;
+        if (methodWrapEl) methodWrapEl.style.display = (isDp || isZkSdk) ? 'none' : 'block';
+        if (urlEl) {
+            urlEl.disabled = isDp;
+            urlEl.placeholder = isZkSdk
+                ? 'Auto-detect ZKBioOnline / ISSOnline (optional override)'
+                : 'http://127.0.0.1:8081/capture or ws://127.0.0.1:8081';
+        }
+        if (methodEl) methodEl.disabled = (isDp || isZkSdk);
         if (dpHintEl) dpHintEl.style.display = isDp ? 'block' : 'none';
+        if (zkHintEl) zkHintEl.style.display = isZkSdk ? 'block' : 'none';
     };
 
     const saveBridgeConfig = () => {
@@ -532,6 +548,8 @@ document.addEventListener('DOMContentLoaded', () => {
             if (p) {
                 urlEl.value = p.url;
                 methodEl.value = p.method;
+            } else if (presetEl.value === 'custom' && !urlEl.value) {
+                urlEl.value = '';
             }
             syncScannerModeUi();
             saveBridgeConfig();
@@ -550,11 +568,17 @@ document.addEventListener('DOMContentLoaded', () => {
 
     const extractScannerBase64 = (payload) => {
         if (!payload || typeof payload !== 'object') return null;
-        return payload.BMPBase64
+        return payload.png_base64
+            || payload.bmp_base64
+            || payload.jpg_base64
+            || payload.BMPBase64
             || payload.ImageBase64
             || payload.image_base64
             || payload.base64
             || payload.image
+            || payload.data?.png_base64
+            || payload.data?.bmp_base64
+            || payload.data?.jpg_base64
             || payload.data?.image_base64
             || payload.data?.BMPBase64
             || payload.data?.ImageBase64
@@ -627,11 +651,29 @@ document.addEventListener('DOMContentLoaded', () => {
     };
 
     const captureLiveFingerprint = async () => {
-        if (presetEl?.value === 'digitalpersona') {
+        const mode = presetEl?.value || 'digitalpersona';
+        if (mode === 'digitalpersona') {
             return await captureWithDigitalPersona();
         }
 
-        const bridgeUrl = urlEl?.value?.trim();
+        const bridgeUrl = urlEl?.value?.trim() || '';
+        if (mode === 'zkteco_sdk') {
+            if (!window.ZKTecoSDK) {
+                throw new Error('ZKTeco WebSDK script did not load.');
+            }
+            return await window.ZKTecoSDK.captureFingerprint({
+                baseUrl: bridgeUrl,
+                timeoutMs: 15000,
+            });
+        }
+
+        if (bridgeUrl && (bridgeUrl.startsWith('ws://') || bridgeUrl.startsWith('wss://'))) {
+            if (!window.ZKTecoSDK) {
+                throw new Error('ZKTeco WebSocket adapter did not load.');
+            }
+            return await window.ZKTecoSDK.captureViaWebSocket(bridgeUrl, 15000);
+        }
+
         const bridgeMethod = methodEl?.value || 'POST';
         if (!bridgeUrl) throw new Error('Enter a local USB scanner bridge URL first.');
 
@@ -648,11 +690,13 @@ document.addEventListener('DOMContentLoaded', () => {
         const b64 = extractScannerBase64(json);
         if (!b64) throw new Error('Scanner bridge did not return a fingerprint image.');
 
-        const dataUrl = b64.startsWith('data:image/')
-            ? b64
-            : (json.BMPBase64 ? `data:image/bmp;base64,${b64}` : `data:image/png;base64,${b64}`);
+        const normB64 = window.ZKTecoSDK ? window.ZKTecoSDK.normalizeBase64(b64) : b64;
+        const detectedMime = window.ZKTecoSDK
+            ? window.ZKTecoSDK.detectMimeFromBase64(normB64, json.BMPBase64 ? 'image/bmp' : 'image/png')
+            : (json.BMPBase64 ? 'image/bmp' : 'image/png');
+        const dataUrl = b64.startsWith('data:image/') ? b64 : `data:${detectedMime};base64,${normB64}`;
 
-        return { base64: b64, dataUrl };
+        return { base64: normB64, dataUrl };
     };
 
     const testScannerBtn = document.getElementById('btn-test-scanner');
@@ -672,6 +716,16 @@ document.addEventListener('DOMContentLoaded', () => {
                     }
                     statusEl.style.color = '#10b981';
                     statusEl.textContent = `DigitalPersona ready: ${devices.length} reader(s) connected`;
+                } else if (presetEl?.value === 'zkteco_sdk') {
+                    if (!window.ZKTecoSDK) {
+                        throw new Error('ZKTeco WebSDK not loaded.');
+                    }
+                    const info = await window.ZKTecoSDK.detectService(urlEl?.value?.trim() || '');
+                    if (!info.ok) {
+                        throw new Error(info.message);
+                    }
+                    statusEl.style.color = '#10b981';
+                    statusEl.textContent = info.message;
                 } else {
                     await captureLiveFingerprint();
                     statusEl.style.color = '#10b981';

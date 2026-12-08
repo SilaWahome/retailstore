@@ -41,6 +41,26 @@ class Branch extends Model
     }
 
     /**
+     * Extract a raw branch QR token from either a JSON QR payload or a plain token string.
+     */
+    public static function extractQrTokenFromPayload(?string $raw): string
+    {
+        $trimmed = trim((string) $raw);
+        if ($trimmed === '') {
+            return '';
+        }
+
+        if (str_starts_with($trimmed, '{')) {
+            $decoded = json_decode($trimmed, true);
+            if (is_array($decoded) && !empty($decoded['qr_token']) && is_string($decoded['qr_token'])) {
+                return trim($decoded['qr_token']);
+            }
+        }
+
+        return $trimmed;
+    }
+
+    /**
      * Calculate Haversine distance in meters from the branch's pinned coordinates.
      */
     public function distanceMetersFrom(float $lat, float $lng): ?int

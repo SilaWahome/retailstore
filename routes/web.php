@@ -19,6 +19,7 @@ use App\Http\Controllers\RestaurantController;
 use App\Http\Controllers\HotelController;
 use App\Http\Controllers\SubscriptionBillingController;
 use App\Http\Controllers\BiometricAttendanceController;
+use App\Http\Controllers\NonSellableInventoryController;
 use App\Http\Controllers\PayrollController;
 use App\Http\Middleware\CheckSubscription;
 
@@ -133,6 +134,13 @@ Route::middleware(['auth', CheckSubscription::class])->group(function () {
         Route::match(['get', 'post'], '/products/{product}/update-stock', [ProductController::class, 'updateStock'])->name('products.update-stock');
         Route::post('/products/{product}/toggle-active', [ProductController::class, 'toggleActive'])->name('products.toggle-active');
         Route::match(['get', 'post'], '/products/{product}/delete', [ProductController::class, 'destroy'])->name('products.delete');
+
+        // Non-Sellable Inventory (Plates, Cutlery, Supplies, Equipment — excluded from POS)
+        Route::get('/non-sellable-inventory', [NonSellableInventoryController::class, 'index'])->name('non_sellable.index');
+        Route::post('/non-sellable-inventory', [NonSellableInventoryController::class, 'store'])->name('non_sellable.store');
+        Route::post('/non-sellable-inventory/{item}', [NonSellableInventoryController::class, 'update'])->name('non_sellable.update');
+        Route::post('/non-sellable-inventory/{item}/adjust', [NonSellableInventoryController::class, 'adjustStock'])->name('non_sellable.adjust');
+        Route::post('/non-sellable-inventory/{item}/delete', [NonSellableInventoryController::class, 'destroy'])->name('non_sellable.destroy');
         
         // Categories Management
         Route::get('/categories', [CategoryController::class, 'index'])->name('categories.index');

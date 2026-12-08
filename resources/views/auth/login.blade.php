@@ -469,6 +469,12 @@
                     <span style="flex: 1; height: 1px; background: var(--card-border);"></span>
                 </div>
 
+                <select id="login-fp-driver" class="form-input" aria-label="Fingerprint Scanner Driver" style="padding: 0.5rem 0.7rem; font-size: 0.78rem;">
+                    <option value="digitalpersona">Scanner: HID DigitalPersona (U.are.U)</option>
+                    <option value="zkteco_sdk">Scanner: ZKTeco WebSDK (ZK4500 / ZK9500 / SLK20R)</option>
+                    <option value="zkteco">Scanner: ZKTeco / Local Bridge</option>
+                </select>
+
                 <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 0.6rem;">
                     <button type="button" id="btn-fp-login" class="btn-secondary" style="padding: 0.75rem; font-size: 0.84rem; font-weight: 700; border-radius: var(--radius-sm); cursor: pointer;">
                         Scan Finger to Sign In
@@ -562,10 +568,12 @@
     </script>
     <script src="{{ asset('vendor/digitalpersona/websdk.client.ui.min.js') }}"></script>
     <script src="{{ asset('vendor/digitalpersona/fingerprint.sdk.min.js') }}"></script>
+    <script src="{{ asset('vendor/zkteco/zkteco.sdk.js') }}"></script>
     <script>
         (function () {
             const btnFpLogin = document.getElementById('btn-fp-login');
             const btnFpCheckin = document.getElementById('btn-fp-checkin');
+            const fpDriverSelect = document.getElementById('login-fp-driver');
             const fpFileInput = document.getElementById('fp-login-file');
             const triggerUploadLogin = document.getElementById('trigger-upload-login');
             const triggerUploadCheckin = document.getElementById('trigger-upload-checkin');
@@ -669,14 +677,62 @@
                 });
             };
 
+            if (fpDriverSelect) {
+                try {
+                    const saved = JSON.parse(localStorage.getItem('retailstore_fp_bridge') || 'null');
+                    if (saved?.preset) {
+                        const hasOption = Array.from(fpDriverSelect.options).some((opt) => opt.value === saved.preset);
+                        if (hasOption) {
+                            fpDriverSelect.value = saved.preset;
+                        }
+                    }
+                } catch (ignored) {}
+
+                fpDriverSelect.addEventListener('change', () => {
+                    let prev = {};
+                    try {
+                        prev = JSON.parse(localStorage.getItem('retailstore_fp_bridge') || 'null') || {};
+                    } catch (ignored) {}
+                    const nextPreset = fpDriverSelect.value;
+                    localStorage.setItem('retailstore_fp_bridge', JSON.stringify({
+                        ...prev,
+                        preset: nextPreset,
+                        url: nextPreset === 'zkteco' && !prev.url ? 'http://127.0.0.1:8081/capture' : (nextPreset === 'zkteco_sdk' ? '' : (prev.url || '')),
+                    }));
+                });
+            }
+
             const captureFromBridge = async () => {
-                let cfg = { preset: 'digitalpersona' };
+                let cfg = { preset: fpDriverSelect?.value || 'digitalpersona' };
                 try {
                     cfg = JSON.parse(localStorage.getItem('retailstore_fp_bridge') || 'null') || cfg;
                 } catch (ignored) {}
+                if (fpDriverSelect?.value) {
+                    cfg.preset = fpDriverSelect.value;
+                }
 
                 if (!cfg.preset || cfg.preset === 'digitalpersona') {
                     return await captureDigitalPersona();
+                }
+
+                if (cfg.preset === 'zkteco_sdk') {
+                    if (!window.ZKTecoSDK) {
+                        throw new Error('ZKTeco WebSDK script did not load.');
+                    }
+                    const res = await window.ZKTecoSDK.captureFingerprint({
+                        baseUrl: cfg.url || '',
+                        timeoutMs: 15000,
+                    });
+                    return res.base64;
+                }
+
+                const targetUrl = (cfg.url || '').trim() || 'http://127.0.0.1:8081/capture';
+                if (targetUrl.startsWith('ws://') || targetUrl.startsWith('wss://')) {
+                    if (!window.ZKTecoSDK) {
+                        throw new Error('ZKTeco WebSocket adapter did not load.');
+                    }
+                    const wsRes = await window.ZKTecoSDK.captureViaWebSocket(targetUrl, 15000);
+                    return wsRes.base64;
                 }
 
                 const opts = { method: cfg.method || 'POST', headers: { 'Accept': 'application/json' } };
@@ -684,9 +740,11 @@
                     opts.headers['Content-Type'] = 'application/json';
                     opts.body = JSON.stringify({ Timeout: 10000, Quality: 50, ImageFormat: 'PNG' });
                 }
-                const res = await fetch(cfg.url, opts);
+                const res = await fetch(targetUrl, opts);
                 if (!res.ok) throw new Error(`Scanner bridge HTTP ${res.status}`);
                 const json = await res.json();
+                const extracted = window.ZKTecoSDK ? window.ZKTecoSDK.extractImage(json) : null;
+                if (extracted?.base64) return extracted.base64;
                 const b64 = json.BMPBase64 || json.ImageBase64 || json.image_base64 || json.base64 || json.image;
                 if (!b64) throw new Error('Scanner bridge did not return an image.');
                 return b64;
