@@ -1573,6 +1573,8 @@
 
             const clone = receiptEl.cloneNode(true);
             clone.querySelectorAll('.no-print').forEach(el => el.remove());
+            clone.removeAttribute('id');
+            clone.classList.remove('rp-paper-anim', 'rp-paper', 'glass-panel');
             clone.style.position = 'static';
             clone.style.width = '54mm';
             clone.style.maxWidth = '54mm';
@@ -1580,30 +1582,30 @@
             clone.style.padding = '2mm';
             clone.style.boxShadow = 'none';
             clone.style.borderRadius = '0';
+            clone.style.clipPath = 'none';
+            clone.style.animation = 'none';
+            clone.style.transform = 'none';
 
             const oldFrame = document.getElementById('pos-print-frame');
             if (oldFrame) oldFrame.remove();
 
             const iframe = document.createElement('iframe');
             iframe.id = 'pos-print-frame';
-            iframe.style.position = 'fixed';
-            iframe.style.right = '0';
-            iframe.style.bottom = '0';
-            iframe.style.width = '0';
-            iframe.style.height = '0';
-            iframe.style.border = '0';
+            iframe.style.cssText = 'position:fixed;left:-10000px;top:0;width:58mm;height:auto;border:0;opacity:0;pointer-events:none;';
             document.body.appendChild(iframe);
 
             const doc = iframe.contentWindow.document;
             doc.open();
             doc.write(`<!DOCTYPE html><html><head><title>Receipt</title><style>
-                @page { size: 58mm auto; margin: 0; }
+                * { box-sizing: border-box !important; }
                 html, body { width: 58mm; margin: 0; padding: 0; background: #fff; color: #000; font-family: 'Courier New', Courier, monospace, sans-serif; font-size: 8pt; line-height: 1.25; }
+                .receipt-sheet { width: 54mm; margin: 0 auto; padding: 2mm; break-inside: avoid; page-break-inside: avoid; }
+                .receipt-sheet > div { margin-bottom: 5px !important; padding-top: 4px !important; padding-bottom: 4px !important; }
                 h2 { font-size: 10.5pt !important; margin: 0 0 2px 0 !important; }
                 p { font-size: 7.5pt !important; margin: 1px 0 !important; }
-                table { width: 100% !important; font-size: 7.5pt !important; border-collapse: collapse !important; }
+                table { width: 100% !important; font-size: 7.5pt !important; border-collapse: collapse !important; margin: 4px 0 !important; }
                 th, td { padding: 2px 0 !important; word-break: break-word !important; }
-            </style></head><body>${clone.outerHTML}</body></html>`);
+            </style></head><body><div class="receipt-sheet">${clone.outerHTML}</div></body></html>`);
             doc.close();
 
             const cleanup = () => {
@@ -1613,9 +1615,25 @@
 
             iframe.contentWindow.addEventListener('afterprint', cleanup, { once: true });
             setTimeout(() => {
+                const sheetEl = doc.querySelector('.receipt-sheet') || doc.body;
+                const contentPx = Math.ceil(Math.max(sheetEl.scrollHeight, doc.body.scrollHeight, doc.documentElement.scrollHeight));
+                const pageHeightMm = Math.max(65, Math.ceil((contentPx * 25.4) / 96) + 6);
+                const pageStyle = doc.createElement('style');
+                pageStyle.textContent = `
+                    @page { size: 58mm ${pageHeightMm}mm; margin: 0 !important; }
+                    html, body {
+                        width: 58mm !important;
+                        height: ${pageHeightMm}mm !important;
+                        max-height: ${pageHeightMm}mm !important;
+                        overflow: hidden !important;
+                        margin: 0 !important;
+                        padding: 0 !important;
+                    }
+                `;
+                doc.head.appendChild(pageStyle);
                 iframe.contentWindow.focus();
                 iframe.contentWindow.print();
-            }, 80);
+            }, 60);
         };
 
         function renderSaleReceiptModal(sale, iotecTx = null) {
@@ -2086,7 +2104,6 @@
 <style>
     @media print {
         @page {
-            size: 58mm auto;
             margin: 0;
         }
         html, body {
@@ -2100,26 +2117,43 @@
             font-family: 'Courier New', Courier, monospace, sans-serif !important;
             -webkit-print-color-adjust: exact !important;
             print-color-adjust: exact !important;
+            overflow: visible !important;
         }
-        .sidebar, .top-header, .alert {
+        .sidebar, .sidebar-backdrop, .app-container, .top-header, .alert, .rp-machine, .no-print,
+        body > *:not(#receipt-modal):not(#offline-receipt-modal) {
             display: none !important;
         }
-        body * {
-            visibility: hidden !important;
+        #receipt-modal, #offline-receipt-modal {
+            position: static !important;
+            width: 58mm !important;
+            height: auto !important;
+            background: transparent !important;
+            backdrop-filter: none !important;
+            padding: 0 !important;
+            display: block !important;
         }
-        #printable-receipt-area, #printable-receipt-area *,
-        #printable-offline-receipt-area, #printable-offline-receipt-area * {
-            visibility: visible !important;
+        .rp-root, .rp-output {
+            width: 58mm !important;
+            max-width: 58mm !important;
+            max-height: none !important;
+            overflow: visible !important;
+            margin: 0 !important;
+            padding: 0 !important;
+            display: block !important;
+        }
+        .rp-paper, .rp-paper-anim {
+            clip-path: none !important;
+            animation: none !important;
+            transform: none !important;
+            box-shadow: none !important;
         }
         #printable-receipt-area,
         #printable-offline-receipt-area {
-            position: absolute !important;
-            left: 0 !important;
-            top: 0 !important;
+            position: static !important;
             width: 58mm !important;
             max-width: 58mm !important;
             margin: 0 !important;
-            padding: 2mm 2mm 5mm 2mm !important;
+            padding: 2mm !important;
             box-shadow: none !important;
             border-radius: 0 !important;
             border: none !important;
@@ -2128,7 +2162,14 @@
             background: #ffffff !important;
             color: #000000 !important;
             box-sizing: border-box !important;
-            overflow: hidden !important;
+            break-inside: avoid !important;
+            page-break-inside: avoid !important;
+        }
+        #printable-receipt-area > div,
+        #printable-offline-receipt-area > div {
+            margin-bottom: 5px !important;
+            padding-top: 4px !important;
+            padding-bottom: 4px !important;
         }
         #printable-receipt-area h2, #printable-offline-receipt-area h2 {
             font-size: 10.5pt !important;
@@ -2149,9 +2190,6 @@
         #printable-offline-receipt-area th, #printable-offline-receipt-area td {
             padding: 2px 0 !important;
             word-break: break-word !important;
-        }
-        .no-print {
-            display: none !important;
         }
     }
 

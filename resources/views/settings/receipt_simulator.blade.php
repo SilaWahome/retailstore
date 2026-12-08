@@ -193,17 +193,40 @@
 
 /* ===== PRINT STYLES ===== */
 @media print {
-    body * { visibility: hidden !important; }
-    #receipt-preview, #receipt-preview * { visibility: visible !important; }
+    @page { margin: 0; }
+    html, body {
+        width: auto !important;
+        height: auto !important;
+        margin: 0 !important;
+        padding: 0 !important;
+        background: #fff !important;
+    }
+    .sidebar, .sidebar-backdrop, .top-header, .page-header, .sim-controls,
+    .sim-preview-wrap > :not(.receipt-preview-container), .rp-machine, .no-print {
+        display: none !important;
+    }
+    .app-container, .main-content, .sim-layout, .sim-preview-wrap, .receipt-preview-container, .rp-root, .rp-output {
+        display: block !important;
+        width: auto !important;
+        max-width: none !important;
+        margin: 0 !important;
+        padding: 0 !important;
+        border: none !important;
+        box-shadow: none !important;
+        background: transparent !important;
+    }
     #receipt-preview {
-        position: fixed !important;
-        left: 0 !important;
-        top: 0 !important;
+        position: static !important;
         box-shadow: none !important;
         margin: 0 !important;
         padding: 8px !important;
         border: none !important;
         background: #fff !important;
+        clip-path: none !important;
+        animation: none !important;
+        transform: none !important;
+        break-inside: avoid !important;
+        page-break-inside: avoid !important;
     }
     #receipt-preview.size-58mm { width: 58mm !important; font-size: 8pt !important; }
     #receipt-preview.size-80mm { width: 80mm !important; font-size: 9pt !important; }
@@ -426,7 +449,7 @@
                     <button type="button" onclick="resetAll()" style="background:rgba(255,255,255,0.06);color:var(--text-muted);border:1px solid var(--card-border);">
                         🔄 Reset
                     </button>
-                    <button type="button" onclick="window.print()" style="background:linear-gradient(135deg,#111 0%,#333 100%);color:#fff;">
+                    <button type="button" onclick="printSimulatedReceipt()" style="background:linear-gradient(135deg,#111 0%,#333 100%);color:#fff;">
                         🖨️ Print Receipt
                     </button>
                 </div>
@@ -644,6 +667,78 @@ function resetAll() {
     addItem('Sample Item 1', 2, 150.00);
     addItem('Sample Item 2', 1, 350.00);
     renderReceipt();
+}
+
+function printSimulatedReceipt() {
+    var preview = document.getElementById('receipt-preview');
+    if (!preview) {
+        window.print();
+        return;
+    }
+
+    var paperMm = simSize === '80mm' ? 80 : (simSize === 'a4' ? 190 : 58);
+    var isThermal = simSize !== 'a4';
+    var baseFont = simSize === '80mm' ? '9pt' : (simSize === 'a4' ? '11pt' : '8pt');
+
+    var oldFrame = document.getElementById('pos-print-frame');
+    if (oldFrame) oldFrame.remove();
+
+    var iframe = document.createElement('iframe');
+    iframe.id = 'pos-print-frame';
+    iframe.style.cssText = 'position:fixed;left:-10000px;top:0;width:' + paperMm + 'mm;height:auto;border:0;opacity:0;pointer-events:none;';
+    document.body.appendChild(iframe);
+
+    var doc = iframe.contentWindow.document;
+    doc.open();
+    doc.write(`<!DOCTYPE html><html><head><title>Receipt Preview</title><style>
+        * { box-sizing: border-box; }
+        html, body { width: ${paperMm}mm; margin: 0; padding: 0; background: #fff; color: #111; font-family: 'Courier New', Courier, monospace; font-size: ${baseFont}; line-height: 1.35; }
+        .wrap { width: 100%; margin: 0 auto; padding: ${isThermal ? '2mm' : '8mm'}; break-inside: avoid; page-break-inside: avoid; }
+        .rcp-header { text-align: center; border-bottom: 1.5px dashed #999; padding-bottom: 6px; margin-bottom: 6px; }
+        .rcp-shop-name { font-size: 1.1em; font-weight: 900; text-transform: uppercase; }
+        .rcp-shop-sub { font-size: 0.78em; color: #555; }
+        .rcp-meta { font-size: 0.78em; color: #333; margin-bottom: 6px; display: flex; flex-direction: column; gap: 2px; }
+        .rcp-meta-row { display: flex; justify-content: space-between; }
+        .rcp-table { width: 100%; border-collapse: collapse; font-size: 0.82em; margin-bottom: 6px; }
+        .rcp-table thead tr { border-bottom: 1px solid #111; border-top: 1px solid #111; }
+        .rcp-table th, .rcp-table td { padding: 3px 1px; word-break: break-word; }
+        .rcp-table td { border-bottom: 1px dashed #ddd; }
+        .rcp-totals { border-top: 1.5px dashed #999; padding-top: 5px; font-size: 0.85em; display: flex; flex-direction: column; gap: 2px; }
+        .rcp-total-row { display: flex; justify-content: space-between; }
+        .rcp-grand-total { font-size: 1.05em; font-weight: 900; border-top: 1px solid #111; padding-top: 3px; margin-top: 2px; }
+        .rcp-footer { text-align: center; border-top: 1px dashed #ccc; padding-top: 6px; margin-top: 8px; font-size: 0.75em; color: #666; }
+        .rcp-logo { max-width: 60px; max-height: 50px; object-fit: contain; margin-bottom: 4px; }
+    </style></head><body><div class="wrap">${preview.innerHTML}</div></body></html>`);
+    doc.close();
+
+    iframe.contentWindow.addEventListener('afterprint', function() {
+        setTimeout(function() { iframe.remove(); }, 300);
+    }, { once: true });
+
+    setTimeout(function() {
+        var wrapEl = doc.querySelector('.wrap') || doc.body;
+        var contentPx = Math.ceil(Math.max(wrapEl.scrollHeight, doc.body.scrollHeight, doc.documentElement.scrollHeight));
+        var pageHeightMm = Math.max(65, Math.ceil((contentPx * 25.4) / 96) + 6);
+        var pageStyle = doc.createElement('style');
+        if (isThermal) {
+            pageStyle.textContent = `
+                @page { size: ${paperMm}mm ${pageHeightMm}mm; margin: 0 !important; }
+                html, body {
+                    width: ${paperMm}mm !important;
+                    height: ${pageHeightMm}mm !important;
+                    max-height: ${pageHeightMm}mm !important;
+                    overflow: hidden !important;
+                    margin: 0 !important;
+                    padding: 0 !important;
+                }
+            `;
+        } else {
+            pageStyle.textContent = `@page { size: A4; margin: 10mm; }`;
+        }
+        doc.head.appendChild(pageStyle);
+        iframe.contentWindow.focus();
+        iframe.contentWindow.print();
+    }, 60);
 }
 
 document.addEventListener('DOMContentLoaded', function() {

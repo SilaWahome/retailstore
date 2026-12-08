@@ -1,7 +1,7 @@
 <template>
     <HospitalityLayout>
         <!-- VIEW 1: FLOOR PLAN -->
-        <div v-if="!activeTable" class="p-4 lg:p-6 max-w-7xl mx-auto">
+        <div v-if="!activeTable" class="p-4 lg:p-6 max-w-7xl mx-auto print:hidden">
             <div class="flex flex-wrap items-center justify-between gap-4 mb-6">
                 <div>
                     <h1 class="text-2xl font-extrabold text-slate-900 tracking-tight">Floor Plan & Tables</h1>
@@ -1198,8 +1198,19 @@ const fireOrder = async (directOnly = false) => {
         pendingCart.value = [];
 
         if (!directOnly && data.print_results?.length && !data.print_results[0].sent && data.print_results[0].slip) {
-            printSlipText.value = data.print_results.map(r => r.slip).join('\n\n');
-            setTimeout(() => window.print(), 150);
+            const combinedSlip = data.print_results.map(r => r.slip).join('\n\n');
+            printSlipText.value = combinedSlip;
+            const escapedSlip = combinedSlip
+                .replace(/&/g, '&amp;')
+                .replace(/</g, '&lt;')
+                .replace(/>/g, '&gt;');
+            printIsolatedThermalHtml(
+                'Kitchen Ticket',
+                `<pre style="margin:0;white-space:pre-wrap;word-break:break-word;font-family:'Courier New',Courier,monospace;font-size:8pt;line-height:1.25;">${escapedSlip}</pre>`,
+                () => {
+                    printSlipText.value = '';
+                },
+            );
         }
         router.reload({ only: ['areas'] });
     } finally {
@@ -1217,6 +1228,57 @@ const printCustomerBill = async () => {
         printerStage.value = 'complete';
     }, 1750);
     router.reload({ only: ['areas'] });
+};
+
+const printIsolatedThermalHtml = (title, bodyHtml, onAfterPrint = null) => {
+    const html = `<!DOCTYPE html><html><head><title>${title}</title><style>
+        * { box-sizing: border-box; }
+        html, body { width: 58mm; margin: 0; padding: 0; background: #fff; color: #000; font-family: 'Courier New', Courier, monospace, sans-serif; font-size: 8pt; line-height: 1.25; }
+        .wrap { width: 54mm; margin: 0 auto; padding: 2mm; break-inside: avoid; page-break-inside: avoid; }
+        h2 { font-size: 10.5pt; font-weight: 800; text-transform: uppercase; margin: 0; text-align: center; }
+        p { font-size: 7.5pt; margin: 1px 0; text-align: center; color: #333; }
+        table { width: 100%; border-collapse: collapse; font-size: 7.5pt; margin: 6px 0; }
+        th, td { padding: 2px 0; word-break: break-word; }
+    </style></head><body><div class="wrap">${bodyHtml}</div></body></html>`;
+
+    const oldFrame = document.getElementById('pos-print-frame');
+    if (oldFrame) oldFrame.remove();
+
+    const iframe = document.createElement('iframe');
+    iframe.id = 'pos-print-frame';
+    iframe.style.cssText = 'position:fixed;left:-10000px;top:0;width:58mm;height:auto;border:0;opacity:0;pointer-events:none;';
+    document.body.appendChild(iframe);
+
+    const doc = iframe.contentWindow.document;
+    doc.open();
+    doc.write(html);
+    doc.close();
+
+    iframe.contentWindow.addEventListener('afterprint', () => {
+        if (onAfterPrint) onAfterPrint();
+        setTimeout(() => iframe.remove(), 300);
+    }, { once: true });
+
+    setTimeout(() => {
+        const wrapEl = doc.querySelector('.wrap') || doc.body;
+        const contentPx = Math.ceil(Math.max(wrapEl.scrollHeight, doc.body.scrollHeight, doc.documentElement.scrollHeight));
+        const pageHeightMm = Math.max(65, Math.ceil((contentPx * 25.4) / 96) + 6);
+        const pageStyle = doc.createElement('style');
+        pageStyle.textContent = `
+            @page { size: 58mm ${pageHeightMm}mm; margin: 0 !important; }
+            html, body {
+                width: 58mm !important;
+                height: ${pageHeightMm}mm !important;
+                max-height: ${pageHeightMm}mm !important;
+                overflow: hidden !important;
+                margin: 0 !important;
+                padding: 0 !important;
+            }
+        `;
+        doc.head.appendChild(pageStyle);
+        iframe.contentWindow.focus();
+        iframe.contentWindow.print();
+    }, 60);
 };
 
 const printReceiptIframe = (order) => {
@@ -1240,15 +1302,7 @@ const printReceiptIframe = (order) => {
         </tr>`;
     }).join('');
 
-    const receiptHtml = `<!DOCTYPE html><html><head><title>Receipt #${order.id}</title><style>
-        @page { size: 58mm auto; margin: 0; }
-        html, body { width: 58mm; margin: 0; padding: 0; background: #fff; color: #000; font-family: 'Courier New', Courier, monospace, sans-serif; font-size: 8pt; line-height: 1.25; }
-        .wrap { width: 54mm; margin: 0 auto; padding: 2mm; }
-        h2 { font-size: 10.5pt; font-weight: 800; text-transform: uppercase; margin: 0; text-align: center; }
-        p { font-size: 7.5pt; margin: 1px 0; text-align: center; color: #333; }
-        table { width: 100%; border-collapse: collapse; font-size: 7.5pt; margin: 6px 0; }
-        th, td { padding: 2px 0; word-break: break-word; }
-    </style></head><body><div class="wrap">
+    const receiptBodyHtml = `
         <div style="text-align:center;border:1.5px solid #d97706;color:#b45309;background:#fffbeb;padding:4px;border-radius:4px;font-weight:800;font-size:8pt;margin-bottom:6px;">
             ${order.status === 'paid' ? 'PAID' : 'PENDING'}
         </div>
@@ -1288,26 +1342,11 @@ const printReceiptIframe = (order) => {
         <div style="text-align:center;margin-top:8px;border-top:1px solid #ccc;padding-top:5px;font-size:7pt;color:#555;">
             <p style="font-weight:600;">Thank you for your business!</p>
             <p>Please keep this receipt for records.</p>
-        </div>
-    </div></body></html>`;
+        </div>`;
 
-    const oldFrame = document.getElementById('pos-print-frame');
-    if (oldFrame) oldFrame.remove();
-    const iframe = document.createElement('iframe');
-    iframe.id = 'pos-print-frame';
-    iframe.style.cssText = 'position:fixed;right:0;bottom:0;width:0;height:0;border:0;';
-    document.body.appendChild(iframe);
-    iframe.contentWindow.document.open();
-    iframe.contentWindow.document.write(receiptHtml);
-    iframe.contentWindow.document.close();
-    iframe.contentWindow.addEventListener('afterprint', () => {
+    printIsolatedThermalHtml(`Receipt #${order.id}`, receiptBodyHtml, () => {
         receiptModalOrder.value = null;
-        setTimeout(() => iframe.remove(), 300);
-    }, { once: true });
-    setTimeout(() => {
-        iframe.contentWindow.focus();
-        iframe.contentWindow.print();
-    }, 80);
+    });
 };
 
 const submitSettle = async () => {
