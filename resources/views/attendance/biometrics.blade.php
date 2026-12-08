@@ -59,7 +59,7 @@
             Uses HID DigitalPersona WebSDK + Lite Client (<a href="https://digitalpersona.hidglobal.com/lite-client/" target="_blank" rel="noopener" style="color: var(--primary); font-weight: 600;">HID Authentication Device Client</a>) on this PC.
         </div>
         <div id="fp-zk-hint" style="flex: 1.5 1 280px; font-size: 0.82rem; color: var(--text-muted); padding-bottom: 0.25rem; display: none;">
-            <div>Auto-connects to our free <strong>LuxeShop ZKTeco Bridge</strong> (<code>http://127.0.0.1:8081</code>) or ZKBioOnline. Install ZKTeco's free <code>setup.exe</code> USB driver, then run <code>Start-ZKTeco-Bridge.bat</code>.</div>
+            <div>Auto-connects to our free <strong>LuxeShop ZKTeco Bridge</strong> (<code>http://127.0.0.1:8081</code>) or ZKBioOnline. Install ZKTeco's free <code>setup.exe</code> USB driver, then unzip and double-click <code>Install-AutoStart.bat</code> once (runs silently in background on every boot).</div>
             <div style="margin-top: 0.35rem;">
                 <a href="{{ asset('downloads/LuxeShop-ZKTeco-Bridge-Windows.zip') }}" download style="color: var(--primary); font-weight: 700; text-decoration: underline;">
                     Download Free Windows ZKTeco Bridge (.zip)

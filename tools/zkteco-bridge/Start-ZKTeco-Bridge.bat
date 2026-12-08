@@ -2,24 +2,19 @@
 setlocal
 cd /d "%~dp0"
 
-echo Starting LuxeShop Free ZKTeco Fingerprint Bridge on http://127.0.0.1:8081 ...
-
 if exist "%WINDIR%\System32\libzkfp.dll" (
-    "%~dp0x64\LuxeShopZKTecoBridge.exe"
-    goto :end
+    start "" "%~dp0x64\LuxeShopZKTecoBridge.exe"
+    goto :done
 )
 
 if exist "%WINDIR%\SysWOW64\libzkfp.dll" (
-    "%~dp0x86\LuxeShopZKTecoBridge.exe"
-    goto :end
+    start "" "%~dp0x86\LuxeShopZKTecoBridge.exe"
+    goto :done
 )
 
-echo.
-echo [WARNING] Native ZKTeco driver (libzkfp.dll) was not found in System32 or SysWOW64.
-echo Please install the free ZKTeco driver installer (setup.exe from ZKFinger Standard SDK) first.
-echo Starting bridge anyway so you can verify /info status...
-echo.
-"%~dp0x64\LuxeShopZKTecoBridge.exe"
+start "" "%~dp0x64\LuxeShopZKTecoBridge.exe"
 
-:end
-pause
+:done
+echo LuxeShop ZKTeco Bridge started silently in background on http://127.0.0.1:8081.
+echo (Tip: Run Install-AutoStart.bat once so it starts automatically every time Windows boots.)
+timeout /t 3 >nul

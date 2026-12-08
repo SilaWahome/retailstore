@@ -1,13 +1,20 @@
-LuxeShop Free ZKTeco Fingerprint Bridge (100% Free — No ZKBioOnline License Required)
+LuxeShop Free ZKTeco Fingerprint Bridge (100% Free — Silent Background Auto-Start)
 ====================================================================================
 
 Supported Readers:
 - ZKTeco ZK4500, ZK7500, ZK8500, ZK9500, SLK20R, Live20R USB readers
 
-Setup on any Windows POS PC (3 steps):
-1. Install ZKTeco's free USB driver (run setup.exe from ZKFinger Standard SDK 5.3.0.33).
+One-Time Setup on Each Windows POS PC:
+1. Run ZKTeco's free setup.exe USB driver installer (from ZKFinger Standard SDK 5.3.0.33).
 2. Plug in your ZKTeco USB fingerprint scanner.
-3. Double-click Start-ZKTeco-Bridge.bat (leave the black console window open in the background).
+3. Unzip this folder and double-click Install-AutoStart.bat ONCE.
+   -> It installs into %LOCALAPPDATA%\LuxeShopZKTecoBridge, starts silently in the
+      background (no black console window), and auto-starts on every Windows boot!
+
+Troubleshooting / Logs:
+- Bridge log: %LOCALAPPDATA%\LuxeShopZKTecoBridge\bridge.log
+- Health check URL: http://127.0.0.1:8081/info
+- To remove later: double-click Uninstall-AutoStart.bat.
 
 Inside LuxeShop Web App:
 - On Biometrics & QR Attendance: choose "ZKTeco USB Scanner (Free LuxeShop Bridge / ZKBioOnline)"

@@ -14,6 +14,8 @@ namespace LuxeShopZKTecoBridge
     internal static class Program
     {
         private static readonly object SdkLock = new object();
+        private static readonly object LogLock = new object();
+        private static string LogFilePath;
 
         [StructLayout(LayoutKind.Sequential, Pack = 1)]
         private struct BitmapFileHeader
@@ -43,56 +45,99 @@ namespace LuxeShopZKTecoBridge
 
         public static int Main(string[] args)
         {
+            InitLogging();
             int port = ResolvePort(args);
-            string prefix = string.Format("http://127.0.0.1:{0}/", port);
-
-            HttpListener listener = new HttpListener();
-            listener.Prefixes.Add(prefix);
+            bool createdNew;
+            Mutex instanceMutex = new Mutex(true, string.Format("Local\\LuxeShopZKTecoBridge_{0}", port), out createdNew);
+            if (!createdNew)
+            {
+                Log(string.Format("Bridge already running on port {0}; exiting duplicate instance.", port));
+                instanceMutex.Close();
+                return 0;
+            }
 
             try
             {
-                listener.Start();
-            }
-            catch (Exception ex)
-            {
-                Console.Error.WriteLine("Failed to start LuxeShop ZKTeco Bridge on " + prefix + ": " + ex.Message);
-                return 1;
-            }
+                string prefix = string.Format("http://127.0.0.1:{0}/", port);
+                HttpListener listener = new HttpListener();
+                listener.Prefixes.Add(prefix);
 
-            Console.WriteLine("LuxeShop ZKTeco Bridge listening on " + prefix);
-            Console.WriteLine("Endpoints: GET /info, POST /capture");
-            Console.WriteLine("Keep this window open while scanning ZKTeco fingerprints in Chrome/Edge.");
-
-            ConsoleCancelEventHandler cancelHandler = delegate(object sender, ConsoleCancelEventArgs e)
-            {
-                e.Cancel = true;
-                try { listener.Stop(); } catch { }
-            };
-            Console.CancelKeyPress += cancelHandler;
-
-            while (listener.IsListening)
-            {
-                HttpListenerContext ctx;
                 try
                 {
-                    ctx = listener.GetContext();
+                    listener.Start();
                 }
-                catch (HttpListenerException)
+                catch (Exception ex)
                 {
-                    break;
-                }
-                catch (ObjectDisposedException)
-                {
-                    break;
+                    Log("Failed to start LuxeShop ZKTeco Bridge on " + prefix + ": " + ex.Message);
+                    return 1;
                 }
 
-                ThreadPool.QueueUserWorkItem(delegate(object state)
+                Log("LuxeShop ZKTeco Bridge listening on " + prefix);
+
+                while (listener.IsListening)
                 {
-                    HandleRequest((HttpListenerContext)state);
-                }, ctx);
+                    HttpListenerContext ctx;
+                    try
+                    {
+                        ctx = listener.GetContext();
+                    }
+                    catch (HttpListenerException)
+                    {
+                        break;
+                    }
+                    catch (ObjectDisposedException)
+                    {
+                        break;
+                    }
+
+                    ThreadPool.QueueUserWorkItem(delegate(object state)
+                    {
+                        HandleRequest((HttpListenerContext)state);
+                    }, ctx);
+                }
+
+                return 0;
             }
+            finally
+            {
+                try { instanceMutex.ReleaseMutex(); } catch { }
+                instanceMutex.Close();
+            }
+        }
 
-            return 0;
+        private static void InitLogging()
+        {
+            try
+            {
+                string dir = Path.Combine(
+                    Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+                    "LuxeShopZKTecoBridge"
+                );
+                Directory.CreateDirectory(dir);
+                LogFilePath = Path.Combine(dir, "bridge.log");
+            }
+            catch
+            {
+                LogFilePath = null;
+            }
+        }
+
+        private static void Log(string message)
+        {
+            if (string.IsNullOrEmpty(LogFilePath)) return;
+            try
+            {
+                lock (LogLock)
+                {
+                    File.AppendAllText(
+                        LogFilePath,
+                        string.Format("[{0:yyyy-MM-dd HH:mm:ss}] {1}{2}", DateTime.Now, message, Environment.NewLine)
+                    );
+                }
+            }
+            catch
+            {
+            }
         }
 
         private static int ResolvePort(string[] args)
@@ -153,6 +198,7 @@ namespace LuxeShopZKTecoBridge
             }
             catch (Exception ex)
             {
+                Log("Unhandled request error: " + ex.Message);
                 WriteJson(res, 500, BuildErrorJson(-1, "Bridge error: " + ex.Message));
             }
         }
@@ -216,7 +262,7 @@ namespace LuxeShopZKTecoBridge
                         503,
                         BuildErrorJson(
                             -101,
-                            "32-bit/64-bit ZKTeco driver mismatch. Launch via Start-ZKTeco-Bridge.bat to match your installed libzkfp.dll."
+                            "32-bit/64-bit ZKTeco driver mismatch. Launch via Install-AutoStart.bat or Start-ZKTeco-Bridge.bat to match your installed libzkfp.dll."
                         )
                     );
                 }
@@ -333,7 +379,7 @@ namespace LuxeShopZKTecoBridge
                         503,
                         BuildErrorJson(
                             -101,
-                            "32-bit/64-bit ZKTeco driver mismatch. Launch via Start-ZKTeco-Bridge.bat to match your installed libzkfp.dll."
+                            "32-bit/64-bit ZKTeco driver mismatch. Launch via Install-AutoStart.bat or Start-ZKTeco-Bridge.bat to match your installed libzkfp.dll."
                         )
                     );
                 }
