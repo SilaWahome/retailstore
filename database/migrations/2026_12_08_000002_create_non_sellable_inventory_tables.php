@@ -11,8 +11,8 @@ return new class extends Migration
         if (!Schema::hasTable('non_sellable_items')) {
             Schema::create('non_sellable_items', function (Blueprint $table) {
                 $table->id();
-                $table->foreignId('tenant_id')->nullable()->constrained('tenants')->onDelete('cascade');
-                $table->foreignId('branch_id')->nullable()->constrained('branches')->onDelete('set null');
+                $table->unsignedBigInteger('tenant_id')->nullable();
+                $table->unsignedBigInteger('branch_id')->nullable();
                 $table->string('name', 191);
                 $table->string('category', 100)->default('General Supplies');
                 $table->string('item_code', 80)->nullable();
@@ -34,9 +34,9 @@ return new class extends Migration
         if (!Schema::hasTable('non_sellable_inventory_logs')) {
             Schema::create('non_sellable_inventory_logs', function (Blueprint $table) {
                 $table->id();
-                $table->foreignId('tenant_id')->nullable()->constrained('tenants')->onDelete('cascade');
-                $table->foreignId('non_sellable_item_id')->constrained('non_sellable_items')->onDelete('cascade');
-                $table->foreignId('user_id')->nullable()->constrained('users')->onDelete('set null');
+                $table->unsignedBigInteger('tenant_id')->nullable()->index();
+                $table->unsignedBigInteger('non_sellable_item_id')->index();
+                $table->unsignedBigInteger('user_id')->nullable()->index();
                 $table->string('action', 40);
                 $table->integer('quantity_change');
                 $table->integer('quantity_after');

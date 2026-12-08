@@ -245,7 +245,10 @@ class NonSellableInventoryController extends Controller
         }
 
         $name = $item->name;
-        $item->delete();
+        DB::transaction(function () use ($item) {
+            $item->logs()->delete();
+            $item->delete();
+        });
 
         return back()->with('success', "Removed \"{$name}\" from non-sellable inventory.");
     }
