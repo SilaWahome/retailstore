@@ -471,8 +471,8 @@
 
                 <select id="login-fp-driver" class="form-input" aria-label="Fingerprint Scanner Driver" style="padding: 0.5rem 0.7rem; font-size: 0.78rem;">
                     <option value="digitalpersona">Scanner: HID DigitalPersona (U.are.U)</option>
-                    <option value="zkteco_sdk">Scanner: ZKTeco WebSDK (ZK4500 / ZK9500 / SLK20R)</option>
-                    <option value="zkteco">Scanner: ZKTeco / Local Bridge</option>
+                    <option value="zkteco_sdk">Scanner: ZKTeco USB (ZK4500 / ZK9500 / SLK20R)</option>
+                    <option value="zkteco">Scanner: Local Bridge (127.0.0.1:8081)</option>
                 </select>
 
                 <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 0.6rem;">

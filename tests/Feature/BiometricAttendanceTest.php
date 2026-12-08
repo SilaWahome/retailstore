@@ -505,6 +505,7 @@ class BiometricAttendanceTest extends TestCase
     public function test_zkteco_sdk_is_loaded_on_login_and_biometrics_pages(): void
     {
         $this->assertFileExists(public_path('vendor/zkteco/zkteco.sdk.js'));
+        $this->assertFileExists(public_path('downloads/LuxeShop-ZKTeco-Bridge-Windows.zip'));
 
         $this->get(route('login'))
             ->assertOk()
@@ -525,6 +526,7 @@ class BiometricAttendanceTest extends TestCase
             ->get(route('attendance.biometrics.index'))
             ->assertOk()
             ->assertSee('vendor/zkteco/zkteco.sdk.js', false)
+            ->assertSee('LuxeShop-ZKTeco-Bridge-Windows.zip', false)
             ->assertSee('zkteco_sdk', false);
     }
 }

@@ -1,11 +1,19 @@
 /**
- * ZKTeco Fingerprint Browser WebSDK Adapter (ZKBioOnline / ISSOnline / WebSocket / HTTP Bridges)
- * Supports USB readers including ZK4500, ZK7500, ZK8500, ZK9500, SLK20R, Live20R.
+ * ZKTeco Fingerprint Browser Adapter
+ * Priority order:
+ *  1. Free LuxeShop ZKTeco Bridge (http://127.0.0.1:8081 — built from ZKFinger Standard SDK)
+ *  2. Official ZKTeco ZKBioOnline / ISSOnline services (if installed)
+ *  3. Custom WebSocket (ws:// / wss://) or HTTP bridge URL
  */
 (function (global) {
     'use strict';
 
     var ZKTecoSDK = {};
+
+    var FREE_BRIDGE_CANDIDATE = {
+        mode: 'luxeshop_bridge',
+        baseUrl: 'http://127.0.0.1:8081',
+    };
 
     var DEFAULT_HTTPS_CANDIDATES = [
         { mode: 'zkbioonline', baseUrl: 'https://127.0.0.1:2443/zkbioonline' },
@@ -105,6 +113,9 @@
     function getCandidateList(customBaseUrl) {
         var custom = stripTrailingSlash(customBaseUrl);
         if (custom) {
+            if (custom.indexOf(':8081') !== -1 || /luxeshop/i.test(custom)) {
+                return [{ mode: 'luxeshop_bridge', baseUrl: custom.replace(/\/(capture|info)$/i, '') }];
+            }
             var isIss = /issonline/i.test(custom);
             return [{
                 mode: isIss ? 'issonline' : 'zkbioonline',
@@ -112,13 +123,20 @@
             }];
         }
 
+        var list = [FREE_BRIDGE_CANDIDATE];
         if (global.location && global.location.protocol === 'https:') {
-            return DEFAULT_HTTPS_CANDIDATES.concat(DEFAULT_HTTP_CANDIDATES);
+            return list.concat(DEFAULT_HTTPS_CANDIDATES, DEFAULT_HTTP_CANDIDATES);
         }
-        return DEFAULT_HTTP_CANDIDATES.concat(DEFAULT_HTTPS_CANDIDATES);
+        return list.concat(DEFAULT_HTTP_CANDIDATES, DEFAULT_HTTPS_CANDIDATES);
     }
 
     function getEndpointsForCandidate(candidate) {
+        if (candidate.mode === 'luxeshop_bridge') {
+            return {
+                info: candidate.baseUrl + '/info',
+                capture: candidate.baseUrl + '/capture',
+            };
+        }
         if (candidate.mode === 'issonline') {
             return {
                 info: candidate.baseUrl + '/info',
@@ -135,20 +153,26 @@
         };
     }
 
-    function fetchJsonWithTimeout(url, timeoutMs) {
+    function fetchJsonWithTimeout(url, timeoutMs, options) {
         var controller = typeof AbortController === 'function' ? new AbortController() : null;
         var timer = controller ? setTimeout(function () { controller.abort(); }, timeoutMs || 2500) : null;
-
-        return fetch(url, {
+        var fetchOpts = Object.assign({
             method: 'GET',
             headers: { Accept: 'application/json' },
             signal: controller ? controller.signal : undefined,
-        }).then(function (res) {
+        }, options || {});
+
+        return fetch(url, fetchOpts).then(function (res) {
             if (timer) clearTimeout(timer);
-            if (!res.ok) {
-                throw new Error('HTTP ' + res.status);
-            }
-            return res.json();
+            return res.json().catch(function () { return {}; }).then(function (data) {
+                if (!res.ok) {
+                    var err = new Error((data && data.message) || ('HTTP ' + res.status));
+                    err.status = res.status;
+                    err.payload = data;
+                    throw err;
+                }
+                return data;
+            });
         }, function (err) {
             if (timer) clearTimeout(timer);
             throw err;
@@ -167,12 +191,30 @@
             };
         }
 
+        var bridgeSpecificError = null;
         var candidates = getCandidateList(custom);
+
         for (var i = 0; i < candidates.length; i++) {
             var candidate = candidates[i];
             var ep = getEndpointsForCandidate(candidate);
             try {
                 var info = await fetchJsonWithTimeout(ep.info + '?random=' + Date.now(), 2500);
+                if (candidate.mode === 'luxeshop_bridge' || info.bridge === 'LuxeShopZKTecoBridge') {
+                    var devCount = Number(info.device_count || 0);
+                    if (devCount <= 0) {
+                        bridgeSpecificError = info.message || 'LuxeShop ZKTeco Bridge is running, but no ZKTeco USB scanner is plugged in.';
+                        continue;
+                    }
+                    return {
+                        ok: true,
+                        mode: 'luxeshop_bridge',
+                        baseUrl: candidate.baseUrl,
+                        deviceCount: devCount,
+                        version: info.version || '1.0.0',
+                        message: info.message || ('ZKTeco Free Bridge ready: ' + devCount + ' reader(s) connected'),
+                    };
+                }
+
                 var ret = typeof info.ret !== 'undefined' ? Number(info.ret) : 0;
                 if (ret === 0 || info.data || info.version) {
                     var version = (info.data && info.data.version) || info.version || candidate.mode.toUpperCase();
@@ -184,8 +226,10 @@
                         message: 'ZKTeco service ready (' + candidate.baseUrl + ')',
                     };
                 }
-            } catch (_ignored) {
-                // Try next local ZKBioOnline / ISSOnline endpoint
+            } catch (err) {
+                if (candidate.mode === 'luxeshop_bridge' && err && err.payload && err.payload.message) {
+                    bridgeSpecificError = err.payload.message;
+                }
             }
         }
 
@@ -194,7 +238,7 @@
             mode: null,
             baseUrl: null,
             version: null,
-            message: 'ZKTeco ZKBioOnline / ISSOnline service not detected on this PC. Start ZKBioOnline (port 22001/2443) or ISSOnline (port 24008/24308), or use the file upload fallback.',
+            message: bridgeSpecificError || 'No ZKTeco local bridge detected. Download & run Start-ZKTeco-Bridge.bat (port 8081) on this PC, or upload a scan image.',
         };
     };
 
@@ -273,15 +317,11 @@
         }
 
         if (customBaseUrl && /\/capture$/i.test(customBaseUrl)) {
-            var directRes = await fetch(customBaseUrl, {
+            var directJson = await fetchJsonWithTimeout(customBaseUrl, timeoutMs + 3000, {
                 method: 'POST',
                 headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
                 body: JSON.stringify({ Timeout: timeoutMs, Quality: 50, ImageFormat: 'PNG' }),
             });
-            if (!directRes.ok) {
-                throw new Error('ZKTeco local bridge returned HTTP ' + directRes.status);
-            }
-            var directJson = await directRes.json();
             var directImg = ZKTecoSDK.extractImage(directJson);
             if (!directImg) {
                 throw new Error('ZKTeco local bridge did not return a fingerprint image.');
@@ -300,6 +340,25 @@
         }
 
         var ep = getEndpointsForCandidate({ mode: detected.mode, baseUrl: detected.baseUrl });
+
+        if (detected.mode === 'luxeshop_bridge') {
+            var bridgeJson = await fetchJsonWithTimeout(ep.capture, timeoutMs + 3000, {
+                method: 'POST',
+                headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
+                body: JSON.stringify({ Timeout: timeoutMs, ImageFormat: 'PNG' }),
+            });
+            var bridgeImg = ZKTecoSDK.extractImage(bridgeJson);
+            if (!bridgeImg) {
+                throw new Error(bridgeJson.message || 'ZKTeco Free Bridge did not return a fingerprint image.');
+            }
+            return {
+                base64: bridgeImg.base64,
+                mime: bridgeImg.mime,
+                dataUrl: bridgeImg.dataUrl,
+                source: 'luxeshop_bridge',
+            };
+        }
+
         var beginJson = await fetchJsonWithTimeout(
             ep.begin + '?type=1&FakeFunOn=0&random=' + Date.now(),
             4000

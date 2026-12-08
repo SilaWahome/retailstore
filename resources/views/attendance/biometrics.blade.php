@@ -37,8 +37,8 @@
             <label class="form-label" for="fp-bridge-preset" style="font-size: 0.78rem;">USB Scanner Driver / Bridge</label>
             <select class="form-input" id="fp-bridge-preset" style="padding: 0.55rem 0.75rem; font-size: 0.85rem;">
                 <option value="digitalpersona" selected>HID DigitalPersona SDK (U.are.U 4500 / 5100 / 5300)</option>
-                <option value="zkteco_sdk">ZKTeco WebSDK (ZKBioOnline / ISSOnline — ZK4500 / ZK9500 / SLK20R)</option>
-                <option value="zkteco">ZKTeco Local Bridge (WebSocket / HTTP — ws:// or http://127.0.0.1:8081)</option>
+                <option value="zkteco_sdk">ZKTeco USB Scanner (Free LuxeShop Bridge / ZKBioOnline — ZK4500 / ZK9500 / SLK20R)</option>
+                <option value="zkteco">ZKTeco Custom Endpoint (http://127.0.0.1:8081/capture or ws://)</option>
                 <option value="secugen">SecuGen WebAPI (https://localhost:8443/SGIFPCapture)</option>
                 <option value="mantra">Mantra MFS100 / Local Bridge (http://127.0.0.1:11100/capture)</option>
                 <option value="custom">Custom Local Scanner Bridge URL</option>
@@ -58,8 +58,13 @@
         <div id="fp-dp-hint" style="flex: 1.5 1 260px; font-size: 0.82rem; color: var(--text-muted); padding-bottom: 0.35rem;">
             Uses HID DigitalPersona WebSDK + Lite Client (<a href="https://digitalpersona.hidglobal.com/lite-client/" target="_blank" rel="noopener" style="color: var(--primary); font-weight: 600;">HID Authentication Device Client</a>) on this PC.
         </div>
-        <div id="fp-zk-hint" style="flex: 1.5 1 260px; font-size: 0.82rem; color: var(--text-muted); padding-bottom: 0.35rem; display: none;">
-            Auto-connects to ZKTeco <strong>ZKBioOnline / ISSOnline</strong> (<code>127.0.0.1:2443/22001</code> or <code>24308/24008</code>) for ZK4500, ZK9500 &amp; SLK20R readers. Leave URL blank to auto-detect.
+        <div id="fp-zk-hint" style="flex: 1.5 1 280px; font-size: 0.82rem; color: var(--text-muted); padding-bottom: 0.25rem; display: none;">
+            <div>Auto-connects to our free <strong>LuxeShop ZKTeco Bridge</strong> (<code>http://127.0.0.1:8081</code>) or ZKBioOnline. Install ZKTeco's free <code>setup.exe</code> USB driver, then run <code>Start-ZKTeco-Bridge.bat</code>.</div>
+            <div style="margin-top: 0.35rem;">
+                <a href="{{ asset('downloads/LuxeShop-ZKTeco-Bridge-Windows.zip') }}" download style="color: var(--primary); font-weight: 700; text-decoration: underline;">
+                    Download Free Windows ZKTeco Bridge (.zip)
+                </a>
+            </div>
         </div>
         <div style="display: flex; align-items: center; gap: 0.6rem;">
             <button type="button" id="btn-test-scanner" class="btn-secondary" style="font-size: 0.82rem; font-weight: 600; cursor: pointer;">
@@ -515,7 +520,7 @@ document.addEventListener('DOMContentLoaded', () => {
         if (urlEl) {
             urlEl.disabled = isDp;
             urlEl.placeholder = isZkSdk
-                ? 'Auto-detect ZKBioOnline / ISSOnline (optional override)'
+                ? 'Auto-detect Free Bridge (8081) / ZKBioOnline (optional)'
                 : 'http://127.0.0.1:8081/capture or ws://127.0.0.1:8081';
         }
         if (methodEl) methodEl.disabled = (isDp || isZkSdk);
