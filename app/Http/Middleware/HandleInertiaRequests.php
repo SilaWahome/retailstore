@@ -2,6 +2,7 @@
 
 namespace App\Http\Middleware;
 
+use App\Models\Currency;
 use Illuminate\Http\Request;
 use Inertia\Middleware;
 
@@ -18,6 +19,9 @@ class HandleInertiaRequests extends Middleware
     {
         $user = $request->user();
         $tenant = $user?->tenant?->loadMissing('plan.features');
+        $baseCurrency = $tenant
+            ? Currency::where('tenant_id', $tenant->id)->where('is_base', true)->first()
+            : null;
 
         return [
             ...parent::share($request),
@@ -38,6 +42,8 @@ class HandleInertiaRequests extends Middleware
                     'phone' => $tenant->phone,
                     'business_type' => $tenant->business_type,
                     'tax_rate' => (float) ($tenant->tax_rate ?? 0),
+                    'currency_code' => $baseCurrency?->code ?? 'UGX',
+                    'currency_symbol' => $baseCurrency?->symbol ?? 'USh',
                     'plan_name' => $tenant->plan?->name,
                     'plan_slug' => $tenant->plan?->slug,
                     'room_limit' => $tenant->plan?->room_limit,

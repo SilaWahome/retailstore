@@ -53,7 +53,7 @@
                                 <div class="font-extrabold text-base text-slate-900">
                                     {{ item.quantity }}x {{ item.item_name }}
                                 </div>
-                                <div v-if="item.modifiers_summary" class="text-xs font-semibold text-slate-600 mt-0.5">
+                                <div v-if="item.modifiers_summary" class="inline-block text-xs font-extrabold text-amber-800 bg-amber-50 border border-amber-200 px-2 py-0.5 rounded mt-1">
                                     + {{ item.modifiers_summary }}
                                 </div>
                                 <div v-if="item.special_notes" class="text-xs font-extrabold text-rose-600 bg-rose-50 px-2 py-1 rounded mt-1 uppercase">

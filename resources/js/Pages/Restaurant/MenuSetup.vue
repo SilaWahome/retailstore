@@ -28,7 +28,7 @@
                         <option value="">-- Category --</option>
                         <option v-for="c in categories" :key="c.id" :value="c.id">{{ c.name }}</option>
                     </select>
-                    <input v-model.number="itemForm.price_ugx" type="number" min="0" required placeholder="Price (UGX)" class="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm" />
+                    <input v-model.number="itemForm.price_ugx" type="number" min="0" step="0.01" required :placeholder="`Price (${currencyCode})`" class="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm" />
                     <select v-model="itemForm.station" class="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm">
                         <option value="kitchen">Kitchen Station (Food — Prints KOT)</option>
                         <option value="bar">Bar / Drinks (Direct Receipt — No Kitchen Ticket)</option>
@@ -116,8 +116,25 @@
                                         <option value="pastry">Pastry</option>
                                     </select>
                                 </td>
-                                <td class="px-4 py-3 font-semibold text-emerald-700">UGX {{ Number(m.price_ugx).toLocaleString() }}</td>
-                                <td class="px-4 py-3 text-xs text-slate-500">{{ m.modifier_groups?.map(g => g.name).join(', ') || '-' }}</td>
+                                <td class="px-4 py-3 font-semibold text-emerald-700">{{ currencyCode }} {{ Number(m.price_ugx).toLocaleString() }}</td>
+                                <td class="px-4 py-3 text-xs">
+                                    <div v-if="modifierGroups.length" class="flex flex-wrap gap-1.5 items-center">
+                                        <button
+                                            v-for="g in modifierGroups"
+                                            :key="g.id"
+                                            type="button"
+                                            @click="toggleItemModifierGroup(m, g.id)"
+                                            class="px-2 py-1 rounded-lg border text-[11px] font-bold transition cursor-pointer"
+                                            :class="hasModifierGroup(m, g.id)
+                                                ? 'bg-emerald-50 border-emerald-500 text-emerald-800'
+                                                : 'bg-white border-slate-200 text-slate-500 hover:border-slate-300'"
+                                        >
+                                            {{ hasModifierGroup(m, g.id) ? '✓ ' : '+ ' }}{{ g.name }}
+                                        </button>
+                                        <span v-if="savedModifierItemId === m.id" class="text-[11px] font-bold text-emerald-600">Saved</span>
+                                    </div>
+                                    <span v-else class="text-slate-400">No add-on groups</span>
+                                </td>
                             </tr>
                         </tbody>
                     </table>
@@ -127,28 +144,100 @@
             <!-- TAB 2: MODIFIERS -->
             <div v-if="activeTab === 'modifiers'" class="grid grid-cols-1 lg:grid-cols-3 gap-6">
                 <form @submit.prevent="submitModifierGroup" class="bg-white p-5 rounded-2xl border border-slate-200 shadow-sm space-y-3 h-fit">
-                    <h2 class="font-extrabold text-base">New Modifier Group</h2>
-                    <input v-model="modForm.name" type="text" required placeholder="e.g. Choice of Side" class="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm" />
+                    <h2 class="font-extrabold text-base">New Add-on / Modifier Group</h2>
+                    <input v-model="modForm.name" type="text" required placeholder="e.g. Pizza Toppings / Kitchen Add-ons" class="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm" />
+                    <div class="grid grid-cols-2 gap-2">
+                        <div>
+                            <label class="block text-[11px] font-bold text-slate-500 mb-1">Min Selections</label>
+                            <input v-model.number="modForm.min_selections" type="number" min="0" required class="w-full px-2.5 py-1.5 rounded-lg border border-slate-200 text-xs" />
+                        </div>
+                        <div>
+                            <label class="block text-[11px] font-bold text-slate-500 mb-1">Max Selections</label>
+                            <input v-model.number="modForm.max_selections" type="number" min="1" required class="w-full px-2.5 py-1.5 rounded-lg border border-slate-200 text-xs" />
+                        </div>
+                    </div>
                     <div class="space-y-2">
-                        <div class="text-xs font-bold text-slate-600">Options</div>
-                        <div v-for="(opt, i) in modForm.options" :key="i" class="flex gap-2">
-                            <input v-model="opt.name" type="text" required placeholder="Option name" class="flex-1 px-2.5 py-1.5 rounded-lg border text-xs" />
-                            <input v-model.number="opt.extra_price" type="number" min="0" placeholder="+UGX" class="w-24 px-2.5 py-1.5 rounded-lg border text-xs" />
+                        <div class="text-xs font-bold text-slate-600">Priced Add-on Options</div>
+                        <div v-for="(opt, i) in modForm.options" :key="i" class="flex gap-2 items-center">
+                            <input v-model="opt.name" type="text" required placeholder="e.g. Extra Cheese" class="flex-1 px-2.5 py-1.5 rounded-lg border border-slate-200 text-xs" />
+                            <input v-model.number="opt.extra_price" type="number" min="0" step="0.01" :placeholder="`+${currencyCode}`" class="w-24 px-2.5 py-1.5 rounded-lg border border-slate-200 text-xs" />
+                            <button
+                                v-if="modForm.options.length > 1"
+                                type="button"
+                                @click="modForm.options.splice(i, 1)"
+                                class="text-slate-400 hover:text-rose-600 text-xs font-bold px-1"
+                                title="Remove option"
+                            >
+                                ✕
+                            </button>
                         </div>
                         <button type="button" @click="modForm.options.push({ name: '', extra_price: 0 })" class="text-xs font-bold text-emerald-700">+ Add Option</button>
                     </div>
-                    <button type="submit" class="w-full py-2.5 rounded-xl bg-emerald-600 text-white font-bold text-sm">Save Modifier Group</button>
+                    <button type="submit" class="w-full py-2.5 rounded-xl bg-emerald-600 text-white font-bold text-sm hover:bg-emerald-700">Save Modifier Group</button>
                 </form>
 
-                <div class="lg:col-span-2 grid grid-cols-1 sm:grid-cols-2 gap-4">
-                    <div v-for="g in modifierGroups" :key="g.id" class="bg-white p-4 rounded-2xl border border-slate-200 shadow-sm">
-                        <h3 class="font-extrabold text-sm mb-2">{{ g.name }}</h3>
-                        <ul class="space-y-1 text-xs text-slate-600">
-                            <li v-for="o in g.modifiers" :key="o.id" class="flex justify-between">
-                                <span>{{ o.name }}</span>
-                                <span class="font-semibold">+UGX {{ Number(o.extra_price).toLocaleString() }}</span>
+                <div class="lg:col-span-2 grid grid-cols-1 sm:grid-cols-2 gap-4 h-fit">
+                    <div v-for="g in modifierGroups" :key="g.id" class="bg-white p-4 rounded-2xl border border-slate-200 shadow-sm space-y-3">
+                        <div class="flex items-center justify-between border-b border-slate-100 pb-2">
+                            <h3 class="font-extrabold text-sm text-slate-900">{{ g.name }}</h3>
+                            <span class="text-[11px] font-semibold text-slate-500">Select {{ g.min_selections }}–{{ g.max_selections }}</span>
+                        </div>
+                        <ul class="space-y-2 text-xs text-slate-700">
+                            <li v-for="o in g.modifiers" :key="o.id" class="flex items-center justify-between gap-2 bg-slate-50 p-2 rounded-xl border border-slate-100">
+                                <span class="font-bold truncate flex-1">{{ o.name }}</span>
+                                <div class="flex items-center gap-1.5 shrink-0">
+                                    <input
+                                        type="number"
+                                        min="0"
+                                        step="0.01"
+                                        v-model.number="optionPriceEdits[o.id]"
+                                        class="w-20 px-2 py-1 rounded-lg border border-slate-200 bg-white text-xs font-semibold text-right"
+                                        :aria-label="`Price for ${o.name}`"
+                                    />
+                                    <button
+                                        type="button"
+                                        @click="saveOptionPrice(o)"
+                                        class="px-2 py-1 rounded-lg bg-slate-900 text-white font-bold text-[11px] hover:bg-slate-800 cursor-pointer"
+                                    >
+                                        Save
+                                    </button>
+                                    <button
+                                        type="button"
+                                        @click="deleteOption(g, o)"
+                                        class="px-1.5 py-1 rounded-lg text-rose-600 hover:bg-rose-50 font-bold text-xs cursor-pointer"
+                                        title="Remove add-on"
+                                    >
+                                        ✕
+                                    </button>
+                                </div>
                             </li>
                         </ul>
+
+                        <!-- Inline Add Priced Add-on Option -->
+                        <form @submit.prevent="addOptionToGroup(g)" class="pt-2 border-t border-slate-100 flex gap-1.5 items-center">
+                            <input
+                                v-model="newOptionForms[g.id].name"
+                                type="text"
+                                required
+                                placeholder="New add-on (e.g. Extra Cheese)"
+                                class="flex-1 min-w-0 px-2.5 py-1.5 rounded-lg border border-slate-200 text-xs"
+                            />
+                            <input
+                                v-model.number="newOptionForms[g.id].extra_price"
+                                type="number"
+                                min="0"
+                                step="0.01"
+                                required
+                                :placeholder="`Price (${currencyCode})`"
+                                class="w-24 px-2 py-1.5 rounded-lg border border-slate-200 text-xs"
+                            />
+                            <button
+                                type="submit"
+                                class="px-2.5 py-1.5 rounded-lg bg-emerald-600 text-white font-bold text-xs hover:bg-emerald-700 whitespace-nowrap cursor-pointer"
+                            >
+                                + Add
+                            </button>
+                        </form>
                     </div>
                 </div>
             </div>
@@ -206,8 +295,8 @@
 </template>
 
 <script setup>
-import { ref, reactive } from 'vue';
-import { router } from '@inertiajs/vue3';
+import { ref, reactive, computed, watch } from 'vue';
+import { router, usePage } from '@inertiajs/vue3';
 import axios from 'axios';
 import HospitalityLayout from '../../Layouts/HospitalityLayout.vue';
 import { appUrl } from '../../utils/url';
@@ -222,6 +311,9 @@ const props = defineProps({
     canMultiStation: Boolean,
 });
 
+const page = usePage();
+const currencyCode = computed(() => page.props.auth?.tenant?.currency_code || 'UGX');
+
 const activeTab = ref('menu');
 const tabs = [
     { key: 'menu', label: 'Menu Items' },
@@ -231,9 +323,74 @@ const tabs = [
 ];
 
 const itemForm = reactive({ name: '', category_id: '', price_ugx: '', station: 'kitchen', modifier_group_ids: [], image: null });
-const modForm = reactive({ name: '', min_selections: 0, max_selections: 1, options: [{ name: '', extra_price: 0 }] });
+const modForm = reactive({ name: '', min_selections: 0, max_selections: 10, options: [{ name: '', extra_price: 0 }] });
 const ingForm = reactive({ name: '', unit: 'g', stock_qty: 0 });
 const recipeForm = reactive({ menu_item_id: '', ingredient_id: '', quantity_required: '' });
+const optionPriceEdits = reactive({});
+const newOptionForms = reactive({});
+const savedModifierItemId = ref(null);
+
+const syncGroupState = (groups) => {
+    for (const g of groups || []) {
+        if (!newOptionForms[g.id]) {
+            newOptionForms[g.id] = { name: '', extra_price: 0 };
+        }
+        for (const o of g.modifiers || []) {
+            optionPriceEdits[o.id] = Number(o.extra_price || 0);
+        }
+    }
+};
+watch(() => props.modifierGroups, (val) => syncGroupState(val), { immediate: true, deep: true });
+
+const hasModifierGroup = (menuItem, groupId) => {
+    return (menuItem.modifier_groups || []).some(g => g.id === groupId);
+};
+
+const toggleItemModifierGroup = async (menuItem, groupId) => {
+    const currentIds = (menuItem.modifier_groups || []).map(g => g.id);
+    const nextIds = currentIds.includes(groupId)
+        ? currentIds.filter(id => id !== groupId)
+        : [...currentIds, groupId];
+
+    const { data } = await axios.patch(appUrl(`/restaurant/menu-items/${menuItem.id}/modifier-groups`), {
+        modifier_group_ids: nextIds,
+    });
+    menuItem.modifier_groups = data.menu_item?.modifier_groups || [];
+    savedModifierItemId.value = menuItem.id;
+    setTimeout(() => {
+        if (savedModifierItemId.value === menuItem.id) savedModifierItemId.value = null;
+    }, 2000);
+};
+
+const addOptionToGroup = async (group) => {
+    const draft = newOptionForms[group.id];
+    if (!draft || !draft.name?.trim()) return;
+    const { data } = await axios.post(appUrl(`/restaurant/modifier-groups/${group.id}/options`), {
+        name: draft.name.trim(),
+        extra_price: Number(draft.extra_price || 0),
+    });
+    if (data.modifier) {
+        group.modifiers = group.modifiers || [];
+        group.modifiers.push(data.modifier);
+        optionPriceEdits[data.modifier.id] = Number(data.modifier.extra_price || 0);
+    }
+    draft.name = '';
+    draft.extra_price = 0;
+};
+
+const saveOptionPrice = async (option) => {
+    const { data } = await axios.patch(appUrl(`/restaurant/modifiers/${option.id}`), {
+        extra_price: Number(optionPriceEdits[option.id] || 0),
+    });
+    if (data.modifier) {
+        option.extra_price = data.modifier.extra_price;
+    }
+};
+
+const deleteOption = async (group, option) => {
+    await axios.delete(appUrl(`/restaurant/modifiers/${option.id}`));
+    group.modifiers = (group.modifiers || []).filter(o => o.id !== option.id);
+};
 
 const printerForms = reactive({
     kitchen: { printer_name: 'Kitchen Thermal', printer_ip: '', printer_port: 9100, is_active: true },
@@ -309,7 +466,7 @@ const changeStation = async (item, station) => {
     await axios.patch(appUrl(`/restaurant/menu-items/${item.id}/station`), { station });
     item.station = station;
 };
-const submitModifierGroup = () => router.post(appUrl('/restaurant/modifier-groups'), modForm, { onSuccess: () => { modForm.name = ''; modForm.options = [{ name: '', extra_price: 0 }]; } });
+const submitModifierGroup = () => router.post(appUrl('/restaurant/modifier-groups'), modForm, { onSuccess: () => { modForm.name = ''; modForm.min_selections = 0; modForm.max_selections = 10; modForm.options = [{ name: '', extra_price: 0 }]; } });
 const submitIngredient = () => router.post(appUrl('/restaurant/ingredients'), ingForm, { onSuccess: () => { ingForm.name = ''; ingForm.stock_qty = 0; } });
 const submitRecipe = () => router.post(appUrl('/restaurant/recipes'), recipeForm, { onSuccess: () => { recipeForm.quantity_required = ''; } });
 const savePrinter = (st) => router.post(appUrl('/restaurant/station-printers'), { station: st, ...printerForms[st] });

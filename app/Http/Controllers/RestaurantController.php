@@ -24,6 +24,8 @@ use App\Models\StationPrinter;
 use App\Services\EscPosService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
+use Illuminate\Validation\Rule;
 use Inertia\Inertia;
 
 class RestaurantController extends Controller
@@ -111,6 +113,7 @@ class RestaurantController extends Controller
             'areas' => $areas,
             'categories' => $categories,
             'menuItems' => $menuItems,
+            'modifierGroups' => MenuModifierGroup::with('modifiers')->orderBy('name')->get(),
             'checkedInRooms' => $checkedInRooms,
         ]);
     }
@@ -328,6 +331,10 @@ class RestaurantController extends Controller
             'items.*.quantity' => 'required|integer|min:1|max:100',
             'items.*.seat_number' => 'nullable|integer|min:1|max:30',
             'items.*.modifiers' => 'nullable|array',
+            'items.*.modifiers.*.id' => 'nullable|integer',
+            'items.*.modifiers.*.name' => 'required_with:items.*.modifiers|string|max:100',
+            'items.*.modifiers.*.extra_price' => 'nullable|numeric|min:0',
+            'items.*.modifiers.*.quantity' => 'nullable|integer|min:1|max:50',
             'items.*.special_notes' => 'nullable|string|max:255',
         ]);
 
@@ -363,8 +370,34 @@ class RestaurantController extends Controller
 
             foreach ($request->items as $line) {
                 $menuItem = MenuItem::with(['category', 'recipes.ingredient'])->findOrFail($line['menu_item_id']);
-                $modifiers = $line['modifiers'] ?? [];
-                $modifiersTotal = collect($modifiers)->sum(fn ($m) => (float) ($m['extra_price'] ?? 0));
+                $rawModifiers = $line['modifiers'] ?? [];
+                $modIds = collect($rawModifiers)->pluck('id')->filter()->values();
+                $dbModifiersById = $modIds->isNotEmpty()
+                    ? MenuModifier::where('tenant_id', $tenant->id)->whereIn('id', $modIds)->get()->keyBy('id')
+                    : collect();
+
+                $modifiers = [];
+                foreach ($rawModifiers as $m) {
+                    $qty = max(1, (int) ($m['quantity'] ?? 1));
+                    $modId = !empty($m['id']) ? (int) $m['id'] : null;
+                    if (array_key_exists('extra_price', $m) && $m['extra_price'] !== null && $m['extra_price'] !== '') {
+                        $unitPrice = round(max(0.0, (float) $m['extra_price']), 2);
+                    } elseif ($modId && $dbModifiersById->has($modId)) {
+                        $unitPrice = round((float) $dbModifiersById->get($modId)->extra_price, 2);
+                    } else {
+                        $unitPrice = 0.0;
+                    }
+
+                    $modifiers[] = [
+                        'id' => $modId,
+                        'name' => trim((string) ($m['name'] ?? '')),
+                        'extra_price' => $unitPrice,
+                        'quantity' => $qty,
+                        'total_price' => round($unitPrice * $qty, 2),
+                    ];
+                }
+
+                $modifiersTotal = round(collect($modifiers)->sum('total_price'), 2);
                 $catName = mb_strtolower(trim($menuItem->category?->name ?? ''));
                 $isFoodCategory = str_contains($catName, 'food') || str_contains($catName, 'meal') || str_contains($catName, 'kitchen');
                 $skipKitchen = $isFoodCategory ? false : ($directOnly || $menuItem->station === 'bar');
@@ -387,7 +420,9 @@ class RestaurantController extends Controller
                     $itemsByStation[$station][] = [
                         'order_item' => $orderItem,
                         'menu_item' => $menuItem,
-                        'modifiers_summary' => collect($modifiers)->pluck('name')->implode(', '),
+                        'modifiers_summary' => collect($modifiers)
+                            ->map(fn ($m) => "{$m['quantity']}x {$m['name']}")
+                            ->implode(', '),
                     ];
                 }
 
@@ -697,6 +732,16 @@ class RestaurantController extends Controller
         ]);
 
         foreach ($order->items as $orderItem) {
+            $qty = max(1, (int) $orderItem->quantity);
+            $unitWithAddons = round((float) $orderItem->unit_price + (float) $orderItem->modifiers_total, 2);
+            $lineTotal = round($unitWithAddons * $qty, 2);
+
+            $addonsLabel = collect($orderItem->modifiers ?? [])
+                ->map(fn ($m) => max(1, (int) ($m['quantity'] ?? 1)) . 'x ' . ($m['name'] ?? ''))
+                ->filter()
+                ->implode(', ');
+            $portionLabel = $addonsLabel !== '' ? Str::limit($addonsLabel, 47, '...') : null;
+
             if ($orderItem->menuItem) {
                 $product = $this->syncMenuItemToProduct($orderItem->menuItem);
             } else {
@@ -707,7 +752,7 @@ class RestaurantController extends Controller
                         'sold_by' => 'unit',
                         'base_unit' => 'pcs',
                         'sku' => 'MENU-' . strtoupper(substr(md5($orderItem->item_name), 0, 8)),
-                        'price' => $orderItem->unit_price_ugx,
+                        'price' => $unitWithAddons,
                         'cost' => 0,
                         'quantity' => 0,
                         'low_stock_threshold' => 0,
@@ -719,11 +764,11 @@ class RestaurantController extends Controller
             SaleItem::create([
                 'sale_id' => $sale->id,
                 'product_id' => $product->id,
-                'quantity' => $orderItem->qty,
+                'quantity' => $qty,
                 'unit_label' => 'pcs',
-                'portion_label' => null,
-                'price' => $orderItem->unit_price_ugx,
-                'total' => $orderItem->line_total_ugx,
+                'portion_label' => $portionLabel,
+                'price' => $unitWithAddons,
+                'total' => $lineTotal,
             ]);
         }
     }
@@ -771,6 +816,92 @@ class RestaurantController extends Controller
         }
 
         return back()->with('success', 'Modifier group saved.');
+    }
+
+    public function syncMenuItemModifierGroups(Request $request, MenuItem $menuItem)
+    {
+        $tenantId = auth()->user()->tenant_id;
+        if ($menuItem->tenant_id !== $tenantId) {
+            abort(403);
+        }
+
+        $data = $request->validate([
+            'modifier_group_ids' => 'nullable|array',
+            'modifier_group_ids.*' => [
+                'integer',
+                Rule::exists('menu_modifier_groups', 'id')->where('tenant_id', $tenantId),
+            ],
+        ]);
+
+        $menuItem->modifierGroups()->sync($data['modifier_group_ids'] ?? []);
+
+        return response()->json([
+            'menu_item' => $menuItem->fresh(['category', 'modifierGroups.modifiers']),
+        ]);
+    }
+
+    public function storeModifierOption(Request $request, MenuModifierGroup $group)
+    {
+        $tenantId = auth()->user()->tenant_id;
+        if ($group->tenant_id !== $tenantId) {
+            abort(403);
+        }
+
+        $data = $request->validate([
+            'name' => 'required|string|max:100',
+            'extra_price' => 'required|numeric|min:0',
+        ]);
+
+        $modifier = MenuModifier::create([
+            'tenant_id' => $tenantId,
+            'group_id' => $group->id,
+            'name' => trim($data['name']),
+            'extra_price' => round((float) $data['extra_price'], 2),
+        ]);
+
+        if ($request->expectsJson()) {
+            return response()->json(['modifier' => $modifier]);
+        }
+
+        return back()->with('success', 'Add-on option saved.');
+    }
+
+    public function updateModifierOption(Request $request, MenuModifier $modifier)
+    {
+        if ($modifier->tenant_id !== auth()->user()->tenant_id) {
+            abort(403);
+        }
+
+        $data = $request->validate([
+            'name' => 'nullable|string|max:100',
+            'extra_price' => 'required|numeric|min:0',
+        ]);
+
+        $modifier->update([
+            'name' => !empty($data['name']) ? trim($data['name']) : $modifier->name,
+            'extra_price' => round((float) $data['extra_price'], 2),
+        ]);
+
+        if ($request->expectsJson()) {
+            return response()->json(['modifier' => $modifier->fresh()]);
+        }
+
+        return back()->with('success', 'Add-on option updated.');
+    }
+
+    public function destroyModifierOption(Request $request, MenuModifier $modifier)
+    {
+        if ($modifier->tenant_id !== auth()->user()->tenant_id) {
+            abort(403);
+        }
+
+        $modifier->delete();
+
+        if ($request->expectsJson()) {
+            return response()->json(['deleted' => true]);
+        }
+
+        return back()->with('success', 'Add-on option removed.');
     }
 
     public function storeIngredient(Request $request)

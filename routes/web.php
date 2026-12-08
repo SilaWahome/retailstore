@@ -263,7 +263,11 @@ Route::middleware(['auth', CheckSubscription::class])->group(function () {
             Route::post('/menu-items', [RestaurantController::class, 'storeMenuItem'])->name('menu-items.store');
             Route::post('/menu-items/{menuItem}/image', [RestaurantController::class, 'updateMenuItemImage'])->name('menu-items.image');
             Route::patch('/menu-items/{menuItem}/station', [RestaurantController::class, 'updateMenuItemStation'])->name('menu-items.station');
+            Route::patch('/menu-items/{menuItem}/modifier-groups', [RestaurantController::class, 'syncMenuItemModifierGroups'])->name('menu-items.modifier-groups');
             Route::post('/modifier-groups', [RestaurantController::class, 'storeModifierGroup'])->name('modifier-groups.store');
+            Route::post('/modifier-groups/{group}/options', [RestaurantController::class, 'storeModifierOption'])->name('modifier-groups.options.store');
+            Route::patch('/modifiers/{modifier}', [RestaurantController::class, 'updateModifierOption'])->name('modifiers.update');
+            Route::delete('/modifiers/{modifier}', [RestaurantController::class, 'destroyModifierOption'])->name('modifiers.destroy');
             Route::post('/station-printers', [RestaurantController::class, 'saveStationPrinter'])->name('station-printers.save');
 
             Route::middleware('feature:recipe_bom')->group(function () {

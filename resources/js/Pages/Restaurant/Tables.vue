@@ -211,13 +211,23 @@
                                 </div>
                                 <div class="mt-3 space-y-2">
                                     <div class="font-extrabold text-slate-900 text-sm">{{ formatUgx(item.price_ugx) }}</div>
-                                    <button
-                                        type="button"
-                                        @click="handleMenuItemClick(item)"
-                                        class="w-full min-h-[38px] py-1.5 px-3 rounded-full bg-brand-primary text-white font-extrabold text-xs tracking-wide shadow-sm hover:opacity-90 active:scale-95 touch-manipulation transition"
-                                    >
-                                        + ADD
-                                    </button>
+                                    <div class="flex gap-1.5">
+                                        <button
+                                            type="button"
+                                            @click="handleMenuItemClick(item)"
+                                            class="flex-1 min-h-[38px] py-1.5 px-3 rounded-full bg-brand-primary text-white font-extrabold text-xs tracking-wide shadow-sm hover:opacity-90 active:scale-95 touch-manipulation transition"
+                                        >
+                                            + ADD
+                                        </button>
+                                        <button
+                                            type="button"
+                                            @click="openAddonModal(item)"
+                                            class="min-h-[38px] py-1.5 px-2.5 rounded-full bg-amber-50 border border-amber-300 text-amber-800 font-bold text-[11px] hover:bg-amber-100 active:scale-95 touch-manipulation transition whitespace-nowrap"
+                                            title="Add priced kitchen add-ons (e.g. Extra Cheese) & quantity"
+                                        >
+                                            + Add-ons
+                                        </button>
+                                    </div>
                                 </div>
                             </div>
                         </div>
@@ -266,8 +276,13 @@
                                             {{ line.status }}
                                         </span>
                                     </div>
-                                    <div v-if="line.modifiers?.length" class="text-xs text-slate-500">
-                                        + {{ line.modifiers.map(m => m.name).join(', ') }}
+                                    <div v-if="line.modifiers?.length" class="text-xs text-slate-600 mt-0.5 space-y-0.5">
+                                        <div v-for="(m, mi) in line.modifiers" :key="mi">
+                                            + {{ Number(m.quantity || 1) }}x {{ m.name }}
+                                            <span v-if="Number(m.total_price ?? (Number(m.extra_price || 0) * Number(m.quantity || 1))) > 0" class="text-emerald-700 font-semibold">
+                                                (+{{ formatUgx(m.total_price ?? (Number(m.extra_price || 0) * Number(m.quantity || 1))) }})
+                                            </span>
+                                        </div>
                                     </div>
                                     <div v-if="line.special_notes" class="text-xs text-rose-600 font-semibold">
                                         Note: {{ line.special_notes }}
@@ -291,16 +306,24 @@
                             >
                                 <div class="flex-1 pr-2">
                                     <div class="font-bold text-slate-900">{{ line.quantity }}x {{ line.name }}</div>
-                                    <div v-if="line.modifiers?.length" class="text-xs text-slate-600">
-                                        + {{ line.modifiers.map(m => m.name).join(', ') }}
+                                    <div v-if="line.modifiers?.length" class="text-xs text-slate-600 mt-0.5 space-y-0.5">
+                                        <div v-for="(m, mi) in line.modifiers" :key="mi">
+                                            + {{ Number(m.quantity || 1) }}x {{ m.name }}
+                                            <span v-if="Number(m.total_price ?? (Number(m.extra_price || 0) * Number(m.quantity || 1))) > 0" class="text-emerald-700 font-semibold">
+                                                (+{{ formatUgx(m.total_price ?? (Number(m.extra_price || 0) * Number(m.quantity || 1))) }})
+                                            </span>
+                                        </div>
                                     </div>
                                     <div v-if="line.special_notes" class="text-xs text-rose-600 font-semibold">
                                         Note: {{ line.special_notes }}
                                     </div>
-                                    <div class="flex items-center gap-2.5 mt-2">
-                                        <button @click="decrementPending(idx)" class="w-9 h-9 rounded-lg bg-white border border-slate-300 text-sm font-extrabold active:scale-95 touch-manipulation">-</button>
+                                    <div class="flex items-center gap-2 mt-2 flex-wrap">
+                                        <button @click="decrementPending(idx)" class="w-8 h-8 rounded-lg bg-white border border-slate-300 text-sm font-extrabold active:scale-95 touch-manipulation">-</button>
                                         <span class="text-xs font-bold">Seat {{ line.seat_number }}</span>
-                                        <button @click="line.quantity++" class="w-9 h-9 rounded-lg bg-white border border-slate-300 text-sm font-extrabold active:scale-95 touch-manipulation">+</button>
+                                        <button @click="line.quantity++" class="w-8 h-8 rounded-lg bg-white border border-slate-300 text-sm font-extrabold active:scale-95 touch-manipulation">+</button>
+                                        <button @click="editPendingItem(idx)" type="button" class="px-2.5 h-8 rounded-lg bg-amber-50 border border-amber-300 text-amber-800 text-[11px] font-bold hover:bg-amber-100">
+                                            Edit / Add-ons
+                                        </button>
                                     </div>
                                 </div>
                                 <div class="font-bold text-slate-900 whitespace-nowrap">
@@ -380,54 +403,175 @@
             {{ printSlipText }}
         </div>
 
-        <!-- MODIFIER MODAL -->
-        <div v-if="modifierItem" class="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4">
-            <div class="bg-white rounded-2xl max-w-md w-full p-5 shadow-xl space-y-4">
-                <div class="flex justify-between items-start">
+        <!-- KITCHEN ADD-ONS & MODIFIERS NATIVE DIALOG -->
+        <dialog
+            ref="addonDialogRef"
+            aria-labelledby="addon-modal-title"
+            class="addon-modal-dialog bg-white rounded-2xl max-w-lg w-full shadow-2xl border border-slate-200 p-0 text-slate-900"
+            @close="onAddonDialogClose"
+        >
+            <div v-if="modifierItem" class="flex flex-col max-h-[90vh]">
+                <div class="p-5 border-b border-slate-200 flex justify-between items-start gap-3">
                     <div>
-                        <h3 class="font-extrabold text-lg text-slate-900">{{ modifierItem.name }}</h3>
-                        <p class="text-sm text-emerald-700 font-bold">{{ formatUgx(modifierItem.price_ugx) }}</p>
+                        <h1 id="addon-modal-title" class="font-extrabold text-lg text-slate-900 leading-tight">{{ modifierItem.name }}</h1>
+                        <p class="text-xs text-emerald-700 font-bold mt-0.5">Base Price: {{ formatUgx(modifierItem.price_ugx) }}</p>
                     </div>
-                    <button @click="modifierItem = null" class="text-slate-400 hover:text-slate-600 font-bold">✕</button>
+                    <form method="dialog" class="m-0">
+                        <button type="submit" value="cancel" class="px-2.5 py-1 rounded-lg text-slate-500 hover:bg-slate-100 font-bold text-sm cursor-pointer">✕</button>
+                    </form>
                 </div>
 
-                <div v-for="group in modifierItem.modifier_groups" :key="group.id" class="space-y-2">
-                    <div class="text-xs font-bold uppercase text-slate-500">{{ group.name }}</div>
-                    <div class="grid grid-cols-2 gap-2">
-                        <button
-                            v-for="mod in group.modifiers"
-                            :key="mod.id"
-                            @click="toggleModifier(mod)"
-                            class="p-2.5 rounded-xl border text-xs font-semibold text-left transition"
-                            :class="isModifierSelected(mod) ? 'border-emerald-600 bg-emerald-50 text-emerald-900' : 'border-slate-200 hover:bg-slate-50'"
-                        >
-                            <div>{{ mod.name }}</div>
-                            <div v-if="Number(mod.extra_price) > 0" class="text-[11px] text-emerald-700">
-                                +{{ formatUgx(mod.extra_price) }}
+                <div class="p-5 overflow-y-auto space-y-4">
+                    <!-- Menu-configured Priced Add-ons -->
+                    <div v-for="group in modalAvailableGroups" :key="group.id" class="space-y-2">
+                        <div class="text-xs font-extrabold uppercase tracking-wide text-slate-500 flex justify-between">
+                            <span>{{ group.name }}</span>
+                            <span v-if="!isGroupAttachedToModalItem(group.id)" class="text-[10px] font-semibold text-slate-400">Available Add-ons</span>
+                        </div>
+                        <div class="space-y-2">
+                            <div
+                                v-for="mod in group.modifiers"
+                                :key="mod.id"
+                                class="flex items-center justify-between gap-2 p-2.5 rounded-xl border transition"
+                                :class="modifierQty(mod.id) > 0 ? 'border-emerald-500 bg-emerald-50/70' : 'border-slate-200 bg-white'"
+                            >
+                                <div class="min-w-0">
+                                    <div class="text-xs font-bold text-slate-900 truncate">{{ mod.name }}</div>
+                                    <div class="text-[11px] font-semibold text-emerald-700">
+                                        +{{ formatUgx(mod.extra_price) }} each
+                                        <span v-if="modifierQty(mod.id) > 0" class="text-slate-600">
+                                            (Subtotal: {{ formatUgx(Number(mod.extra_price) * modifierQty(mod.id)) }})
+                                        </span>
+                                    </div>
+                                </div>
+                                <div class="flex items-center gap-1.5 shrink-0">
+                                    <button
+                                        type="button"
+                                        @click="stepModifierQty(mod, -1)"
+                                        class="w-7 h-7 rounded-lg bg-white border border-slate-300 text-xs font-extrabold hover:bg-slate-100 cursor-pointer"
+                                    >-</button>
+                                    <span class="w-6 text-center text-xs font-extrabold">{{ modifierQty(mod.id) }}</span>
+                                    <button
+                                        type="button"
+                                        @click="stepModifierQty(mod, 1)"
+                                        class="w-7 h-7 rounded-lg bg-emerald-600 text-white text-xs font-extrabold hover:bg-emerald-700 cursor-pointer"
+                                    >+</button>
+                                </div>
                             </div>
-                        </button>
+                        </div>
+                    </div>
+
+                    <!-- Custom Kitchen Add-on Allocation -->
+                    <div class="p-3.5 rounded-xl bg-amber-50/60 border border-amber-200 space-y-2.5">
+                        <div class="text-xs font-extrabold uppercase tracking-wide text-amber-900">
+                            Allocate Custom Kitchen Add-on (e.g. Extra Cheese)
+                        </div>
+                        <div class="grid grid-cols-12 gap-2 items-end">
+                            <div class="col-span-5">
+                                <label class="block text-[11px] font-bold text-slate-600 mb-1">Add-on Name</label>
+                                <input
+                                    v-model="customAddon.name"
+                                    type="text"
+                                    autofocus
+                                    placeholder="e.g. Extra Cheese"
+                                    class="w-full px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white text-xs"
+                                    @keydown.enter.prevent="addCustomAddon"
+                                />
+                            </div>
+                            <div class="col-span-3">
+                                <label class="block text-[11px] font-bold text-slate-600 mb-1">Price</label>
+                                <input
+                                    v-model.number="customAddon.extra_price"
+                                    type="number"
+                                    min="0"
+                                    step="0.01"
+                                    class="w-full px-2 py-1.5 rounded-lg border border-slate-200 bg-white text-xs"
+                                    @keydown.enter.prevent="addCustomAddon"
+                                />
+                            </div>
+                            <div class="col-span-2">
+                                <label class="block text-[11px] font-bold text-slate-600 mb-1">Qty</label>
+                                <input
+                                    v-model.number="customAddon.quantity"
+                                    type="number"
+                                    min="1"
+                                    max="50"
+                                    class="w-full px-2 py-1.5 rounded-lg border border-slate-200 bg-white text-xs"
+                                    @keydown.enter.prevent="addCustomAddon"
+                                />
+                            </div>
+                            <div class="col-span-2">
+                                <button
+                                    type="button"
+                                    @click="addCustomAddon"
+                                    class="w-full py-1.5 rounded-lg bg-amber-600 hover:bg-amber-700 text-white font-bold text-xs cursor-pointer"
+                                >+ Add</button>
+                            </div>
+                        </div>
+
+                        <div v-if="customAddonsList.length" class="space-y-1.5 pt-1">
+                            <div
+                                v-for="(ca, ci) in customAddonsList"
+                                :key="ci"
+                                class="flex items-center justify-between gap-2 bg-white px-2.5 py-1.5 rounded-lg border border-amber-200 text-xs"
+                            >
+                                <span class="font-bold text-slate-900 truncate flex-1">{{ ca.name }}</span>
+                                <input
+                                    v-model.number="ca.extra_price"
+                                    type="number"
+                                    min="0"
+                                    step="0.01"
+                                    class="w-20 px-1.5 py-0.5 rounded border border-slate-200 text-right text-xs font-semibold"
+                                />
+                                <div class="flex items-center gap-1">
+                                    <button type="button" @click="stepCustomAddonQty(ci, -1)" class="w-6 h-6 rounded border border-slate-300 font-bold">-</button>
+                                    <span class="w-5 text-center font-bold">{{ ca.quantity }}</span>
+                                    <button type="button" @click="stepCustomAddonQty(ci, 1)" class="w-6 h-6 rounded border border-slate-300 font-bold">+</button>
+                                </div>
+                                <span class="font-bold text-emerald-700 whitespace-nowrap">{{ formatUgx(Number(ca.extra_price || 0) * Number(ca.quantity || 1)) }}</span>
+                                <button type="button" @click="customAddonsList.splice(ci, 1)" class="text-rose-600 font-bold px-1">✕</button>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Dish Quantity, Seat & Kitchen Note -->
+                    <div class="grid grid-cols-3 gap-2.5">
+                        <div>
+                            <label class="block text-xs font-bold text-slate-600 mb-1">Dish Qty</label>
+                            <div class="flex items-center gap-1.5">
+                                <button type="button" @click="modalItemQty = Math.max(1, modalItemQty - 1)" class="w-8 h-9 rounded-lg border border-slate-200 font-extrabold">-</button>
+                                <input v-model.number="modalItemQty" type="number" min="1" max="100" class="w-full px-2 py-1.5 rounded-lg border border-slate-200 text-sm text-center font-bold" />
+                                <button type="button" @click="modalItemQty++" class="w-8 h-9 rounded-lg border border-slate-200 font-extrabold">+</button>
+                            </div>
+                        </div>
+                        <div>
+                            <label class="block text-xs font-bold text-slate-600 mb-1">Seat #</label>
+                            <input v-model.number="itemSeatNumber" type="number" min="1" class="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm" />
+                        </div>
+                        <div>
+                            <label class="block text-xs font-bold text-slate-600 mb-1">Kitchen Note</label>
+                            <input v-model="itemNotes" type="text" placeholder="e.g. No onions" class="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm" />
+                        </div>
                     </div>
                 </div>
 
-                <div class="grid grid-cols-2 gap-3">
-                    <div>
-                        <label class="block text-xs font-bold text-slate-600 mb-1">Seat #</label>
-                        <input v-model.number="itemSeatNumber" type="number" min="1" class="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm" />
+                <div class="p-4 border-t border-slate-200 bg-slate-50 flex items-center justify-between gap-3">
+                    <div class="text-xs text-slate-600">
+                        <div>Add-ons per dish: <strong>+{{ formatUgx(modalAddonsTotal) }}</strong></div>
+                        <div class="text-sm font-extrabold text-slate-900">
+                            Line Total: {{ formatUgx((Number(modifierItem.price_ugx) + modalAddonsTotal) * Math.max(1, Number(modalItemQty || 1))) }}
+                        </div>
                     </div>
-                    <div>
-                        <label class="block text-xs font-bold text-slate-600 mb-1">Kitchen Note</label>
-                        <input v-model="itemNotes" type="text" placeholder="e.g. No onions" class="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm" />
-                    </div>
+                    <button
+                        type="button"
+                        @click="confirmModifierItem"
+                        class="px-5 py-3 rounded-xl bg-emerald-600 text-white font-bold text-sm hover:bg-emerald-700 cursor-pointer whitespace-nowrap"
+                    >
+                        {{ editingPendingIndex !== null ? 'Save Item Changes' : 'Add to Ticket' }}
+                    </button>
                 </div>
-
-                <button
-                    @click="confirmModifierItem"
-                    class="w-full py-3 rounded-xl bg-emerald-600 text-white font-bold text-sm hover:bg-emerald-700"
-                >
-                    Add to Ticket
-                </button>
             </div>
-        </div>
+        </dialog>
 
         <!-- SETTLE / CHARGE TO ROOM MODAL -->
         <div v-if="showSettleModal && activeOrder" class="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4">
@@ -639,7 +783,17 @@
                             </thead>
                             <tbody>
                                 <tr v-for="i in (receiptModalOrder.items || [])" :key="i.id" class="border-b border-slate-100">
-                                    <td class="py-1 font-semibold">{{ i.item_name }}</td>
+                                    <td class="py-1 font-semibold">
+                                        <div>{{ i.item_name }}</div>
+                                        <div v-if="i.modifiers?.length" class="text-[10px] font-normal text-slate-600">
+                                            <span v-for="(m, mi) in i.modifiers" :key="mi" class="block">
+                                                + {{ Number(m.quantity || 1) }}x {{ m.name }}
+                                                <template v-if="Number(m.total_price ?? (Number(m.extra_price || 0) * Number(m.quantity || 1))) > 0">
+                                                    (+{{ formatUgx(m.total_price ?? (Number(m.extra_price || 0) * Number(m.quantity || 1))) }})
+                                                </template>
+                                            </span>
+                                        </div>
+                                    </td>
                                     <td class="text-center py-1">{{ i.quantity }}</td>
                                     <td class="text-right py-1">{{ formatUgx((Number(i.unit_price) + Number(i.modifiers_total || 0)) * Number(i.quantity)) }}</td>
                                 </tr>
@@ -673,7 +827,7 @@
 </template>
 
 <script setup>
-import { ref, computed } from 'vue';
+import { ref, computed, nextTick } from 'vue';
 import { router, usePage } from '@inertiajs/vue3';
 import axios from 'axios';
 import HospitalityLayout from '../../Layouts/HospitalityLayout.vue';
@@ -685,11 +839,13 @@ const props = defineProps({
     areas: Array,
     categories: Array,
     menuItems: Array,
+    modifierGroups: Array,
     checkedInRooms: Array,
 });
 
 const page = usePage();
 const user = computed(() => page.props.auth?.user);
+const currencyCode = computed(() => page.props.auth?.tenant?.currency_code || 'UGX');
 const taxRate = computed(() => Number(page.props.auth?.tenant?.tax_rate || 0));
 const isAdminOrManager = computed(() => ['admin', 'manager', 'superadmin'].includes(user.value?.role));
 
@@ -707,9 +863,14 @@ const printSlipText = ref('');
 const receiptModalOrder = ref(null);
 const printerStage = ref('complete');
 
-// Modals
+// Add-on / Modifier Dialog State
+const addonDialogRef = ref(null);
 const modifierItem = ref(null);
+const editingPendingIndex = ref(null);
 const selectedModifiers = ref([]);
+const customAddonsList = ref([]);
+const customAddon = ref({ name: '', extra_price: 0, quantity: 1 });
+const modalItemQty = ref(1);
 const itemSeatNumber = ref(1);
 const itemNotes = ref('');
 
@@ -732,7 +893,7 @@ const newArea = ref({
 const showTableModal = ref(false);
 const newTable = ref({ area_id: props.areas?.[0]?.id || '', table_number: '', seating_capacity: 4, shape: 'square', has_floral: false });
 
-const formatUgx = (val) => 'UGX ' + Math.round(Number(val || 0)).toLocaleString();
+const formatUgx = (val) => `${currencyCode.value} ${Math.round(Number(val || 0)).toLocaleString()}`;
 
 const categoryIcon = (name) => {
     const n = (name || '').toLowerCase();
@@ -774,39 +935,182 @@ const openTable = (table) => {
     pendingCart.value = [];
 };
 
-const handleMenuItemClick = (item) => {
-    if (item.modifier_groups && item.modifier_groups.length > 0) {
-        modifierItem.value = item;
+const attachedGroupIds = computed(() => (modifierItem.value?.modifier_groups || []).map(g => g.id));
+const isGroupAttachedToModalItem = (groupId) => attachedGroupIds.value.includes(groupId);
+const modalAvailableGroups = computed(() => {
+    const attached = modifierItem.value?.modifier_groups || [];
+    const others = (props.modifierGroups || []).filter(g => !attachedGroupIds.value.includes(g.id));
+    return [...attached, ...others];
+});
+
+const modalAddonsTotal = computed(() => {
+    const std = selectedModifiers.value.reduce((s, m) => s + Number(m.extra_price || 0) * Math.max(1, Number(m.quantity || 1)), 0);
+    const cst = customAddonsList.value.reduce((s, m) => s + Number(m.extra_price || 0) * Math.max(1, Number(m.quantity || 1)), 0);
+    return Math.round((std + cst) * 100) / 100;
+});
+
+const openAddonModal = async (item, existingLine = null, pendingIdx = null) => {
+    modifierItem.value = item;
+    editingPendingIndex.value = pendingIdx;
+
+    if (existingLine) {
+        const std = [];
+        const cst = [];
+        for (const m of existingLine.modifiers || []) {
+            const normalized = {
+                id: m.id ?? null,
+                name: m.name,
+                extra_price: Number(m.extra_price || 0),
+                quantity: Math.max(1, Number(m.quantity || 1)),
+            };
+            if (normalized.id) std.push(normalized);
+            else cst.push(normalized);
+        }
+        selectedModifiers.value = std;
+        customAddonsList.value = cst;
+        modalItemQty.value = Math.max(1, Number(existingLine.quantity || 1));
+        itemSeatNumber.value = existingLine.seat_number || 1;
+        itemNotes.value = existingLine.special_notes || '';
+    } else {
         selectedModifiers.value = [];
+        customAddonsList.value = [];
+        modalItemQty.value = 1;
         itemSeatNumber.value = 1;
         itemNotes.value = '';
-    } else {
-        addPendingItem(item, [], 1, '');
+    }
+
+    customAddon.value = { name: '', extra_price: 0, quantity: 1 };
+    await nextTick();
+    if (addonDialogRef.value && !addonDialogRef.value.open) {
+        addonDialogRef.value.showModal();
     }
 };
 
-const isModifierSelected = (mod) => selectedModifiers.value.some(m => m.id === mod.id);
+const onAddonDialogClose = () => {
+    if (addonDialogRef.value) {
+        addonDialogRef.value.returnValue = '';
+    }
+    modifierItem.value = null;
+    editingPendingIndex.value = null;
+};
 
-const toggleModifier = (mod) => {
+const handleMenuItemClick = (item) => {
+    if (item.modifier_groups && item.modifier_groups.length > 0) {
+        openAddonModal(item);
+    } else {
+        addPendingItem(item, [], 1, '', 1);
+    }
+};
+
+const editPendingItem = (idx) => {
+    const line = pendingCart.value[idx];
+    if (!line) return;
+    const found = (props.menuItems || []).find(m => m.id === line.menu_item_id) || {
+        id: line.menu_item_id,
+        name: line.name,
+        price_ugx: line.unit_price,
+        modifier_groups: [],
+    };
+    openAddonModal(found, line, idx);
+};
+
+const modifierQty = (modId) => {
+    const found = selectedModifiers.value.find(m => m.id === modId);
+    return found ? Number(found.quantity || 1) : 0;
+};
+
+const stepModifierQty = (mod, delta) => {
     const idx = selectedModifiers.value.findIndex(m => m.id === mod.id);
-    if (idx >= 0) selectedModifiers.value.splice(idx, 1);
-    else selectedModifiers.value.push(mod);
+    if (idx === -1) {
+        if (delta > 0) {
+            selectedModifiers.value.push({
+                id: mod.id,
+                name: mod.name,
+                extra_price: Number(mod.extra_price || 0),
+                quantity: delta,
+            });
+        }
+        return;
+    }
+    const nextQty = Number(selectedModifiers.value[idx].quantity || 1) + delta;
+    if (nextQty <= 0) {
+        selectedModifiers.value.splice(idx, 1);
+    } else {
+        selectedModifiers.value[idx].quantity = nextQty;
+    }
+};
+
+const addCustomAddon = () => {
+    const name = customAddon.value.name?.trim();
+    if (!name) return;
+    customAddonsList.value.push({
+        id: null,
+        name,
+        extra_price: Math.max(0, Number(customAddon.value.extra_price || 0)),
+        quantity: Math.max(1, parseInt(customAddon.value.quantity || 1, 10)),
+    });
+    customAddon.value = { name: '', extra_price: 0, quantity: 1 };
+};
+
+const stepCustomAddonQty = (idx, delta) => {
+    const item = customAddonsList.value[idx];
+    if (!item) return;
+    const nextQty = Number(item.quantity || 1) + delta;
+    if (nextQty <= 0) customAddonsList.value.splice(idx, 1);
+    else item.quantity = nextQty;
+};
+
+const normalizeModifiersPayload = (list) => {
+    return (list || []).map(m => {
+        const qty = Math.max(1, parseInt(m.quantity || 1, 10));
+        const unitPrice = Math.max(0, Number(m.extra_price || 0));
+        return {
+            id: m.id ?? null,
+            name: m.name,
+            extra_price: unitPrice,
+            quantity: qty,
+            total_price: Math.round(unitPrice * qty * 100) / 100,
+        };
+    });
 };
 
 const confirmModifierItem = () => {
-    addPendingItem(modifierItem.value, [...selectedModifiers.value], itemSeatNumber.value, itemNotes.value);
-    modifierItem.value = null;
+    if (customAddon.value.name?.trim()) {
+        addCustomAddon();
+    }
+    const merged = normalizeModifiersPayload([
+        ...selectedModifiers.value,
+        ...customAddonsList.value,
+    ]);
+    const modTotal = merged.reduce((s, m) => s + Number(m.total_price || 0), 0);
+    const qty = Math.max(1, parseInt(modalItemQty.value || 1, 10));
+
+    if (editingPendingIndex.value !== null && pendingCart.value[editingPendingIndex.value]) {
+        pendingCart.value[editingPendingIndex.value] = {
+            ...pendingCart.value[editingPendingIndex.value],
+            modifiers: merged,
+            modifiers_total: modTotal,
+            quantity: qty,
+            seat_number: itemSeatNumber.value || 1,
+            special_notes: itemNotes.value || '',
+        };
+    } else {
+        addPendingItem(modifierItem.value, merged, itemSeatNumber.value, itemNotes.value, qty);
+    }
+
+    addonDialogRef.value?.close('confirm');
 };
 
-const addPendingItem = (item, modifiers, seatNumber, notes) => {
-    const modTotal = modifiers.reduce((s, m) => s + Number(m.extra_price || 0), 0);
+const addPendingItem = (item, modifiers, seatNumber, notes, qty = 1) => {
+    const normalized = normalizeModifiersPayload(modifiers);
+    const modTotal = normalized.reduce((s, m) => s + Number(m.total_price || 0), 0);
     pendingCart.value.push({
         menu_item_id: item.id,
         name: item.name,
         unit_price: Number(item.price_ugx),
         modifiers_total: modTotal,
-        modifiers: modifiers.map(m => ({ id: m.id, name: m.name, extra_price: Number(m.extra_price || 0) })),
-        quantity: 1,
+        modifiers: normalized,
+        quantity: Math.max(1, parseInt(qty || 1, 10)),
         seat_number: seatNumber || 1,
         special_notes: notes || '',
     });
@@ -866,8 +1170,13 @@ const printReceiptIframe = (order) => {
     const itemsRows = (order.items || []).map(i => {
         const unit = Number(i.unit_price) + Number(i.modifiers_total || 0);
         const lineTotal = unit * Number(i.quantity);
+        const addonsHtml = (i.modifiers || []).map(m => {
+            const mQty = Number(m.quantity || 1);
+            const mTot = Number(m.total_price ?? (Number(m.extra_price || 0) * mQty));
+            return `<div style="font-size:6.8pt;color:#444;">+ ${mQty}x ${m.name}${mTot > 0 ? ` (+${formatUgx(mTot)})` : ''}</div>`;
+        }).join('');
         return `<tr style="border-bottom:1px solid #eee;">
-            <td style="padding:3px 0;"><strong>${i.item_name}</strong></td>
+            <td style="padding:3px 0;"><strong>${i.item_name}</strong>${addonsHtml}</td>
             <td style="text-align:center;padding:3px 0;">${i.quantity}</td>
             <td style="text-align:right;padding:3px 0;">${formatUgx(unit)}</td>
             <td style="text-align:right;padding:3px 0;">${formatUgx(lineTotal)}</td>
@@ -987,4 +1296,21 @@ const createTable = () => {
     });
 };
 </script>
+
+<style scoped>
+dialog.addon-modal-dialog {
+    margin: auto;
+}
+
+dialog.addon-modal-dialog:modal {
+    overscroll-behavior: contain;
+}
+
+dialog.addon-modal-dialog::backdrop {
+    overflow: hidden;
+    overscroll-behavior: contain;
+    background-color: rgba(15, 23, 42, 0.62);
+    backdrop-filter: blur(4px);
+}
+</style>
 

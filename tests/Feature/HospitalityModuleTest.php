@@ -185,5 +185,114 @@ class HospitalityModuleTest extends TestCase
         $res->assertSessionHasErrors('room_limit');
         $this->assertEquals(15, Room::count());
     }
+
+    public function test_kitchen_priced_addons_with_quantities_kot_and_sale_settlement(): void
+    {
+        $restaurantPlan = SubscriptionPlan::where('slug', 'restaurant-only')->firstOrFail();
+        $tenant = Tenant::create([
+            'name' => 'Pizza House',
+            'country_code' => 'UG',
+            'business_type' => 'restaurant',
+            'current_plan_id' => $restaurantPlan->id,
+            'subscription_status' => 'active',
+        ]);
+
+        \App\Models\Currency::create([
+            'tenant_id' => $tenant->id,
+            'code' => 'UGX',
+            'symbol' => 'USh',
+            'exchange_rate' => 1.0,
+            'is_base' => true,
+        ]);
+
+        $admin = User::create([
+            'tenant_id' => $tenant->id,
+            'name' => 'Chef Admin',
+            'email' => 'chef@pizzahouse.test',
+            'password' => 'password',
+            'role' => 'admin',
+        ]);
+        $this->actingAs($admin);
+
+        $area = DiningArea::create(['tenant_id' => $tenant->id, 'name' => 'Main Dining']);
+        $table = DiningTable::create(['tenant_id' => $tenant->id, 'area_id' => $area->id, 'table_number' => 'P1']);
+
+        // 1. Create Pizza Add-ons group with Extra Cheese @ 3000, add Olives @ 2000, update Extra Cheese -> 3500
+        $this->post('/restaurant/modifier-groups', [
+            'name' => 'Pizza Add-ons',
+            'min_selections' => 0,
+            'max_selections' => 10,
+            'options' => [
+                ['name' => 'Extra Cheese', 'extra_price' => 3000],
+            ],
+        ])->assertRedirect();
+
+        $group = \App\Models\MenuModifierGroup::where('tenant_id', $tenant->id)->firstOrFail();
+        $extraCheese = \App\Models\MenuModifier::where('group_id', $group->id)->where('name', 'Extra Cheese')->firstOrFail();
+
+        $this->postJson("/restaurant/modifier-groups/{$group->id}/options", [
+            'name' => 'Olives',
+            'extra_price' => 2000,
+        ])->assertOk();
+
+        $this->patchJson("/restaurant/modifiers/{$extraCheese->id}", [
+            'extra_price' => 3500,
+        ])->assertOk();
+        $this->assertEquals(3500.0, (float) $extraCheese->fresh()->extra_price);
+
+        $pizza = MenuItem::create([
+            'tenant_id' => $tenant->id,
+            'name' => 'Margherita Pizza',
+            'price_ugx' => 25000,
+            'station' => 'kitchen',
+        ]);
+
+        // Link modifier group to existing Pizza item
+        $this->patchJson("/restaurant/menu-items/{$pizza->id}/modifier-groups", [
+            'modifier_group_ids' => [$group->id],
+        ])->assertOk();
+        $this->assertTrue($pizza->fresh()->modifierGroups->contains('id', $group->id));
+
+        // 2. Fire 1x Pizza with 2x Extra Cheese (7000) + 1x Custom Extra Sauce (1500) = 33,500
+        $fireRes = $this->postJson('/restaurant/orders/fire', [
+            'table_id' => $table->id,
+            'items' => [
+                [
+                    'menu_item_id' => $pizza->id,
+                    'quantity' => 1,
+                    'seat_number' => 1,
+                    'modifiers' => [
+                        ['id' => $extraCheese->id, 'name' => 'Extra Cheese', 'quantity' => 2],
+                        ['id' => null, 'name' => 'Extra Sauce', 'extra_price' => 1500, 'quantity' => 1],
+                    ],
+                ],
+            ],
+        ]);
+        $fireRes->assertOk();
+        $orderId = $fireRes->json('order.id');
+
+        $orderItem = \App\Models\RestaurantOrderItem::where('order_id', $orderId)->firstOrFail();
+        $this->assertEquals(8500.0, (float) $orderItem->modifiers_total);
+        $this->assertEquals(33500.0, (float) $fireRes->json('order.subtotal_ugx'));
+
+        $ticketItem = \App\Models\KitchenTicketItem::where('order_item_id', $orderItem->id)->firstOrFail();
+        $this->assertStringContainsString('2x Extra Cheese', (string) $ticketItem->modifiers_summary);
+        $this->assertStringContainsString('1x Extra Sauce', (string) $ticketItem->modifiers_summary);
+
+        // 3. Settle order & confirm Sale + SaleItem reflect Pizza + add-ons total
+        $this->postJson("/restaurant/orders/{$orderId}/settle", [
+            'payment_method' => 'cash',
+            'paid_amount_ugx' => 33500,
+            'release_table' => true,
+        ])->assertOk();
+
+        $sale = \App\Models\Sale::where('tenant_id', $tenant->id)->latest('id')->firstOrFail();
+        $this->assertEquals(33500.0, (float) $sale->total);
+
+        $saleItem = \App\Models\SaleItem::where('sale_id', $sale->id)->firstOrFail();
+        $this->assertEquals(1.0, (float) $saleItem->quantity);
+        $this->assertEquals(33500.0, (float) $saleItem->price);
+        $this->assertEquals(33500.0, (float) $saleItem->total);
+    }
 }
 
