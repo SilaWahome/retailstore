@@ -144,7 +144,7 @@
                         <th>Time</th>
                         <th>Payment</th>
                         <th>Total</th>
-                        @if(auth()->user()->role === 'admin')
+                        @if(in_array(auth()->user()->role, ['admin', 'manager'], true))
                             <th>Action</th>
                         @endif
                     </tr>
@@ -169,22 +169,24 @@
                                     {{ $baseCurrency->symbol }}{{ number_format($sale->total, 2) }}
                                 </strong>
                             </td>
-                            @if(auth()->user()->role === 'admin')
+                            @if(in_array(auth()->user()->role, ['admin', 'manager'], true))
                                 <td>
                                     <div style="display: flex; gap: 0.35rem; align-items: center;">
                                         <a href="{{ route('pos', ['edit_sale' => $sale->id]) }}" class="btn-secondary" style="padding: 0.2rem 0.45rem; font-size: 0.72rem; text-decoration: none; color: #f59e0b; border-color: rgba(245, 158, 11, 0.4); display: inline-flex; align-items: center; gap: 0.2rem;">
                                             ✏️ Edit
                                         </a>
-                                        <button type="button" class="btn-secondary" onclick="openSoftDeleteModal({{ $sale->id }}, '{{ $baseCurrency->symbol }}{{ number_format($sale->total, 2) }}', '{{ addslashes($sale->customer_name ?: 'Walk-in Customer') }}', '{{ $sale->created_at->format('Y-m-d H:i') }}')" style="padding: 0.2rem 0.45rem; font-size: 0.72rem; color: #ef4444; border-color: rgba(239, 68, 68, 0.4); display: inline-flex; align-items: center; gap: 0.2rem; cursor: pointer;" title="Soft delete transaction with audit authentication">
-                                            🗑️ Delete
-                                        </button>
+                                        @if(auth()->user()->role === 'admin')
+                                            <button type="button" class="btn-secondary" onclick="openSoftDeleteModal({{ $sale->id }}, '{{ $baseCurrency->symbol }}{{ number_format($sale->total, 2) }}', '{{ addslashes($sale->customer_name ?: 'Walk-in Customer') }}', '{{ $sale->created_at->format('Y-m-d H:i') }}')" style="padding: 0.2rem 0.45rem; font-size: 0.72rem; color: #ef4444; border-color: rgba(239, 68, 68, 0.4); display: inline-flex; align-items: center; gap: 0.2rem; cursor: pointer;" title="Soft delete transaction with audit authentication">
+                                                🗑️ Delete
+                                            </button>
+                                        @endif
                                     </div>
                                 </td>
                             @endif
                         </tr>
                     @empty
                         <tr>
-                            <td colspan="{{ auth()->user()->role === 'admin' ? 5 : 4 }}" style="text-align: center; color: var(--text-muted); padding: 2rem;">You haven't logged any sales today yet.</td>
+                            <td colspan="{{ in_array(auth()->user()->role, ['admin', 'manager'], true) ? 5 : 4 }}" style="text-align: center; color: var(--text-muted); padding: 2rem;">You haven't logged any sales today yet.</td>
                         </tr>
                     @endforelse
                 </tbody>

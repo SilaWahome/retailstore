@@ -92,7 +92,7 @@ Route::middleware(['auth', CheckSubscription::class])->group(function () {
     // POS routes (Cashier & Staff — dynamic redirect for Restaurant/Hotel)
     Route::get('/pos', function (\Illuminate\Http\Request $request) {
         $tenant = auth()->user()->tenant;
-        if ($tenant && $tenant->isRestaurantOrHotel()) {
+        if ($tenant && $tenant->isRestaurantOrHotel() && !$request->filled('edit_sale')) {
             return redirect()->route('restaurant.tables');
         }
         return app(POSController::class)->index($request);

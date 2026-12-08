@@ -38,13 +38,15 @@ class POSController extends Controller
         $editingSaleData = null;
 
         if ($request->filled('edit_sale')) {
-            if (auth()->user()->role !== 'admin') {
-                abort(403, 'Only administrators can edit sales.');
+            if (!in_array(auth()->user()->role, ['admin', 'manager'], true)) {
+                abort(403, 'Only administrators or managers can edit sales.');
             }
 
             $editingSale = Sale::where('tenant_id', $tenantId)
                 ->with('items.product')
                 ->find($request->edit_sale);
+
+            $isHospitality = $tenant && $tenant->isRestaurantOrHotel();
 
             if ($editingSale) {
                 $editingSaleData = [
@@ -57,15 +59,18 @@ class POSController extends Controller
                     'total' => (float) $editingSale->total,
                     'payment_method' => $editingSale->payment_method,
                     'amount_paid' => (float) $editingSale->amount_paid,
-                    'items' => $editingSale->items->map(function ($item) {
+                    'items' => $editingSale->items->map(function ($item) use ($isHospitality) {
+                        $restorableStock = (float) (($item->product ? $item->product->quantity : 0) + $item->quantity);
+
                         return [
-                    'product_id'    => $item->product_id,
+                            'product_id'    => $item->product_id,
                             'name'          => $item->product ? $item->product->name : 'Item #' . $item->product_id,
                             'price'         => (float) $item->price,
                             'quantity'      => (float) $item->quantity,
                             'unit_label'    => $item->unit_label ?? 'pcs',
                             'portion_label' => $item->portion_label ?? null,
-                            'stock'         => (float) (($item->product ? $item->product->quantity : 0) + $item->quantity),
+                            'portion_id'    => null,
+                            'stock'         => $isHospitality ? max(999, $restorableStock) : $restorableStock,
                             'sold_by'       => $item->product->sold_by ?? 'unit',
                         ];
                     })->toArray(),
@@ -147,11 +152,11 @@ class POSController extends Controller
 
         $isEditing = $request->filled('editing_sale_id');
 
-        if ($isEditing && auth()->user()->role !== 'admin') {
+        if ($isEditing && !in_array(auth()->user()->role, ['admin', 'manager'], true)) {
             if ($request->ajax() || $request->wantsJson() || $request->header('X-Requested-With') === 'XMLHttpRequest') {
-                return response()->json(['success' => false, 'error' => 'Only administrators can edit sales.'], 403);
+                return response()->json(['success' => false, 'error' => 'Only administrators or managers can edit sales.'], 403);
             }
-            return back()->withErrors(['error' => 'Only administrators can edit sales.']);
+            return back()->withErrors(['error' => 'Only administrators or managers can edit sales.']);
         }
 
         $cart = json_decode($request->cart, true);
@@ -171,6 +176,9 @@ class POSController extends Controller
             $activeBranchId = auth()->user()->branch_id ?? Branch::where('tenant_id', auth()->user()->tenant_id)->first()?->id;
         }
 
+        $tenant = auth()->user()->tenant;
+        $isHospitality = $tenant && $tenant->isRestaurantOrHotel();
+
         DB::beginTransaction();
         try {
             $editingSale = null;
@@ -179,18 +187,20 @@ class POSController extends Controller
                     ->with('items.product')
                     ->findOrFail($request->editing_sale_id);
 
-                // Restore stock from old sale items
-                foreach ($editingSale->items as $oldItem) {
-                    if ($oldItem->product) {
-                        $oldItem->product->increment('quantity', $oldItem->quantity);
-                        InventoryLog::create([
-                            'tenant_id' => auth()->user()->tenant_id,
-                            'branch_id' => $activeBranchId,
-                            'product_id' => $oldItem->product_id,
-                            'change_amount' => $oldItem->quantity,
-                            'type' => 'adjustment',
-                            'description' => 'Restored stock for Sale #' . $editingSale->id . ' edit/redo',
-                        ]);
+                // Restore stock from old sale items when tracking physical stock
+                if (!$isHospitality) {
+                    foreach ($editingSale->items as $oldItem) {
+                        if ($oldItem->product) {
+                            $oldItem->product->increment('quantity', $oldItem->quantity);
+                            InventoryLog::create([
+                                'tenant_id' => auth()->user()->tenant_id,
+                                'branch_id' => $activeBranchId,
+                                'product_id' => $oldItem->product_id,
+                                'change_amount' => $oldItem->quantity,
+                                'type' => 'adjustment',
+                                'description' => 'Restored stock for Sale #' . $editingSale->id . ' edit/redo',
+                            ]);
+                        }
                     }
                 }
 
@@ -206,13 +216,15 @@ class POSController extends Controller
                 $product = Product::findOrFail($item['product_id']);
 
                 $requestedQty = (float) $item['qty'];
-                if ((float) $product->quantity < $requestedQty) {
+                if (!$isHospitality && (float) $product->quantity < $requestedQty) {
                     $stockLabel = number_format((float) $product->quantity, 3) . ' ' . $product->base_unit;
                     throw new \Exception('Insufficient stock for ' . $product->name . '. Available: ' . $stockLabel);
                 }
 
-                // Use portion price if the cart item references a portion
-                $unitPrice    = (float) $product->price;
+                // Use custom hospitality line price when editing restaurant/hotel receipts, or portion/product price
+                $unitPrice    = ($isEditing && $isHospitality && isset($item['price']) && is_numeric($item['price']) && (float) $item['price'] >= 0)
+                    ? (float) $item['price']
+                    : (float) $product->price;
                 $portionLabel = $item['portion_label'] ?? null;
                 if (!empty($item['portion_id'])) {
                     $portion = ProductPortion::find($item['portion_id']);
@@ -334,8 +346,17 @@ class POSController extends Controller
                     'total'         => $data['total'],
                 ]);
 
-                // Decrement stock (decimal)
-                $product->decrement('quantity', $data['qty']);
+                // Decrement stock cleanly for tracked items (clamp at 0 for made-to-order hospitality dishes)
+                if ($isHospitality) {
+                    if ((float) $product->quantity > 0) {
+                        $deduct = min((float) $product->quantity, (float) $data['qty']);
+                        if ($deduct > 0) {
+                            $product->decrement('quantity', $deduct);
+                        }
+                    }
+                } else {
+                    $product->decrement('quantity', $data['qty']);
+                }
 
                 // Log change with unit context
                 $unitStr = number_format($data['qty'], 3) . ' ' . $data['unit_label'];
@@ -406,6 +427,13 @@ class POSController extends Controller
             DB::commit();
 
             $sale->load('items.product', 'user', 'branch');
+            $updatedProducts = [];
+            foreach ($sale->items as $saleItem) {
+                if ($saleItem->product) {
+                    $updatedProducts[$saleItem->product_id] = (float) $saleItem->product->quantity;
+                }
+            }
+
             $receiptMsg = $isEditing
                 ? 'Sale #' . $sale->id . ' updated successfully!'
                 : 'Sale #' . $sale->id . ' initiated.';
@@ -420,6 +448,7 @@ class POSController extends Controller
                     'is_mobile' => ($request->payment_method === 'mobile'),
                     'message' => $receiptMsg,
                     'sale' => $sale,
+                    'updated_products' => $updatedProducts,
                     'iotec_transaction' => $iotecTx,
                     'is_demo' => !empty($stkRes['is_demo']),
                 ]);

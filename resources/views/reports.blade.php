@@ -201,7 +201,7 @@
                             <th>Customer Name</th>
                             <th>Payment Method</th>
                             <th>Total Revenue</th>
-                            @if(auth()->user()->role === 'admin')
+                            @if(in_array(auth()->user()->role, ['admin', 'manager'], true))
                                 <th>Action</th>
                             @endif
                         </tr>
@@ -242,30 +242,34 @@
                                 <td style="font-weight: 600; color: {{ $sale->trashed() ? '#94a3b8; text-decoration: line-through;' : 'var(--primary-hover);' }}">
                                     {{ $baseCurrency->symbol }}{{ number_format($sale->total, 2) }}
                                 </td>
-                                @if(auth()->user()->role === 'admin')
+                                @if(in_array(auth()->user()->role, ['admin', 'manager'], true))
                                     <td>
                                         <div style="display: flex; gap: 0.35rem; align-items: center;">
                                             @if($sale->trashed())
-                                                <form action="{{ route('sales.restore', $sale->id) }}" method="POST" onsubmit="return confirm('Restore Sale #{{ $sale->id }} back to active transactions?');" style="margin: 0; display: inline;">
-                                                    @csrf
-                                                    <button type="submit" class="btn-secondary" style="padding: 0.2rem 0.45rem; font-size: 0.72rem; color: #34d399; border-color: rgba(52, 211, 153, 0.4); display: inline-flex; align-items: center; gap: 0.2rem; cursor: pointer;" title="Restore this soft-deleted transaction">
-                                                        ↩️ Restore
-                                                    </button>
-                                                </form>
+                                                @if(auth()->user()->role === 'admin')
+                                                    <form action="{{ route('sales.restore', $sale->id) }}" method="POST" onsubmit="return confirm('Restore Sale #{{ $sale->id }} back to active transactions?');" style="margin: 0; display: inline;">
+                                                        @csrf
+                                                        <button type="submit" class="btn-secondary" style="padding: 0.2rem 0.45rem; font-size: 0.72rem; color: #34d399; border-color: rgba(52, 211, 153, 0.4); display: inline-flex; align-items: center; gap: 0.2rem; cursor: pointer;" title="Restore this soft-deleted transaction">
+                                                            ↩️ Restore
+                                                        </button>
+                                                    </form>
+                                                @endif
                                             @else
                                                 <a href="{{ route('pos', ['edit_sale' => $sale->id]) }}" class="btn-secondary" style="padding: 0.2rem 0.45rem; font-size: 0.72rem; text-decoration: none; color: #f59e0b; border-color: rgba(245, 158, 11, 0.4); display: inline-flex; align-items: center; gap: 0.2rem;">
                                                     ✏️ Edit
                                                 </a>
-                                                <button type="button" class="btn-secondary" onclick="openSoftDeleteModal({{ $sale->id }}, '{{ $baseCurrency->symbol }}{{ number_format($sale->total, 2) }}', '{{ addslashes($sale->customer_name ?: 'Walk-in Customer') }}', '{{ $sale->created_at->format('Y-m-d H:i') }}')" style="padding: 0.2rem 0.45rem; font-size: 0.72rem; color: #ef4444; border-color: rgba(239, 68, 68, 0.4); display: inline-flex; align-items: center; gap: 0.2rem; cursor: pointer;" title="Soft delete transaction with audit authentication">
-                                                    🗑️ Delete
-                                                </button>
+                                                @if(auth()->user()->role === 'admin')
+                                                    <button type="button" class="btn-secondary" onclick="openSoftDeleteModal({{ $sale->id }}, '{{ $baseCurrency->symbol }}{{ number_format($sale->total, 2) }}', '{{ addslashes($sale->customer_name ?: 'Walk-in Customer') }}', '{{ $sale->created_at->format('Y-m-d H:i') }}')" style="padding: 0.2rem 0.45rem; font-size: 0.72rem; color: #ef4444; border-color: rgba(239, 68, 68, 0.4); display: inline-flex; align-items: center; gap: 0.2rem; cursor: pointer;" title="Soft delete transaction with audit authentication">
+                                                        🗑️ Delete
+                                                    </button>
+                                                @endif
                                             @endif
                                         </div>
                                     </td>
                                 @endif
                             </tr>
                         @empty
-                            <tr><td colspan="{{ auth()->user()->role === 'admin' ? 7 : 6 }}" style="text-align: center; color: var(--text-muted); padding: 2rem;">No sales records matching selection filters.</td></tr>
+                            <tr><td colspan="{{ in_array(auth()->user()->role, ['admin', 'manager'], true) ? 7 : 6 }}" style="text-align: center; color: var(--text-muted); padding: 2rem;">No sales records matching selection filters.</td></tr>
                         @endforelse
                     </tbody>
                     @if($sales->isNotEmpty())
@@ -273,7 +277,7 @@
                             <tr style="font-weight: 700; border-top: 2px solid var(--card-border);">
                                 <td colspan="5" style="text-align: right; padding: 1rem;">Total Sales Revenue:</td>
                                 <td style="color: var(--primary-hover); padding: 1rem;">{{ $baseCurrency->symbol }}{{ number_format($sumSales, 2) }}</td>
-                                @if(auth()->user()->role === 'admin')
+                                @if(in_array(auth()->user()->role, ['admin', 'manager'], true))
                                     <td></td>
                                 @endif
                             </tr>
@@ -333,7 +337,7 @@
                                     @else
                                         <span style="font-size: 0.75rem; color: var(--text-muted);">Fully Paid</span>
                                     @endif
-                                    @if(auth()->user()->role === 'admin')
+                                    @if(in_array(auth()->user()->role, ['admin', 'manager'], true))
                                         <a href="{{ route('pos', ['edit_sale' => $debt->id]) }}" class="btn-secondary" style="padding: 0.3rem 0.6rem; font-size: 0.75rem; text-decoration: none; color: #f59e0b; border-color: rgba(245, 158, 11, 0.4); display: inline-flex; align-items: center; gap: 0.2rem;">
                                             ✏️ Edit Sale
                                         </a>

@@ -235,7 +235,7 @@
                                 @csrf
                                 <button type="submit" class="btn-primary" style="padding: 0.3rem 0.6rem; font-size: 0.75rem; width: auto; background: var(--accent-emerald); border: none;">Settle Debt</button>
                             </form>
-                            @if(auth()->user()->role === 'admin')
+                            @if(in_array(auth()->user()->role, ['admin', 'manager'], true))
                                 <a href="{{ route('pos', ['edit_sale' => $debtSale->id]) }}" class="btn-secondary" style="padding: 0.3rem 0.6rem; font-size: 0.75rem; text-decoration: none; color: #f59e0b; border-color: rgba(245, 158, 11, 0.4); display: inline-flex; align-items: center; gap: 0.2rem;">
                                     ✏️ Edit Sale
                                 </a>
@@ -268,7 +268,7 @@
                         <th>Customer</th>
                         <th>Total</th>
                         <th>Payment Method</th>
-                        @if(auth()->user()->role === 'admin')
+                        @if(in_array(auth()->user()->role, ['admin', 'manager'], true))
                             <th>Action</th>
                         @endif
                     </tr>
@@ -295,22 +295,24 @@
                                     <span class="badge badge-received">{{ strtoupper($sale->payment_method) }}</span>
                                 @endif
                             </td>
-                            @if(auth()->user()->role === 'admin')
+                            @if(in_array(auth()->user()->role, ['admin', 'manager'], true))
                                 <td>
                                     <div style="display: flex; gap: 0.35rem; align-items: center;">
                                         <a href="{{ route('pos', ['edit_sale' => $sale->id]) }}" class="btn-secondary" style="padding: 0.2rem 0.45rem; font-size: 0.72rem; text-decoration: none; color: #f59e0b; border-color: rgba(245, 158, 11, 0.4); display: inline-flex; align-items: center; gap: 0.2rem;">
                                             ✏️ Edit
                                         </a>
-                                        <button type="button" class="btn-secondary" onclick="openSoftDeleteModal({{ $sale->id }}, '{{ $baseCurrency->symbol }}{{ number_format($sale->total, 2) }}', '{{ addslashes($sale->customer_name ?: 'Walk-in Customer') }}', '{{ $sale->created_at->format('Y-m-d H:i') }}')" style="padding: 0.2rem 0.45rem; font-size: 0.72rem; color: #ef4444; border-color: rgba(239, 68, 68, 0.4); display: inline-flex; align-items: center; gap: 0.2rem; cursor: pointer;" title="Soft delete transaction with audit authentication">
-                                            🗑️ Delete
-                                        </button>
+                                        @if(auth()->user()->role === 'admin')
+                                            <button type="button" class="btn-secondary" onclick="openSoftDeleteModal({{ $sale->id }}, '{{ $baseCurrency->symbol }}{{ number_format($sale->total, 2) }}', '{{ addslashes($sale->customer_name ?: 'Walk-in Customer') }}', '{{ $sale->created_at->format('Y-m-d H:i') }}')" style="padding: 0.2rem 0.45rem; font-size: 0.72rem; color: #ef4444; border-color: rgba(239, 68, 68, 0.4); display: inline-flex; align-items: center; gap: 0.2rem; cursor: pointer;" title="Soft delete transaction with audit authentication">
+                                                🗑️ Delete
+                                            </button>
+                                        @endif
                                     </div>
                                 </td>
                             @endif
                         </tr>
                     @empty
                         <tr>
-                            <td colspan="{{ auth()->user()->role === 'admin' ? 6 : 5 }}" style="text-align: center; color: var(--text-muted); padding: 1.5rem;">No sales transacted.</td>
+                            <td colspan="{{ in_array(auth()->user()->role, ['admin', 'manager'], true) ? 6 : 5 }}" style="text-align: center; color: var(--text-muted); padding: 1.5rem;">No sales transacted.</td>
                         </tr>
                     @endforelse
                 </tbody>

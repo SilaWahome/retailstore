@@ -34,19 +34,19 @@
 @endsection
 
 @section('content')
-@if(isset($editingSale) && $editingSale)
-    <div style="background: linear-gradient(135deg, rgba(245, 158, 11, 0.15) 0%, rgba(217, 119, 6, 0.25) 100%); border: 1px solid #f59e0b; border-radius: 8px; padding: 0.85rem 1.25rem; margin-bottom: 1rem; display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 0.75rem;">
-        <div style="display: flex; align-items: center; gap: 0.5rem; color: #f59e0b; font-weight: 700; font-size: 0.95rem;">
-            <span>✏️ Editing Sale #{{ $editingSale->id }}</span>
-            <span style="font-size: 0.85rem; font-weight: 400; color: var(--text-main);">
+<div id="editing-sale-banner" style="{{ isset($editingSale) && $editingSale ? 'display: flex;' : 'display: none;' }} background: linear-gradient(135deg, rgba(245, 158, 11, 0.15) 0%, rgba(217, 119, 6, 0.25) 100%); border: 1px solid #f59e0b; border-radius: 8px; padding: 0.85rem 1.25rem; margin-bottom: 1rem; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 0.75rem;">
+    <div style="display: flex; align-items: center; gap: 0.5rem; color: #f59e0b; font-weight: 700; font-size: 0.95rem; flex-wrap: wrap;">
+        <span id="editing-sale-banner-title">{{ isset($editingSale) && $editingSale ? '✏️ Editing Sale #' . $editingSale->id : '' }}</span>
+        <span id="editing-sale-banner-meta" style="font-size: 0.85rem; font-weight: 400; color: var(--text-main);">
+            @if(isset($editingSale) && $editingSale)
                 (Customer: {{ $editingSale->customer_name ?: 'Walk-in Customer' }} | Original Total: {{ $baseCurrency->symbol }}{{ number_format($editingSale->total, 2) }})
-            </span>
-        </div>
-        <a href="{{ route('pos') }}" class="btn-secondary" style="padding: 0.35rem 0.75rem; font-size: 0.8rem; text-decoration: none; color: #ef4444; border-color: rgba(239, 68, 68, 0.4);">
-            ✕ Cancel Edit Mode
-        </a>
+            @endif
+        </span>
     </div>
-@endif
+    <button type="button" id="cancel-edit-mode-btn" onclick="clearPosEditMode(true)" class="btn-secondary" style="padding: 0.35rem 0.75rem; font-size: 0.8rem; color: #ef4444; border-color: rgba(239, 68, 68, 0.4); cursor: pointer;">
+        ✕ Cancel Edit Mode
+    </button>
+</div>
 
 <div class="pos-container">
     <!-- Left Panel: Product Catalogue -->
@@ -148,9 +148,7 @@
             <!-- Cart Data payload -->
             <input type="hidden" name="cart" id="cart-data-input">
             <input type="hidden" name="currency_code" id="currency-select" value="{{ $baseCurrency->code }}">
-            @if(isset($editingSale) && $editingSale)
-                <input type="hidden" name="editing_sale_id" value="{{ $editingSale->id }}">
-            @endif
+            <input type="hidden" name="editing_sale_id" id="editing-sale-id-input" value="{{ isset($editingSale) && $editingSale ? $editingSale->id : '' }}">
 
             <div class="form-row">
                 <div class="form-group">
@@ -275,6 +273,68 @@
     // ── Global cart state (window scope so inline onclick can reach it) ──────
     window.posCart = [];
     window.posBaseSymbol = "{{ $baseCurrency->symbol }}";
+    window.posCanEditSales = {{ in_array(auth()->user()->role, ['admin', 'manager'], true) ? 'true' : 'false' }};
+    window.posIsHospitality = {{ (isset($tenant) && $tenant && $tenant->isRestaurantOrHotel()) ? 'true' : 'false' }};
+
+    window.syncProcessPaymentButton = function() {
+        const procBtn = document.getElementById('process-payment-btn');
+        const editingId = document.getElementById('editing-sale-id-input')?.value;
+        const sel = document.getElementById('payment-method-select');
+        const isMobile = sel && sel.value === 'mobile';
+        if (!procBtn) return;
+
+        if (editingId) {
+            procBtn.innerHTML = isMobile
+                ? `📲 Update Sale #${editingId} via STK Push`
+                : `🔄 Update & Redo Sale #${editingId}`;
+            procBtn.style.background = 'linear-gradient(135deg, #f59e0b 0%, #d97706 100%)';
+        } else if (isMobile) {
+            procBtn.innerHTML = '📲 Send STK Push to Client';
+            procBtn.style.background = 'linear-gradient(135deg, #10b981 0%, #059669 100%)';
+        } else {
+            procBtn.innerHTML = '💳 Process Payment';
+            procBtn.style.background = 'linear-gradient(135deg, #2563eb 0%, #1d4ed8 100%)';
+        }
+    };
+
+    window.setPosEditMode = function(sale) {
+        if (!sale || !sale.id || !window.posCanEditSales) return;
+        const hidden = document.getElementById('editing-sale-id-input');
+        const banner = document.getElementById('editing-sale-banner');
+        const titleEl = document.getElementById('editing-sale-banner-title');
+        const metaEl = document.getElementById('editing-sale-banner-meta');
+
+        if (hidden) hidden.value = sale.id;
+        if (titleEl) titleEl.textContent = `✏️ Editing Sale #${sale.id}`;
+        if (metaEl) {
+            const cust = sale.customer_name || 'Walk-in Customer';
+            const totalNum = parseFloat(sale.total || 0).toFixed(2);
+            metaEl.textContent = `(Customer: ${cust} | Original Total: ${window.posBaseSymbol}${totalNum})`;
+        }
+        if (banner) banner.style.display = 'flex';
+        window.syncProcessPaymentButton();
+    };
+
+    window.clearPosEditMode = function(clearCartAndUrl = false) {
+        const hidden = document.getElementById('editing-sale-id-input');
+        const banner = document.getElementById('editing-sale-banner');
+        if (hidden) hidden.value = '';
+        if (banner) banner.style.display = 'none';
+        window.syncProcessPaymentButton();
+
+        if (clearCartAndUrl) {
+            window.posCart.length = 0;
+            const paidEl = document.getElementById('amount-paid-input');
+            if (paidEl) {
+                paidEl.value = '';
+                paidEl._userTyped = false;
+            }
+            window.posRenderCart();
+            if (window.location.search.includes('edit_sale=')) {
+                window.history.replaceState({}, '', '{{ route("pos") }}');
+            }
+        }
+    };
 
     // ── Base URL for STK push AJAX calls (generated by Laravel to handle subdirectory hosting) ──
     window._stkStatusUrlBase = "{{ url('/pos/stk-status') }}/";
@@ -337,7 +397,7 @@
             `);
         });
         if (badge) badge.textContent = totalItems;
-        if (cartInput) cartInput.value = JSON.stringify(posCart.map(i => ({ product_id: i.product_id, qty: i.qty })));
+        if (cartInput) cartInput.value = JSON.stringify(posCart.map(i => ({ product_id: i.product_id, qty: i.qty, price: i.price })));
         updateCatalogBadges();
         posCalculateTotals();
     };
@@ -449,16 +509,8 @@
             if (activeBtn) activeBtn.classList.add('active');
         }
 
-        // Adjust buttons based on method
-        if (procBtn) {
-            if (isMobile) {
-                procBtn.innerHTML = '📲 Send STK Push to Client';
-                procBtn.style.background = 'linear-gradient(135deg, #10b981 0%, #059669 100%)';
-            } else {
-                procBtn.innerHTML = '💳 Process Payment';
-                procBtn.style.background = 'linear-gradient(135deg, #2563eb 0%, #1d4ed8 100%)';
-            }
-        }
+        // Adjust buttons based on method & edit state
+        window.syncProcessPaymentButton();
 
         // Always keep direct mobile pay button available on cart
         if (payDirectMobileBtn) {
@@ -706,15 +758,25 @@
             const prodId = item.product_id;
             const name = item.product ? item.product.name : (item.name || 'Item');
             const price = parseFloat(item.price || 0);
-            const qty = parseInt(item.quantity || item.qty || 1);
+            const qty = parseFloat(item.quantity || item.qty || 1);
 
-            // Get stock from DOM catalog if present
+            // Compute editable stock cleanly (hospitality stays unlocked; editable sales include previously deducted qty)
             let stock = 999;
-            const card = document.querySelector(`.product-card[data-id="${prodId}"]`);
-            if (card) {
-                stock = parseInt(card.getAttribute('data-stock')) || 999;
-            } else if (item.stock) {
-                stock = parseInt(item.stock);
+            if (!window.posIsHospitality) {
+                const isEditableSale = !!(sale.id && !sale.offline_id && window.posCanEditSales);
+                const explicitStock = (item.stock !== undefined && item.stock !== null && !isNaN(parseFloat(item.stock)))
+                    ? parseFloat(item.stock)
+                    : null;
+                const card = document.querySelector(`.product-card[data-id="${prodId}"]`);
+
+                if (explicitStock !== null) {
+                    stock = explicitStock;
+                } else if (item.product && item.product.quantity !== undefined) {
+                    stock = parseFloat(item.product.quantity) + (isEditableSale ? qty : 0);
+                } else if (card) {
+                    const cardStock = parseFloat(card.getAttribute('data-stock'));
+                    stock = (isNaN(cardStock) ? 999 : cardStock) + (isEditableSale ? qty : 0);
+                }
             }
 
             window.posCart.push({
@@ -725,6 +787,13 @@
                 stock: stock
             });
         });
+
+        // Enter Edit Mode if this is a processed receipt and user is admin/manager
+        if (sale.id && !sale.offline_id && window.posCanEditSales) {
+            window.setPosEditMode(sale);
+        } else {
+            window.clearPosEditMode(false);
+        }
 
         // Populate checkout inputs
         const nameInput = document.getElementById('customer-name-input');
@@ -753,8 +822,12 @@
         }
 
         if (payMethodSelect && sale.payment_method) {
-            payMethodSelect.value = sale.payment_method;
-            payMethodSelect.dispatchEvent(new Event('change'));
+            if (typeof window.posSelectPaymentMethod === 'function') {
+                window.posSelectPaymentMethod(sale.payment_method);
+            } else {
+                payMethodSelect.value = sale.payment_method;
+                payMethodSelect.dispatchEvent(new Event('change'));
+            }
         }
 
         if (paidInput) {
@@ -789,7 +862,9 @@
         const offlineModal = document.getElementById('offline-receipt-modal');
         if (offlineModal) offlineModal.remove();
 
-        window.posShowToast('🛒 Order returned to cart for modification!');
+        window.posShowToast(sale.id && window.posCanEditSales
+            ? `✏️ Sale #${sale.id} loaded into cart for editing!`
+            : '🛒 Order returned to cart for modification!');
     };
 </script>
 
@@ -1053,7 +1128,7 @@
 
             // Ensure cart hidden input is up to date before submit
             const cartInput = document.getElementById('cart-data-input');
-            if (cartInput) cartInput.value = JSON.stringify(posCart.map(i => ({ product_id: i.product_id, qty: i.qty })));
+            if (cartInput) cartInput.value = JSON.stringify(posCart.map(i => ({ product_id: i.product_id, qty: i.qty, price: i.price })));
 
             // If offline, process locally
             if (!navigator.onLine) {
@@ -1115,6 +1190,13 @@
                 const data = await response.json();
 
                 if (response.ok && data.success) {
+                    if (data.updated_products && typeof data.updated_products === 'object') {
+                        Object.entries(data.updated_products).forEach(([pid, qty]) => {
+                            const card = document.querySelector(`.product-card[data-id="${pid}"]`);
+                            if (card) card.setAttribute('data-stock', qty);
+                        });
+                    }
+
                     if (data.is_mobile && data.iotec_transaction) {
                         // Show interactive STK Push Waiting Screen (Gita reference)
                         openStkWaitingModal(data.sale, data.iotec_transaction, data.is_demo);
@@ -1122,8 +1204,16 @@
                         renderSaleReceiptModal(data.sale, data.iotec_transaction);
                         posCart.length = 0;
                         posRenderCart();
-                        if (amountPaidInput) amountPaidInput.value = '';
+                        if (amountPaidInput) {
+                            amountPaidInput.value = '';
+                            amountPaidInput._userTyped = false;
+                        }
                         posCalculateChange();
+                    }
+
+                    window.clearPosEditMode(false);
+                    if (window.location.search.includes('edit_sale=')) {
+                        window.history.replaceState({}, '', '{{ route("pos") }}');
                     }
                 } else {
                     let errorMsg = data.error;
@@ -1139,7 +1229,7 @@
             } finally {
                 if (submitBtn) {
                     submitBtn.disabled = false;
-                    submitBtn.innerHTML = origSubmitText;
+                    window.syncProcessPaymentButton();
                 }
                 if (payDirectMobileBtn) {
                     payDirectMobileBtn.disabled = false;
@@ -1653,7 +1743,7 @@
                         <!-- Action Buttons -->
                         <div class="no-print" style="margin-top: 1.25rem; display: flex; gap: 0.5rem; justify-content: space-between; flex-wrap: wrap;">
                             <button type="button" onclick="returnSaleToCart(window._currentReceiptSale)" class="btn-secondary" style="flex: 1; padding: 0.75rem; font-size: 0.85rem; border: 1px solid #2563eb; background: #eff6ff; color: #1d4ed8; font-weight: 700; border-radius: 6px; cursor: pointer; display: flex; align-items: center; justify-content: center; gap: 0.35rem;">
-                                🛒 Return to Cart
+                                ${window.posCanEditSales ? '✏️ Edit Receipt' : '🛒 Return to Cart'}
                             </button>
                             <button type="button" onclick="printSingleReceipt(this)" class="btn-primary" style="flex: 1; padding: 0.75rem; font-size: 0.85rem; background: #000000; color: #ffffff; border: none; font-weight: 700; border-radius: 6px; cursor: pointer; display: flex; align-items: center; justify-content: center; gap: 0.35rem;">
                                 🖨️ Print Receipt
@@ -1959,7 +2049,7 @@
         <!-- Action Buttons (Hidden when printing) -->
         <div class="no-print" style="margin-top: 1.5rem; display: flex; gap: 0.5rem; justify-content: space-between; flex-wrap: wrap;">
             <button type="button" onclick="returnSaleToCart(window._currentSessionReceiptSale)" class="btn-secondary" style="flex: 1; padding: 0.75rem; font-size: 0.85rem; border: 1px solid #2563eb; background: #eff6ff; color: #1d4ed8; font-weight: 700; border-radius: 6px; cursor: pointer; display: flex; align-items: center; justify-content: center; gap: 0.35rem;">
-                🛒 Return to Cart
+                {{ in_array(auth()->user()->role, ['admin', 'manager'], true) ? '✏️ Edit Receipt' : '🛒 Return to Cart' }}
             </button>
             <button type="button" onclick="printSingleReceipt(this)" class="btn-primary" style="flex: 1; padding: 0.75rem; font-size: 0.85rem; background: #000000; color: #ffffff; border: none; font-weight: 700; border-radius: 6px; cursor: pointer; display: flex; align-items: center; justify-content: center; gap: 0.35rem;">
                 🖨️ Print Receipt
