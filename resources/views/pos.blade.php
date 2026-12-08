@@ -161,6 +161,16 @@
                 </div>
             </div>
 
+            <div class="form-group" style="margin-bottom: 0.75rem;">
+                <label class="form-label" for="served-by-input">Served By / Waitress</label>
+                <input type="text" name="served_by_name" id="served-by-input" list="pos-servers-datalist" class="form-input" placeholder="Optional — select or type waitress name" style="padding: 0.6rem; font-size: 0.9rem;">
+                <datalist id="pos-servers-datalist">
+                    @foreach(($servers ?? []) as $srvName)
+                        <option value="{{ $srvName }}"></option>
+                    @endforeach
+                </datalist>
+            </div>
+
             <div class="form-row">
                 <div class="form-group">
                     <label class="form-label" for="discount">Discount ({{ $baseCurrency->symbol }})</label>
@@ -798,6 +808,7 @@
         // Populate checkout inputs
         const nameInput = document.getElementById('customer-name-input');
         const phoneInput = document.getElementById('customer-phone-input');
+        const servedByInput = document.getElementById('served-by-input');
         const discountInput = document.getElementById('discount-input');
         const taxInput = document.getElementById('tax-input');
         const payMethodSelect = document.getElementById('payment-method-select');
@@ -805,6 +816,7 @@
 
         if (nameInput) nameInput.value = sale.customer_name || '';
         if (phoneInput) phoneInput.value = sale.customer_phone || '';
+        if (servedByInput) servedByInput.value = sale.served_by_name || '';
         if (discountInput) discountInput.value = (sale.discount && parseFloat(sale.discount) > 0) ? parseFloat(sale.discount) : '';
         
         if (taxInput) {
@@ -1208,6 +1220,8 @@
                             amountPaidInput.value = '';
                             amountPaidInput._userTyped = false;
                         }
+                        const servedByInput = document.getElementById('served-by-input');
+                        if (servedByInput) servedByInput.value = '';
                         posCalculateChange();
                     }
 
@@ -1696,6 +1710,7 @@
                             <div style="display: flex; justify-content: space-between;"><span>Receipt No:</span><strong>#${sale.id}</strong></div>
                             <div style="display: flex; justify-content: space-between;"><span>Date & Time:</span><span>${dateStr}</span></div>
                             <div style="display: flex; justify-content: space-between;"><span>Server:</span><span>${cashierName}</span></div>
+                            ${sale.served_by_name ? `<div style="display: flex; justify-content: space-between;"><span>Served By:</span><strong>${sale.served_by_name}</strong></div>` : ''}
                             <div style="display: flex; justify-content: space-between;"><span>Customer:</span><span>${customerName}</span></div>
                             ${sale.customer_phone ? `<div style="display: flex; justify-content: space-between;"><span>Phone:</span><span>${sale.customer_phone}</span></div>` : ''}
                         </div>
@@ -1980,6 +1995,12 @@
                 <span>Server:</span>
                 <span>{{ $rec->user->name ?? 'System' }}</span>
             </div>
+            @if(!empty($rec->served_by_name))
+            <div style="display: flex; justify-content: space-between;">
+                <span>Served By:</span>
+                <strong>{{ $rec->served_by_name }}</strong>
+            </div>
+            @endif
             <div style="display: flex; justify-content: space-between;">
                 <span>Customer:</span>
                 <span>{{ $rec->customer_name ?: 'Walk-in Customer' }}</span>

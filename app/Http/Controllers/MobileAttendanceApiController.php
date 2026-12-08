@@ -161,11 +161,12 @@ class MobileAttendanceApiController extends Controller
             $attendance = Attendance::create([
                 'tenant_id' => $branch->tenant_id,
                 'branch_id' => $branch->id,
+                'premise_branch_id' => $branch->id,
                 'user_id' => $user->id,
                 'date' => $today,
-                'check_in' => $nowTime,
-                'status' => $now->hour >= 9 ? 'late' : 'present',
-                'clock_in_method' => 'qr',
+                'check_in' => null,
+                'status' => 'premise_verified',
+                'premise_verified_at' => $now,
                 'clock_in_lat' => $lat,
                 'clock_in_lng' => $lng,
                 'clock_in_distance_m' => $distance,
@@ -176,22 +177,58 @@ class MobileAttendanceApiController extends Controller
                 'tenant_id' => $branch->tenant_id,
                 'branch_id' => $branch->id,
                 'user_id' => $user->id,
-                'action' => 'clock_in',
+                'action' => 'premise_verified',
                 'latitude' => $lat,
                 'longitude' => $lng,
                 'distance_meters' => $distance,
                 'within_geofence' => true,
                 'ip_address' => $request->ip(),
-                'notes' => 'Mobile APK QR Clock-In inside premise.',
+                'notes' => 'Mobile APK QR premise verification — awaiting fingerprint scan.',
             ]);
 
             return response()->json([
-                'status' => 'clocked_in',
+                'status' => 'premise_verified',
                 'within_geofence' => true,
+                'requires_fingerprint' => true,
                 'branch_name' => $branch->name,
                 'distance_meters' => $distance,
-                'check_in' => $attendance->check_in,
-                'message' => "Clocked in at {$branch->name} ({$distance}m from shop pin).",
+                'premise_verified_at' => $attendance->premise_verified_at?->toDateTimeString(),
+                'message' => "On-premise arrival verified at {$branch->name} ({$distance}m from shop pin). Now scan your fingerprint on the desk scanner to register your attendance.",
+            ]);
+        }
+
+        if (!$attendance->check_in) {
+            $attendance->update([
+                'branch_id' => $attendance->branch_id ?? $branch->id,
+                'premise_branch_id' => $branch->id,
+                'premise_verified_at' => $now,
+                'clock_in_lat' => $lat,
+                'clock_in_lng' => $lng,
+                'clock_in_distance_m' => $distance,
+                'clock_in_within_geofence' => true,
+            ]);
+
+            AttendanceScanLog::create([
+                'tenant_id' => $branch->tenant_id,
+                'branch_id' => $branch->id,
+                'user_id' => $user->id,
+                'action' => 'premise_verified',
+                'latitude' => $lat,
+                'longitude' => $lng,
+                'distance_meters' => $distance,
+                'within_geofence' => true,
+                'ip_address' => $request->ip(),
+                'notes' => 'Mobile APK QR premise re-verified — awaiting fingerprint scan.',
+            ]);
+
+            return response()->json([
+                'status' => 'premise_verified',
+                'within_geofence' => true,
+                'requires_fingerprint' => true,
+                'branch_name' => $branch->name,
+                'distance_meters' => $distance,
+                'premise_verified_at' => $attendance->premise_verified_at?->toDateTimeString(),
+                'message' => "On-premise arrival verified at {$branch->name} ({$distance}m from shop pin). Scan your fingerprint on the desk scanner to register your attendance.",
             ]);
         }
 
@@ -286,6 +323,7 @@ class MobileAttendanceApiController extends Controller
             'today_attendance' => $todayAttendance ? [
                 'date' => $todayAttendance->date,
                 'branch_name' => $todayAttendance->branch?->name,
+                'premise_verified_at' => $todayAttendance->premise_verified_at?->toDateTimeString(),
                 'check_in' => $todayAttendance->check_in,
                 'check_out' => $todayAttendance->check_out,
                 'hours_worked' => $todayAttendance->hours_worked,

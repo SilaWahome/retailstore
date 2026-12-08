@@ -286,7 +286,12 @@
                                     <span style="font-size: 0.75rem; color: var(--text-muted);">Main</span>
                                 @endif
                             </td>
-                            <td>{{ $sale->customer_name ?: 'Walk-in Customer' }}</td>
+                            <td>
+                                <div>{{ $sale->customer_name ?: 'Walk-in Customer' }}</div>
+                                @if($sale->served_by_name)
+                                    <div style="font-size: 0.72rem; color: var(--text-muted);">Served by: {{ $sale->served_by_name }}</div>
+                                @endif
+                            </td>
                             <td style="font-weight: 600; color: var(--primary-hover);">{{ $baseCurrency->symbol }}{{ number_format($sale->total, 2) }}</td>
                             <td>
                                 @if($sale->payment_method === 'debt')

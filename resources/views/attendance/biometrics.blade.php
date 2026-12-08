@@ -357,8 +357,9 @@
                 <tr>
                     <th>Date</th>
                     <th>Person / Staff</th>
-                    <th>Clock In</th>
-                    <th>Shift Started (Fingerprint)</th>
+                    <th>Premise QR</th>
+                    <th>Clock In (Fingerprint)</th>
+                    <th>Shift Started</th>
                     <th>Clock Out</th>
                     <th>Hours in Office</th>
                     <th>Status</th>
@@ -370,6 +371,13 @@
                         <td>{{ $att->date }}</td>
                         <td style="font-weight: 700;">{{ $att->user?->name ?? $att->fingerprintTemplate?->person_name ?? 'Staff #' . $att->user_id }}</td>
                         <td>
+                            @if($att->premise_verified_at)
+                                <span style="color: #10b981; font-weight: 600;">{{ $att->premise_verified_at->format('H:i:s') }}</span>
+                            @else
+                                <span style="color: var(--text-muted);">-</span>
+                            @endif
+                        </td>
+                        <td>
                             {{ $att->check_in ?? '-' }}
                             @if($att->clock_in_method)
                                 <span style="font-size: 0.72rem; color: var(--text-muted);">({{ strtoupper($att->clock_in_method) }})</span>
@@ -380,11 +388,17 @@
                         <td style="font-weight: 700; color: var(--primary);">
                             {{ $att->hours_worked !== null ? number_format($att->hours_worked, 2) . ' hrs' : '-' }}
                         </td>
-                        <td><span class="badge">{{ strtoupper($att->status) }}</span></td>
+                        <td>
+                            @if($att->status === 'premise_verified')
+                                <span class="badge" style="background: rgba(245, 158, 11, 0.16); color: #f59e0b;">AWAITING FINGERPRINT</span>
+                            @else
+                                <span class="badge">{{ strtoupper($att->status) }}</span>
+                            @endif
+                        </td>
                     </tr>
                 @empty
                     <tr>
-                        <td colspan="7" style="text-align: center; color: var(--text-muted); padding: 1.75rem;">No attendance records yet.</td>
+                        <td colspan="8" style="text-align: center; color: var(--text-muted); padding: 1.75rem;">No attendance records yet.</td>
                     </tr>
                 @endforelse
             </tbody>
@@ -668,6 +682,21 @@ document.addEventListener('DOMContentLoaded', () => {
         }));
     };
 
+    const checkZktecoHeartbeat = async () => {
+        if (!statusEl || presetEl?.value !== 'zkteco_sdk' || !window.ZKTecoSDK) return;
+        try {
+            const info = await window.ZKTecoSDK.detectService(urlEl?.value?.trim() || '');
+            if (presetEl?.value !== 'zkteco_sdk') return;
+            if (info.ok) {
+                statusEl.style.color = '#10b981';
+                statusEl.textContent = `Online • ${info.message}`;
+            } else {
+                statusEl.style.color = '#f59e0b';
+                statusEl.textContent = info.message || 'Bridge offline';
+            }
+        } catch (_ignored) {}
+    };
+
     if (presetEl && urlEl && methodEl) {
         try {
             const saved = JSON.parse(localStorage.getItem(BRIDGE_STORAGE_KEY) || 'null');
@@ -678,6 +707,14 @@ document.addEventListener('DOMContentLoaded', () => {
             }
         } catch (ignored) {}
         syncScannerModeUi();
+        if (presetEl.value === 'zkteco_sdk') {
+            checkZktecoHeartbeat();
+        }
+        setInterval(() => {
+            if (presetEl.value === 'zkteco_sdk' && !document.hidden) {
+                checkZktecoHeartbeat();
+            }
+        }, 20000);
 
         presetEl.addEventListener('change', () => {
             const p = PRESETS[presetEl.value];
@@ -689,6 +726,9 @@ document.addEventListener('DOMContentLoaded', () => {
             }
             syncScannerModeUi();
             saveBridgeConfig();
+            if (presetEl.value === 'zkteco_sdk') {
+                checkZktecoHeartbeat();
+            }
         });
         urlEl.addEventListener('change', saveBridgeConfig);
         methodEl.addEventListener('change', saveBridgeConfig);

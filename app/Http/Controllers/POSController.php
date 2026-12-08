@@ -10,6 +10,7 @@ use App\Models\SaleItem;
 use App\Models\InventoryLog;
 use App\Models\Branch;
 use App\Models\IoTecTransaction;
+use App\Models\User;
 use App\Services\IoTecService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -53,6 +54,7 @@ class POSController extends Controller
                     'id' => $editingSale->id,
                     'customer_name' => $editingSale->customer_name,
                     'customer_phone' => $editingSale->customer_phone,
+                    'served_by_name' => $editingSale->served_by_name,
                     'discount' => (float) $editingSale->discount,
                     'tax' => (float) $editingSale->tax,
                     'subtotal' => (float) $editingSale->subtotal,
@@ -78,7 +80,9 @@ class POSController extends Controller
             }
         }
 
-        return view('pos', compact('products', 'currencies', 'baseCurrency', 'tenant', 'editingSale', 'editingSaleData'));
+        $servers = User::tenantServerNames($tenantId);
+
+        return view('pos', compact('products', 'currencies', 'baseCurrency', 'tenant', 'editingSale', 'editingSaleData', 'servers'));
     }
 
     public function scanProduct(Request $request)
@@ -126,6 +130,7 @@ class POSController extends Controller
         $request->validate([
             'customer_name' => 'nullable|string|max:100',
             'customer_phone' => 'nullable|string|max:50',
+            'served_by_name' => 'nullable|string|max:150',
             'mobile_network' => 'nullable|string|in:MTN,Airtel',
             'discount' => 'nullable|numeric|min:0',
             'tax_rate' => 'nullable|numeric|min:0',
@@ -295,9 +300,12 @@ class POSController extends Controller
                 $changePaymentCurrency = $amountPaid - $totalPaymentCurrency;
             }
 
+            $servedByName = trim((string) $request->input('served_by_name', '')) ?: null;
+
             // 4. Create or Update Sale
             if ($isEditing && $editingSale) {
                 $editingSale->update([
+                    'served_by_name' => $servedByName ?? $editingSale->served_by_name,
                     'customer_name' => $request->customer_name,
                     'customer_phone' => $request->customer_phone,
                     'subtotal' => $subtotalBase,
@@ -317,6 +325,7 @@ class POSController extends Controller
                     'tenant_id' => auth()->user()->tenant_id,
                     'branch_id' => $activeBranchId,
                     'user_id' => auth()->id(),
+                    'served_by_name' => $servedByName,
                     'customer_name' => $request->customer_name,
                     'customer_phone' => $request->customer_phone,
                     'subtotal' => $subtotalBase,

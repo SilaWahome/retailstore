@@ -330,7 +330,8 @@ class BiometricAttendanceController extends Controller
             ];
             if (!$attendance->check_in) {
                 $updates['check_in'] = $nowTime;
-                $updates['clock_in_method'] = 'fingerprint';
+                $updates['status'] = $now->hour >= 9 ? 'late' : 'present';
+                $updates['clock_in_method'] = $attendance->premise_verified_at ? 'qr+fingerprint' : 'fingerprint';
             }
             $attendance->update($updates);
         }
@@ -446,11 +447,12 @@ class BiometricAttendanceController extends Controller
             $attendance = Attendance::create([
                 'tenant_id' => $branch->tenant_id,
                 'branch_id' => $branch->id,
+                'premise_branch_id' => $branch->id,
                 'user_id' => $userId,
                 'date' => $today,
-                'check_in' => $nowTime,
-                'status' => $now->hour >= 9 ? 'late' : 'present',
-                'clock_in_method' => 'qr',
+                'check_in' => null,
+                'status' => 'premise_verified',
+                'premise_verified_at' => $now,
                 'clock_in_lat' => $lat,
                 'clock_in_lng' => $lng,
                 'clock_in_distance_m' => $distance,
@@ -461,21 +463,56 @@ class BiometricAttendanceController extends Controller
                 'tenant_id' => $branch->tenant_id,
                 'branch_id' => $branch->id,
                 'user_id' => $userId,
-                'action' => 'clock_in',
+                'action' => 'premise_verified',
                 'latitude' => $lat,
                 'longitude' => $lng,
                 'distance_meters' => $distance,
                 'within_geofence' => true,
                 'ip_address' => $request->ip(),
-                'notes' => 'QR Clock-In inside premise.',
+                'notes' => 'QR premise verification inside branch — awaiting fingerprint scan.',
             ]);
 
             return response()->json([
-                'status' => 'clocked_in',
+                'status' => 'premise_verified',
                 'within_geofence' => true,
+                'requires_fingerprint' => true,
                 'distance_meters' => $distance,
-                'check_in' => $attendance->check_in,
-                'message' => "Clocked in at {$branch->name} ({$distance}m from shop pin).",
+                'premise_verified_at' => $attendance->premise_verified_at?->toDateTimeString(),
+                'message' => "On-premise arrival verified at {$branch->name} ({$distance}m from shop pin). Scan your fingerprint to register your attendance.",
+            ]);
+        }
+
+        if (!$attendance->check_in) {
+            $attendance->update([
+                'branch_id' => $attendance->branch_id ?? $branch->id,
+                'premise_branch_id' => $branch->id,
+                'premise_verified_at' => $now,
+                'clock_in_lat' => $lat,
+                'clock_in_lng' => $lng,
+                'clock_in_distance_m' => $distance,
+                'clock_in_within_geofence' => true,
+            ]);
+
+            AttendanceScanLog::create([
+                'tenant_id' => $branch->tenant_id,
+                'branch_id' => $branch->id,
+                'user_id' => $userId,
+                'action' => 'premise_verified',
+                'latitude' => $lat,
+                'longitude' => $lng,
+                'distance_meters' => $distance,
+                'within_geofence' => true,
+                'ip_address' => $request->ip(),
+                'notes' => 'QR premise re-verified — awaiting fingerprint scan.',
+            ]);
+
+            return response()->json([
+                'status' => 'premise_verified',
+                'within_geofence' => true,
+                'requires_fingerprint' => true,
+                'distance_meters' => $distance,
+                'premise_verified_at' => $attendance->premise_verified_at?->toDateTimeString(),
+                'message' => "On-premise arrival verified at {$branch->name} ({$distance}m from shop pin). Scan your fingerprint to register your attendance.",
             ]);
         }
 

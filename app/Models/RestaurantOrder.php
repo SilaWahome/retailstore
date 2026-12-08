@@ -13,6 +13,7 @@ class RestaurantOrder extends Model
         'tenant_id',
         'table_id',
         'server_id',
+        'served_by_name',
         'guest_count',
         'status',
         'subtotal_ugx',

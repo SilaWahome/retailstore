@@ -13,7 +13,7 @@
 
         <!-- Independent Hotel & Hospitality Sidebar -->
         <aside
-            class="print:hidden fixed lg:sticky top-0 left-0 z-50 h-screen w-72 lg:w-64 shrink-0 bg-slate-900 text-slate-100 flex flex-col border-r border-slate-800 transition-transform duration-200 lg:translate-x-0 overscroll-contain"
+            class="print:hidden fixed lg:sticky top-0 left-0 z-50 h-screen h-[100dvh] overflow-hidden w-72 lg:w-64 shrink-0 bg-slate-900 text-slate-100 flex flex-col border-r border-slate-800 transition-transform duration-200 lg:translate-x-0 overscroll-contain"
             :class="mobileOpen ? 'translate-x-0' : '-translate-x-full'"
         >
             <!-- Brand Header -->
@@ -41,7 +41,11 @@
             </div>
 
             <!-- Grouped Submenu Navigation -->
-            <nav class="flex-1 overflow-y-auto overscroll-contain px-3 py-4 space-y-4" @click="handleNavClick">
+            <nav
+                class="min-h-0 flex-1 overflow-y-auto overscroll-contain px-3 py-4 space-y-4"
+                style="scrollbar-width: thin; scrollbar-color: rgba(148, 163, 184, 0.45) transparent;"
+                @click="handleNavClick"
+            >
                 <!-- Hotel & Front Desk -->
                 <div v-if="canSeeRoomsNav">
                     <button

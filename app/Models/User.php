@@ -62,4 +62,42 @@ class User extends Authenticatable
     {
         return $this->belongsTo(Branch::class);
     }
+
+    /**
+     * Collect unique staff and enrolled floor-server names for "Served By" selection.
+     *
+     * @return list<string>
+     */
+    public static function tenantServerNames(?int $tenantId): array
+    {
+        if (!$tenantId) {
+            return [];
+        }
+
+        $userNames = self::withoutGlobalScopes()
+            ->where('tenant_id', $tenantId)
+            ->where('role', '!=', 'superadmin')
+            ->pluck('name');
+
+        $fingerprintNames = FingerprintTemplate::where('tenant_id', $tenantId)
+            ->where('is_revoked', false)
+            ->pluck('person_name');
+
+        $seen = [];
+        foreach ($userNames->merge($fingerprintNames) as $raw) {
+            $trimmed = trim((string) $raw);
+            if ($trimmed === '') {
+                continue;
+            }
+            $key = mb_strtolower($trimmed);
+            if (!isset($seen[$key])) {
+                $seen[$key] = $trimmed;
+            }
+        }
+
+        $names = array_values($seen);
+        natcasesort($names);
+
+        return array_values($names);
+    }
 }

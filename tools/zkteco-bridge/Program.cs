@@ -46,6 +46,11 @@ namespace LuxeShopZKTecoBridge
         public static int Main(string[] args)
         {
             InitLogging();
+            AppDomain.CurrentDomain.UnhandledException += delegate(object sender, UnhandledExceptionEventArgs e)
+            {
+                Log("Unhandled exception: " + e.ExceptionObject);
+            };
+
             int port = ResolvePort(args);
             bool createdNew;
             Mutex instanceMutex = new Mutex(true, string.Format("Local\\LuxeShopZKTecoBridge_{0}", port), out createdNew);
@@ -59,44 +64,51 @@ namespace LuxeShopZKTecoBridge
             try
             {
                 string prefix = string.Format("http://127.0.0.1:{0}/", port);
-                HttpListener listener = new HttpListener();
-                listener.Prefixes.Add(prefix);
 
-                try
+                while (true)
                 {
-                    listener.Start();
-                }
-                catch (Exception ex)
-                {
-                    Log("Failed to start LuxeShop ZKTeco Bridge on " + prefix + ": " + ex.Message);
-                    return 1;
-                }
+                    HttpListener listener = new HttpListener();
+                    listener.Prefixes.Add(prefix);
 
-                Log("LuxeShop ZKTeco Bridge listening on " + prefix);
-
-                while (listener.IsListening)
-                {
-                    HttpListenerContext ctx;
                     try
                     {
-                        ctx = listener.GetContext();
+                        listener.Start();
+                        Log("LuxeShop ZKTeco Bridge listening on " + prefix);
+
+                        while (listener.IsListening)
+                        {
+                            HttpListenerContext ctx;
+                            try
+                            {
+                                ctx = listener.GetContext();
+                            }
+                            catch (HttpListenerException ex)
+                            {
+                                Log("HttpListener accept interrupted: " + ex.Message);
+                                break;
+                            }
+                            catch (ObjectDisposedException)
+                            {
+                                break;
+                            }
+
+                            ThreadPool.QueueUserWorkItem(delegate(object state)
+                            {
+                                HandleRequest((HttpListenerContext)state);
+                            }, ctx);
+                        }
                     }
-                    catch (HttpListenerException)
+                    catch (Exception ex)
                     {
-                        break;
+                        Log("Listener error on " + prefix + ": " + ex.Message);
                     }
-                    catch (ObjectDisposedException)
+                    finally
                     {
-                        break;
+                        try { listener.Close(); } catch { }
                     }
 
-                    ThreadPool.QueueUserWorkItem(delegate(object state)
-                    {
-                        HandleRequest((HttpListenerContext)state);
-                    }, ctx);
+                    Thread.Sleep(2000);
                 }
-
-                return 0;
             }
             finally
             {

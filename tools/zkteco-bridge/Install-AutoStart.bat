@@ -29,12 +29,13 @@ if exist "%WINDIR%\System32\libzkfp.dll" (
 )
 
 reg add "%REG_KEY%" /v "LuxeShopZKTecoBridge" /t REG_SZ /d "\"%TARGET_EXE%\"" /f >nul
+schtasks /Create /TN "LuxeShopZKTecoBridge" /TR "\"%TARGET_EXE%\"" /SC MINUTE /MO 1 /F >nul 2>&1
 
 start "" "%TARGET_EXE%"
 
 echo.
-echo [SUCCESS] LuxeShop ZKTeco Bridge is installed and running silently on http://127.0.0.1:8081!
-echo It will automatically start in the background whenever Windows boots (no console window).
+echo [SUCCESS] LuxeShop ZKTeco Bridge is installed with 1-minute watchdog auto-recovery on http://127.0.0.1:8081!
+echo It runs silently in the background on every boot and restarts automatically if ever stopped.
 echo Log file: %INSTALL_DIR%\bridge.log
 echo.
 pause

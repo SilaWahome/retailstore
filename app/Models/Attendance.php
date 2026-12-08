@@ -12,6 +12,7 @@ class Attendance extends Model
     protected $fillable = [
         'tenant_id',
         'branch_id',
+        'premise_branch_id',
         'user_id',
         'fingerprint_template_id',
         'date',
@@ -21,6 +22,7 @@ class Attendance extends Model
         'clock_in_method',
         'clock_out_method',
         'shift_started_at',
+        'premise_verified_at',
         'clock_in_lat',
         'clock_in_lng',
         'clock_in_distance_m',
@@ -34,6 +36,7 @@ class Attendance extends Model
 
     protected $casts = [
         'shift_started_at' => 'datetime',
+        'premise_verified_at' => 'datetime',
         'clock_in_within_geofence' => 'boolean',
         'clock_out_within_geofence' => 'boolean',
         'hours_worked' => 'float',

@@ -218,7 +218,12 @@
                                     @endif
                                 </td>
                                 <td>{{ $sale->created_at->format('Y-m-d H:i') }}</td>
-                                <td><strong>{{ $sale->user->name ?? 'System' }}</strong></td>
+                                <td>
+                                    <strong>{{ $sale->user->name ?? 'System' }}</strong>
+                                    @if($sale->served_by_name)
+                                        <div style="font-size: 0.72rem; color: var(--text-muted);">Served by: {{ $sale->served_by_name }}</div>
+                                    @endif
+                                </td>
                                 <td>{{ $sale->customer_name ?: 'Walk-in Customer' }}</td>
                                 <td>
                                     @if($sale->trashed())

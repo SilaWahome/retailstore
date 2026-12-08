@@ -14,6 +14,7 @@ class KitchenTicket extends Model
         'order_id',
         'table_id',
         'server_id',
+        'served_by_name',
         'station',
         'status',
         'printed_at',

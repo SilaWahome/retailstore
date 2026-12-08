@@ -128,7 +128,7 @@ class BiometricAttendanceTest extends TestCase
         $this->assertEqualsWithDelta(0.4000000, $rejectedLog->latitude, 0.0001);
         $this->assertFalse($rejectedLog->within_geofence);
 
-        // 2. Scan inside premise -> Clock In
+        // 2. Scan inside premise -> Verifies premise arrival (requires fingerprint next)
         $this->actingAs($staff)
             ->postJson(route('attendance.qr_scan'), [
                 'qr_token' => $branch->qr_token,
@@ -136,9 +136,36 @@ class BiometricAttendanceTest extends TestCase
                 'longitude' => 32.5825200,
             ])
             ->assertOk()
-            ->assertJsonPath('status', 'clocked_in');
+            ->assertJsonPath('status', 'premise_verified')
+            ->assertJsonPath('requires_fingerprint', true);
 
-        // 3. Scan again inside premise -> Clock Out + hours_worked recorded
+        // 3. Fingerprint scan registers check-in with qr+fingerprint method
+        $tpl = FingerprintTemplate::create([
+            'tenant_id' => $tenant->id,
+            'branch_id' => $branch->id,
+            'user_id' => $staff->id,
+            'person_name' => $staff->name,
+            'template_base64' => base64_encode('geo-tpl'),
+            'is_revoked' => false,
+        ]);
+
+        $mockAfis = Mockery::mock(AfisService::class);
+        $mockAfis->shouldReceive('extract')->once()->andReturn([
+            'template' => ['template_base64' => base64_encode('geo-probe'), 'hash_sha256' => 'gh'],
+        ]);
+        $mockAfis->shouldReceive('identify')->once()->andReturn([
+            'best_match' => ['id' => (string) $tpl->id, 'score' => 68.0, 'decision' => 'MATCH'],
+        ]);
+        $this->app->instance(AfisService::class, $mockAfis);
+
+        $this->actingAs($staff)
+            ->postJson(route('attendance.biometrics.clock_in'), [
+                'fingerprint_image' => UploadedFile::fake()->image('probe.png'),
+            ])
+            ->assertOk()
+            ->assertJsonPath('decision', 'MATCH');
+
+        // 4. Scan QR again on departure -> Clock Out + hours_worked recorded
         $this->actingAs($staff)
             ->postJson(route('attendance.qr_scan'), [
                 'qr_token' => $branch->qr_token,
@@ -149,6 +176,8 @@ class BiometricAttendanceTest extends TestCase
             ->assertJsonPath('status', 'clocked_out');
 
         $attendance = Attendance::where('user_id', $staff->id)->first();
+        $this->assertNotNull($attendance->premise_verified_at);
+        $this->assertSame('qr+fingerprint', $attendance->clock_in_method);
         $this->assertNotNull($attendance->check_in);
         $this->assertNotNull($attendance->check_out);
         $this->assertNotNull($attendance->hours_worked);

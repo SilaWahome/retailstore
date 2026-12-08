@@ -307,6 +307,7 @@ class PayrollController extends Controller
                 $attRecords = Attendance::withoutGlobalScopes()
                     ->where('tenant_id', $tenantId)
                     ->where('user_id', $emp->id)
+                    ->whereNotNull('check_in')
                     ->whereBetween('date', [$periodStart->toDateString(), $periodEnd->toDateString()])
                     ->get();
 

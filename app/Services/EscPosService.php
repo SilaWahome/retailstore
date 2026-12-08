@@ -14,7 +14,7 @@ class EscPosService
      */
     public function dispatchKitchenTicket(KitchenTicket $ticket): array
     {
-        $ticket->loadMissing(['table', 'server', 'items']);
+        $ticket->loadMissing(['table', 'server', 'order', 'items']);
 
         $slip = $this->formatSlip($ticket);
         $printer = StationPrinter::where('tenant_id', $ticket->tenant_id)
@@ -49,17 +49,17 @@ class EscPosService
     public function formatSlip(KitchenTicket $ticket): string
     {
         $tableLabel = $ticket->table ? 'TABLE ' . $ticket->table->table_number : 'TAKEAWAY';
-        $serverName = $ticket->server?->name ?? 'Staff';
+        $serverName = $ticket->served_by_name ?: ($ticket->order?->served_by_name ?: ($ticket->server?->name ?? 'Staff'));
         $station = strtoupper($ticket->station);
 
         $lines = [
             "================================",
             "   KITCHEN ORDER TICKET ({$station})",
             "================================",
-            "Ticket #: {$ticket->id}",
-            "Table:    {$tableLabel}",
-            "Server:   {$serverName}",
-            "Time:     " . ($ticket->created_at?->format('H:i:s d/m/Y') ?? now()->format('H:i:s')),
+            "Ticket #:  {$ticket->id}",
+            "Table:     {$tableLabel}",
+            "Served By: {$serverName}",
+            "Time:      " . ($ticket->created_at?->format('H:i:s d/m/Y') ?? now()->format('H:i:s')),
             "--------------------------------",
         ];
 

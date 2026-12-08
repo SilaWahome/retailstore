@@ -39,7 +39,7 @@
                                     {{ ticket.table ? `Table ${ticket.table.table_number}` : 'Takeaway' }}
                                 </div>
                                 <div class="text-xs font-semibold opacity-80">
-                                    KOT #{{ ticket.id }} • {{ ticket.server?.name || 'Staff' }}
+                                    KOT #{{ ticket.id }} • Served By: {{ ticket.served_by_name || ticket.order?.served_by_name || ticket.server?.name || 'Staff' }}
                                 </div>
                             </div>
                             <span class="text-[11px] font-extrabold uppercase px-2 py-1 rounded-lg bg-white/80 text-slate-800">

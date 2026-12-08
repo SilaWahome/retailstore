@@ -253,9 +253,10 @@ class HospitalityModuleTest extends TestCase
         ])->assertOk();
         $this->assertTrue($pizza->fresh()->modifierGroups->contains('id', $group->id));
 
-        // 2. Fire 1x Pizza with 2x Extra Cheese (7000) + 1x Custom Extra Sauce (1500) = 33,500
+        // 2. Fire 1x Pizza with 2x Extra Cheese (7000) + 1x Custom Extra Sauce (1500) = 33,500 & assign waitress
         $fireRes = $this->postJson('/restaurant/orders/fire', [
             'table_id' => $table->id,
+            'served_by_name' => 'Sarah Waitress',
             'items' => [
                 [
                     'menu_item_id' => $pizza->id,
@@ -270,16 +271,20 @@ class HospitalityModuleTest extends TestCase
         ]);
         $fireRes->assertOk();
         $orderId = $fireRes->json('order.id');
+        $this->assertSame('Sarah Waitress', $fireRes->json('order.served_by_name'));
 
         $orderItem = \App\Models\RestaurantOrderItem::where('order_id', $orderId)->firstOrFail();
         $this->assertEquals(8500.0, (float) $orderItem->modifiers_total);
         $this->assertEquals(33500.0, (float) $fireRes->json('order.subtotal_ugx'));
 
+        $ticket = \App\Models\KitchenTicket::where('order_id', $orderId)->firstOrFail();
+        $this->assertSame('Sarah Waitress', $ticket->served_by_name);
+
         $ticketItem = \App\Models\KitchenTicketItem::where('order_item_id', $orderItem->id)->firstOrFail();
         $this->assertStringContainsString('2x Extra Cheese', (string) $ticketItem->modifiers_summary);
         $this->assertStringContainsString('1x Extra Sauce', (string) $ticketItem->modifiers_summary);
 
-        // 3. Settle order & confirm Sale + SaleItem reflect Pizza + add-ons total
+        // 3. Settle order & confirm Sale + SaleItem reflect Pizza + add-ons total and waitress attribution
         $this->postJson("/restaurant/orders/{$orderId}/settle", [
             'payment_method' => 'cash',
             'paid_amount_ugx' => 33500,
@@ -288,6 +293,7 @@ class HospitalityModuleTest extends TestCase
 
         $sale = \App\Models\Sale::where('tenant_id', $tenant->id)->latest('id')->firstOrFail();
         $this->assertEquals(33500.0, (float) $sale->total);
+        $this->assertSame('Sarah Waitress', $sale->served_by_name);
 
         $saleItem = \App\Models\SaleItem::where('sale_id', $sale->id)->firstOrFail();
         $this->assertEquals(1.0, (float) $saleItem->quantity);

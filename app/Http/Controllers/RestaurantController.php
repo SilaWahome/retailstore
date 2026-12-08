@@ -21,6 +21,7 @@ use App\Models\RestaurantOrderItem;
 use App\Models\Sale;
 use App\Models\SaleItem;
 use App\Models\StationPrinter;
+use App\Models\User;
 use App\Services\EscPosService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -115,6 +116,7 @@ class RestaurantController extends Controller
             'menuItems' => $menuItems,
             'modifierGroups' => MenuModifierGroup::with('modifiers')->orderBy('name')->get(),
             'checkedInRooms' => $checkedInRooms,
+            'servers' => User::tenantServerNames($tenant?->id),
         ]);
     }
 
@@ -325,6 +327,7 @@ class RestaurantController extends Controller
             'table_id' => 'nullable|exists:dining_tables,id',
             'order_id' => 'nullable|exists:restaurant_orders,id',
             'guest_count' => 'nullable|integer|min:1|max:50',
+            'served_by_name' => 'nullable|string|max:150',
             'direct_only' => 'nullable|boolean',
             'items' => 'required|array|min:1',
             'items.*.menu_item_id' => 'required|exists:menu_items,id',
@@ -347,6 +350,8 @@ class RestaurantController extends Controller
         $result = DB::transaction(function () use ($request, $user, $tenant, $taxRate, $multiStation, $useBom, $escPos) {
             $table = $request->table_id ? DiningTable::findOrFail($request->table_id) : null;
 
+            $servedBy = trim((string) ($request->input('served_by_name') ?? ''));
+
             $order = null;
             if ($request->order_id) {
                 $order = RestaurantOrder::findOrFail($request->order_id);
@@ -359,9 +364,12 @@ class RestaurantController extends Controller
                     'tenant_id' => $tenant->id,
                     'table_id' => $table?->id,
                     'server_id' => $user->id,
+                    'served_by_name' => $servedBy !== '' ? $servedBy : $user->name,
                     'guest_count' => $request->guest_count ?? 1,
                     'status' => 'open',
                 ]);
+            } elseif ($servedBy !== '' && $order->served_by_name !== $servedBy) {
+                $order->update(['served_by_name' => $servedBy]);
             }
 
             $itemsByStation = [];
@@ -455,6 +463,7 @@ class RestaurantController extends Controller
                     'order_id' => $order->id,
                     'table_id' => $table?->id,
                     'server_id' => $user->id,
+                    'served_by_name' => $order->served_by_name ?: $user->name,
                     'station' => $station,
                     'status' => 'pending',
                 ]);
@@ -476,7 +485,7 @@ class RestaurantController extends Controller
             }
 
             return [
-                'order' => $order->fresh(['items', 'table']),
+                'order' => $order->fresh(['items', 'table', 'server']),
                 'tickets' => $tickets,
                 'print_results' => $printResults,
             ];
@@ -534,7 +543,7 @@ class RestaurantController extends Controller
 
     public function kds()
     {
-        $tickets = KitchenTicket::with(['table', 'server', 'items'])
+        $tickets = KitchenTicket::with(['table', 'server', 'order', 'items'])
             ->whereIn('status', ['pending', 'in_prep', 'ready'])
             ->orderBy('created_at')
             ->get();
@@ -546,7 +555,7 @@ class RestaurantController extends Controller
 
     public function kdsTickets()
     {
-        $tickets = KitchenTicket::with(['table', 'server', 'items'])
+        $tickets = KitchenTicket::with(['table', 'server', 'order', 'items'])
             ->whereIn('status', ['pending', 'in_prep', 'ready'])
             ->orderBy('created_at')
             ->get();
@@ -710,7 +719,7 @@ class RestaurantController extends Controller
 
     private function recordOrderAsSale(RestaurantOrder $order, string $paymentMethod, float $amountPaid): void
     {
-        $order->loadMissing(['items.menuItem.category', 'table']);
+        $order->loadMissing(['items.menuItem.category', 'table', 'server']);
         $baseCurrency = Currency::where('tenant_id', $order->tenant_id)->where('is_base', true)->first();
         $total = (float) $order->total_amount_ugx;
 
@@ -718,6 +727,7 @@ class RestaurantController extends Controller
             'tenant_id' => $order->tenant_id,
             'branch_id' => session('active_branch_id') ?? auth()->user()?->branch_id,
             'user_id' => $order->server_id ?? auth()->id(),
+            'served_by_name' => $order->served_by_name ?: ($order->server?->name ?? auth()->user()?->name),
             'customer_name' => $order->table ? ('Table ' . $order->table->table_number) : ('Restaurant Order #' . $order->id),
             'subtotal' => $order->subtotal_ugx,
             'discount' => $order->discount_ugx ?? 0,

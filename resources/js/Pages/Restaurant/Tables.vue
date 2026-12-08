@@ -254,6 +254,47 @@
                     </button>
                 </div>
 
+                <!-- Waitress / Served By Allocation (Single-Manager / Cashier Control) -->
+                <div class="px-4 py-3 border-b border-slate-200 bg-slate-50/70 space-y-2">
+                    <div class="flex items-center justify-between gap-2">
+                        <label for="served-by-waitress" class="text-[11px] font-extrabold uppercase tracking-wider text-slate-600">
+                            Waitress / Served By *
+                        </label>
+                        <span v-if="activeOrder?.served_by_name" class="text-[11px] font-bold text-emerald-700">
+                            Active: {{ activeOrder.served_by_name }}
+                        </span>
+                    </div>
+                    <input
+                        id="served-by-waitress"
+                        ref="servedByInputRef"
+                        v-model="selectedServerName"
+                        type="text"
+                        list="restaurant-servers-datalist"
+                        placeholder="Select or type waitress name..."
+                        @input="serverValidationError = ''"
+                        class="w-full px-3 py-2 rounded-xl border text-xs font-semibold bg-white text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                        :class="serverValidationError ? 'border-rose-500 ring-1 ring-rose-400' : 'border-slate-300'"
+                    />
+                    <datalist id="restaurant-servers-datalist">
+                        <option v-for="srv in (servers || [])" :key="srv" :value="srv" />
+                    </datalist>
+                    <div v-if="servers && servers.length" class="flex flex-wrap gap-1.5">
+                        <button
+                            v-for="srv in servers.slice(0, 8)"
+                            :key="srv"
+                            type="button"
+                            @click="selectedServerName = srv; serverValidationError = ''"
+                            class="px-2 py-1 rounded-full text-[11px] font-bold border transition cursor-pointer"
+                            :class="selectedServerName === srv ? 'bg-slate-900 text-white border-slate-900' : 'bg-white text-slate-700 border-slate-200 hover:border-slate-400'"
+                        >
+                            {{ srv }}
+                        </button>
+                    </div>
+                    <p v-if="serverValidationError" class="text-[11px] font-bold text-rose-600">
+                        {{ serverValidationError }}
+                    </p>
+                </div>
+
                 <!-- Ticket Lines -->
                 <div class="flex-1 overflow-y-auto p-4 space-y-4">
                     <!-- Fired / Running Order Items -->
@@ -771,7 +812,7 @@
                         <div class="text-[11px] space-y-0.5">
                             <div class="flex justify-between"><span>Receipt No:</span><strong>#{{ receiptModalOrder.id }}</strong></div>
                             <div class="flex justify-between"><span>Table:</span><strong>T-{{ activeTable?.table_number }}</strong></div>
-                            <div class="flex justify-between"><span>Server:</span><span>{{ user?.name || 'Staff' }}</span></div>
+                            <div class="flex justify-between"><span>Served By:</span><strong>{{ receiptModalOrder.served_by_name || receiptModalOrder.server?.name || user?.name || 'Staff' }}</strong></div>
                         </div>
                         <table class="w-full text-[11px] border-t border-b border-slate-900 my-2">
                             <thead>
@@ -841,6 +882,7 @@ const props = defineProps({
     menuItems: Array,
     modifierGroups: Array,
     checkedInRooms: Array,
+    servers: Array,
 });
 
 const page = usePage();
@@ -856,6 +898,9 @@ const viewMode = ref('3d');
 const activeTable = ref(null);
 const activeOrder = ref(null);
 const pendingCart = ref([]);
+const servedByInputRef = ref(null);
+const selectedServerName = ref('');
+const serverValidationError = ref('');
 const selectedCategoryId = ref(null);
 const searchQuery = ref('');
 const isSubmitting = ref(false);
@@ -932,6 +977,8 @@ const tableCardClass = (table) => {
 const openTable = (table) => {
     activeTable.value = table;
     activeOrder.value = table.current_order || null;
+    selectedServerName.value = table.current_order?.served_by_name || '';
+    serverValidationError.value = '';
     pendingCart.value = [];
 };
 
@@ -1129,15 +1176,25 @@ const combinedTax = computed(() => Math.round(combinedSubtotal.value * (taxRate.
 const combinedTotal = computed(() => combinedSubtotal.value + combinedTax.value);
 
 const fireOrder = async (directOnly = false) => {
+    const serverName = (selectedServerName.value || '').trim();
+    if (!serverName) {
+        serverValidationError.value = 'Please select or enter the waitress handling this order.';
+        servedByInputRef.value?.focus();
+        return;
+    }
+
+    serverValidationError.value = '';
     isSubmitting.value = true;
     try {
         const { data } = await axios.post('/restaurant/orders/fire', {
             table_id: activeTable.value.id,
             order_id: activeOrder.value?.id || null,
+            served_by_name: serverName,
             direct_only: directOnly,
             items: pendingCart.value,
         });
         activeOrder.value = data.order;
+        selectedServerName.value = data.order?.served_by_name || serverName;
         pendingCart.value = [];
 
         if (!directOnly && data.print_results?.length && !data.print_results[0].sent && data.print_results[0].slip) {
@@ -1205,7 +1262,7 @@ const printReceiptIframe = (order) => {
             <div style="display:flex;justify-content:space-between;"><span>Receipt No:</span><strong>#${order.id}</strong></div>
             <div style="display:flex;justify-content:space-between;"><span>Table:</span><strong>T-${activeTable.value.table_number}</strong></div>
             <div style="display:flex;justify-content:space-between;"><span>Date & Time:</span><span>${dateStr}</span></div>
-            <div style="display:flex;justify-content:space-between;"><span>Server:</span><span>${u.name || 'Staff'}</span></div>
+            <div style="display:flex;justify-content:space-between;"><span>Served By:</span><strong>${order.served_by_name || order.server?.name || u.name || 'Staff'}</strong></div>
         </div>
         <table>
             <thead>

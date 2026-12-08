@@ -5,10 +5,13 @@ namespace Tests\Feature;
 use App\Models\Attendance;
 use App\Models\AttendanceScanLog;
 use App\Models\Branch;
+use App\Models\FingerprintTemplate;
 use App\Models\Tenant;
 use App\Models\User;
+use App\Services\AfisService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Hash;
+use Mockery;
 use Tests\TestCase;
 
 class MobileQrAttendanceApiTest extends TestCase
@@ -111,7 +114,7 @@ class MobileQrAttendanceApiTest extends TestCase
                 ->count()
         );
 
-        // Scanning inside geofence clocks IN using JSON QR payload from biometrics page
+        // Step 1: Scanning inside geofence verifies premise arrival (requires fingerprint next — check_in stays null)
         $this->withToken($token)
             ->postJson('/api/mobile/attendance/qr-scan', [
                 'qr_token' => json_encode(['type' => 'retailstore_attendance', 'qr_token' => $branch->qr_token]),
@@ -119,16 +122,50 @@ class MobileQrAttendanceApiTest extends TestCase
                 'longitude' => 32.5825200,
             ])
             ->assertOk()
-            ->assertJsonPath('status', 'clocked_in')
-            ->assertJsonPath('within_geofence', true);
+            ->assertJsonPath('status', 'premise_verified')
+            ->assertJsonPath('within_geofence', true)
+            ->assertJsonPath('requires_fingerprint', true);
 
         $attendance = Attendance::withoutGlobalScopes()->where('user_id', $staff->id)->first();
         $this->assertNotNull($attendance);
-        $this->assertNotNull($attendance->check_in);
-        $this->assertNull($attendance->check_out);
-        $this->assertSame('qr', $attendance->clock_in_method);
+        $this->assertNotNull($attendance->premise_verified_at);
+        $this->assertNull($attendance->check_in);
+        $this->assertSame('premise_verified', $attendance->status);
 
-        // Second scan inside geofence clocks OUT
+        // Step 2: Fingerprint scan registers actual attendance (check_in + qr+fingerprint method)
+        $tpl = FingerprintTemplate::create([
+            'tenant_id' => $tenant->id,
+            'branch_id' => $branch->id,
+            'user_id' => $staff->id,
+            'person_name' => $staff->name,
+            'template_base64' => base64_encode('staff-tpl'),
+            'is_revoked' => false,
+            'allow_system_login' => true,
+        ]);
+
+        $mockAfis = Mockery::mock(AfisService::class);
+        $mockAfis->shouldReceive('extract')->once()->andReturn([
+            'template' => ['template_base64' => base64_encode('probe-tpl'), 'hash_sha256' => 'h1'],
+        ]);
+        $mockAfis->shouldReceive('identify')->once()->andReturn([
+            'best_match' => ['id' => (string) $tpl->id, 'score' => 75.0, 'decision' => 'MATCH'],
+        ]);
+        $this->app->instance(AfisService::class, $mockAfis);
+
+        // Simulate the separate desk kiosk terminal (reset in-memory guard from mobile Bearer token)
+        auth()->forgetGuards();
+        $this->withoutHeader('Authorization')
+            ->postJson(route('attendance.kiosk_checkin'), [
+                'image_base64' => 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=',
+            ])
+            ->assertOk()
+            ->assertJsonPath('status', 'checked_in');
+
+        $attendance->refresh();
+        $this->assertNotNull($attendance->check_in);
+        $this->assertSame('qr+fingerprint', $attendance->clock_in_method);
+
+        // Step 3: Departure QR scan inside geofence clocks OUT
         $this->withToken($token)
             ->postJson('/api/mobile/attendance/qr-scan', [
                 'qr_token' => $branch->qr_token,

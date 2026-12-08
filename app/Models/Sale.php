@@ -14,6 +14,7 @@ class Sale extends Model
         'tenant_id',
         'branch_id',
         'user_id',
+        'served_by_name',
         'customer_name',
         'customer_phone',
         'subtotal',

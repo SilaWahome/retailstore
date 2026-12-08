@@ -393,6 +393,27 @@ class AuthController extends Controller
             ]);
         }
 
+        if (!$attendance->check_in) {
+            $method = $attendance->premise_verified_at ? 'qr+fingerprint' : 'fingerprint';
+            $attendance->update([
+                'fingerprint_template_id' => $matched->id,
+                'check_in' => $nowTime,
+                'status' => $now->hour >= 9 ? 'late' : 'present',
+                'clock_in_method' => $method,
+                'shift_started_at' => $attendance->shift_started_at ?? $now,
+            ]);
+
+            $verifiedNote = $attendance->premise_verified_at ? 'Premise QR + Fingerprint verified' : 'Attendance only — no system login';
+
+            return response()->json([
+                'status' => 'checked_in',
+                'person_name' => $matched->person_name,
+                'check_in' => $attendance->check_in,
+                'score' => $result['score'],
+                'message' => "Checked in: {$matched->person_name} at {$nowTime} ({$verifiedNote}).",
+            ]);
+        }
+
         if (!$attendance->check_out) {
             $checkInAt = Carbon::parse($today . ' ' . $attendance->check_in);
             $hoursWorked = round(max(0, $checkInAt->diffInMinutes($now)) / 60, 2);
@@ -493,7 +514,8 @@ class AuthController extends Controller
         ];
         if (!$attendance->check_in) {
             $updates['check_in'] = $nowTime;
-            $updates['clock_in_method'] = 'fingerprint';
+            $updates['status'] = $now->hour >= 9 ? 'late' : 'present';
+            $updates['clock_in_method'] = $attendance->premise_verified_at ? 'qr+fingerprint' : 'fingerprint';
         }
         $attendance->update($updates);
     }
