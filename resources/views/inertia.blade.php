@@ -47,9 +47,35 @@
         .text-brand-secondary { color: var(--brand-secondary) !important; }
     </style>
     @inertiaHead
+    <link rel="manifest" href="{{ asset('manifest.json') }}">
+    <meta name="theme-color" content="{{ $brandColor }}">
+    <meta name="mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+    <meta name="apple-mobile-web-app-title" content="Luxeshop">
+    <link rel="apple-touch-icon" sizes="180x180" href="{{ asset('images/apple-touch-icon.png') }}">
 </head>
 <body class="bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 antialiased transition-colors duration-200">
     @inertia
+    <script>
+        if ('serviceWorker' in navigator) {
+            window.addEventListener('load', () => {
+                navigator.serviceWorker.register('{{ asset('service-worker.js') }}').catch((err) => {
+                    console.warn('PWA service worker registration failed:', err);
+                });
+            });
+        }
+        window.__deferredPwaPrompt = null;
+        window.addEventListener('beforeinstallprompt', (e) => {
+            e.preventDefault();
+            window.__deferredPwaPrompt = e;
+            window.dispatchEvent(new CustomEvent('pwa:installable'));
+        });
+        window.addEventListener('appinstalled', () => {
+            window.__deferredPwaPrompt = null;
+            window.dispatchEvent(new CustomEvent('pwa:installed'));
+        });
+    </script>
 </body>
 </html>
 

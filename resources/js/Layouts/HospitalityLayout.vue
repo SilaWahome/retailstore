@@ -191,6 +191,15 @@
             <!-- Sidebar Footer -->
             <div class="p-3 border-t border-slate-800 space-y-2">
                 <button
+                    v-if="canInstallPwa"
+                    type="button"
+                    @click="installPwa"
+                    class="w-full min-h-[40px] px-3 py-2 rounded-xl text-xs font-bold bg-emerald-600 hover:bg-emerald-700 text-white flex items-center justify-center gap-2 active:scale-[0.98] touch-manipulation transition"
+                >
+                    <span>📲</span>
+                    <span>Install App</span>
+                </button>
+                <button
                     type="button"
                     @click="toggleTheme"
                     class="w-full min-h-[40px] px-3 py-2 rounded-xl text-xs font-semibold bg-slate-800 hover:bg-slate-700 text-slate-200 flex items-center justify-center gap-2 active:scale-[0.98] touch-manipulation transition"
@@ -263,7 +272,7 @@
 </template>
 
 <script setup>
-import { computed, reactive, ref } from 'vue';
+import { computed, onMounted, onUnmounted, reactive, ref } from 'vue';
 import { Link, usePage } from '@inertiajs/vue3';
 import { appUrl } from '../utils/url';
 
@@ -274,6 +283,35 @@ const flash = computed(() => page.props.flash);
 
 const mobileOpen = ref(false);
 const isDark = ref((typeof localStorage !== 'undefined' ? localStorage.getItem('theme') : 'dark') !== 'light');
+const canInstallPwa = ref(typeof window !== 'undefined' && Boolean(window.__deferredPwaPrompt));
+
+const onPwaInstallable = () => {
+    canInstallPwa.value = Boolean(window.__deferredPwaPrompt);
+};
+
+const onPwaInstalled = () => {
+    canInstallPwa.value = false;
+};
+
+const installPwa = async () => {
+    const promptEvent = typeof window !== 'undefined' ? window.__deferredPwaPrompt : null;
+    if (!promptEvent) return;
+    canInstallPwa.value = false;
+    await promptEvent.prompt();
+    await promptEvent.userChoice.catch(() => null);
+    window.__deferredPwaPrompt = null;
+};
+
+onMounted(() => {
+    window.addEventListener('pwa:installable', onPwaInstallable);
+    window.addEventListener('pwa:installed', onPwaInstalled);
+    onPwaInstallable();
+});
+
+onUnmounted(() => {
+    window.removeEventListener('pwa:installable', onPwaInstallable);
+    window.removeEventListener('pwa:installed', onPwaInstalled);
+});
 
 const applyThemeClass = (dark) => {
     if (typeof document === 'undefined') return;

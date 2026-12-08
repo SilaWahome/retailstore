@@ -43,12 +43,13 @@
     </style>
     
     <!-- PWA Settings -->
-    <link rel="manifest" href="/manifest.json">
-    <meta name="theme-color" content="#8b5cf6">
+    <link rel="manifest" href="{{ asset('manifest.json') }}">
+    <meta name="theme-color" content="{{ $brandColor }}">
+    <meta name="mobile-web-app-capable" content="yes">
     <meta name="apple-mobile-web-app-capable" content="yes">
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-    <meta name="apple-mobile-web-app-title" content="RetailStore">
-    <link rel="apple-touch-icon" href="/images/logo.svg">
+    <meta name="apple-mobile-web-app-title" content="Luxeshop">
+    <link rel="apple-touch-icon" sizes="180x180" href="{{ asset('images/apple-touch-icon.png') }}">
 
     @yield('styles')
 </head>
@@ -436,19 +437,17 @@
     @yield('scripts')
 
     <script>
-        // Kill ALL service workers — pages must always load fresh from the server
+        // Register PWA Service Worker
         if ('serviceWorker' in navigator) {
-            navigator.serviceWorker.getRegistrations().then(registrations => {
-                registrations.forEach(reg => reg.unregister());
+            window.addEventListener('load', () => {
+                navigator.serviceWorker.register('{{ asset('service-worker.js') }}').catch((err) => {
+                    console.warn('PWA service worker registration failed:', err);
+                });
             });
-            // Also wipe every cache entry the old SW may have stored
-            if ('caches' in window) {
-                caches.keys().then(keys => keys.forEach(key => caches.delete(key)));
-            }
         }
 
         // PWA Install Prompt Handler
-        let deferredPrompt;
+        let deferredPrompt = null;
         const installBtn = document.getElementById('pwa-install-btn');
 
         window.addEventListener('beforeinstallprompt', (e) => {
@@ -457,14 +456,17 @@
             if (installBtn) installBtn.style.display = 'block';
         });
 
+        window.addEventListener('appinstalled', () => {
+            deferredPrompt = null;
+            if (installBtn) installBtn.style.display = 'none';
+        });
+
         if (installBtn) {
-            installBtn.addEventListener('click', (e) => {
+            installBtn.addEventListener('click', () => {
+                if (!deferredPrompt) return;
                 installBtn.style.display = 'none';
                 deferredPrompt.prompt();
-                deferredPrompt.userChoice.then((choiceResult) => {
-                    if (choiceResult.outcome === 'accepted') {
-                        console.log('User accepted PWA installation');
-                    }
+                deferredPrompt.userChoice.then(() => {
                     deferredPrompt = null;
                 });
             });
