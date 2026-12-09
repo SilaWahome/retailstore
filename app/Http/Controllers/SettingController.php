@@ -47,7 +47,7 @@ class SettingController extends Controller
             'tax_rate' => 'nullable|numeric|min:0|max:100',
             'brand_color' => ['nullable', 'regex:/^#[0-9A-Fa-f]{6}$/'],
             'brand_secondary_color' => ['nullable', 'regex:/^#[0-9A-Fa-f]{6}$/'],
-            'logo' => 'nullable|image|mimes:jpeg,png,jpg,svg,gif,webp|max:2048',
+            'logo' => 'nullable|image|mimes:jpeg,png,jpg,gif,webp|max:2048',
         ]);
 
         $logoPath = $tenant->logo;

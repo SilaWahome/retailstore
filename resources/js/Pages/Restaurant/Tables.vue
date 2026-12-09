@@ -1465,8 +1465,15 @@ const printCustomerBill = async () => {
     router.reload({ only: ['areas'] });
 };
 
+const escapeReceiptHtml = (value) => String(value ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+
 const printIsolatedThermalHtml = (title, bodyHtml, onAfterPrint = null) => {
-    const html = `<!DOCTYPE html><html><head><title>${title}</title><style>
+    const html = `<!DOCTYPE html><html><head><title>${escapeReceiptHtml(title)}</title><style>
         * { box-sizing: border-box; color: #000000 !important; -webkit-print-color-adjust: exact !important; print-color-adjust: exact !important; }
         html, body { width: 58mm; margin: 0; padding: 0; background: #fff; color: #000000; font-family: 'Arial', 'Helvetica', 'Segoe UI', sans-serif; font-size: 9pt; font-weight: 700; line-height: 1.25; }
         .wrap { width: 54mm; margin: 0 auto; padding: 2mm; break-inside: avoid; page-break-inside: avoid; }
@@ -1522,8 +1529,8 @@ const printIsolatedThermalHtml = (title, bodyHtml, onAfterPrint = null) => {
 const printReceiptIframe = (order) => {
     const t = page.props.auth?.tenant || {};
     const u = page.props.auth?.user || {};
-    const dateStr = new Date().toLocaleString();
-    const tableNum = order.table?.table_number || activeTable.value?.table_number || '';
+    const dateStr = escapeReceiptHtml(new Date().toLocaleString());
+    const tableNum = escapeReceiptHtml(order.table?.table_number || activeTable.value?.table_number || '');
     const paidDisplay = Number(order.paid_amount_ugx || 0) > 0 ? order.paid_amount_ugx : order.total_amount_ugx;
     const changeDisplay = Number(order.change_amount_ugx || 0);
 
@@ -1533,13 +1540,13 @@ const printReceiptIframe = (order) => {
         const addonsHtml = (i.modifiers || []).map(m => {
             const mQty = Number(m.quantity || 1);
             const mTot = Number(m.total_price ?? (Number(m.extra_price || 0) * mQty));
-            return `<div style="font-size:7.5pt;color:#000;font-weight:700;">+ ${mQty}x ${m.name}${mTot > 0 ? ` (+${formatUgx(mTot)})` : ''}</div>`;
+            return `<div style="font-size:7.5pt;color:#000;font-weight:700;">+ ${escapeReceiptHtml(mQty)}x ${escapeReceiptHtml(m.name)}${mTot > 0 ? ` (+${escapeReceiptHtml(formatUgx(mTot))})` : ''}</div>`;
         }).join('');
         return `<tr style="border-bottom:1px solid #000;">
-            <td style="padding:3px 0;"><strong>${i.item_name}</strong>${addonsHtml}</td>
-            <td style="text-align:center;padding:3px 0;">${i.quantity}</td>
-            <td style="text-align:right;padding:3px 0;">${formatUgx(unit)}</td>
-            <td style="text-align:right;padding:3px 0;">${formatUgx(lineTotal)}</td>
+            <td style="padding:3px 0;"><strong>${escapeReceiptHtml(i.item_name)}</strong>${addonsHtml}</td>
+            <td style="text-align:center;padding:3px 0;">${escapeReceiptHtml(i.quantity)}</td>
+            <td style="text-align:right;padding:3px 0;">${escapeReceiptHtml(formatUgx(unit))}</td>
+            <td style="text-align:right;padding:3px 0;">${escapeReceiptHtml(formatUgx(lineTotal))}</td>
         </tr>`;
     }).join('');
 
@@ -1548,18 +1555,18 @@ const printReceiptIframe = (order) => {
             ${order.status === 'paid' ? 'PAID' : 'PENDING'}
         </div>
         <div style="border-bottom:1.5px dashed #000;padding-bottom:6px;margin-bottom:6px;">
-            <h2>${t.name || 'Luxeshop'}</h2>
-            ${t.business_name ? `<p>${t.business_name}</p>` : ''}
-            <p>${t.location || 'Main Store Location'}</p>
-            <p>Tel: ${t.phone || ''}</p>
+            <h2>${escapeReceiptHtml(t.name || 'Luxeshop')}</h2>
+            ${t.business_name ? `<p>${escapeReceiptHtml(t.business_name)}</p>` : ''}
+            <p>${escapeReceiptHtml(t.location || 'Main Store Location')}</p>
+            <p>Tel: ${escapeReceiptHtml(t.phone || '')}</p>
         </div>
         <div style="font-size:8.5pt;margin-bottom:6px;">
-            <div style="display:flex;justify-content:space-between;"><span>Receipt No:</span><strong>#${order.id}</strong></div>
+            <div style="display:flex;justify-content:space-between;"><span>Receipt No:</span><strong>#${escapeReceiptHtml(order.id)}</strong></div>
             <div style="display:flex;justify-content:space-between;"><span>Table:</span><strong>T-${tableNum}</strong></div>
             <div style="display:flex;justify-content:space-between;"><span>Date & Time:</span><span>${dateStr}</span></div>
-            <div style="display:flex;justify-content:space-between;"><span>Served By:</span><strong>${order.served_by_name || order.server?.name || u.name || 'Staff'}</strong></div>
-            ${order.payment_method ? `<div style="display:flex;justify-content:space-between;"><span>Method:</span><strong style="text-transform:uppercase;">${String(order.payment_method).replace('_', ' ')}</strong></div>` : ''}
-            ${order.payment_reference ? `<div style="display:flex;justify-content:space-between;"><span>Transaction ID:</span><strong>${order.payment_reference}</strong></div>` : ''}
+            <div style="display:flex;justify-content:space-between;"><span>Served By:</span><strong>${escapeReceiptHtml(order.served_by_name || order.server?.name || u.name || 'Staff')}</strong></div>
+            ${order.payment_method ? `<div style="display:flex;justify-content:space-between;"><span>Method:</span><strong style="text-transform:uppercase;">${escapeReceiptHtml(String(order.payment_method).replace('_', ' '))}</strong></div>` : ''}
+            ${order.payment_reference ? `<div style="display:flex;justify-content:space-between;"><span>Transaction ID:</span><strong>${escapeReceiptHtml(order.payment_reference)}</strong></div>` : ''}
         </div>
         <table>
             <thead>
@@ -1573,15 +1580,15 @@ const printReceiptIframe = (order) => {
             <tbody>${itemsRows}</tbody>
         </table>
         <div style="border-top:1.5px dashed #000;padding-top:5px;font-size:8.5pt;">
-            <div style="display:flex;justify-content:space-between;"><span>Subtotal:</span><span>${formatUgx(order.subtotal_ugx)}</span></div>
-            ${Number(order.tax_ugx) > 0 ? `<div style="display:flex;justify-content:space-between;"><span>Tax:</span><span>${formatUgx(order.tax_ugx)}</span></div>` : ''}
+            <div style="display:flex;justify-content:space-between;"><span>Subtotal:</span><span>${escapeReceiptHtml(formatUgx(order.subtotal_ugx))}</span></div>
+            ${Number(order.tax_ugx) > 0 ? `<div style="display:flex;justify-content:space-between;"><span>Tax:</span><span>${escapeReceiptHtml(formatUgx(order.tax_ugx))}</span></div>` : ''}
             <div style="display:flex;justify-content:space-between;font-weight:900;font-size:10.5pt;border-top:1.5px solid #000;padding-top:3px;margin-top:3px;">
-                <span>TOTAL DUE:</span><span>${formatUgx(order.total_amount_ugx)}</span>
+                <span>TOTAL DUE:</span><span>${escapeReceiptHtml(formatUgx(order.total_amount_ugx))}</span>
             </div>
             <div style="display:flex;justify-content:space-between;font-weight:800;padding-top:2px;">
-                <span>${order.status === 'paid' ? 'Paid' : 'Pending'}:</span><span>${formatUgx(paidDisplay)}</span>
+                <span>${order.status === 'paid' ? 'Paid' : 'Pending'}:</span><span>${escapeReceiptHtml(formatUgx(paidDisplay))}</span>
             </div>
-            ${changeDisplay > 0 ? `<div style="display:flex;justify-content:space-between;font-weight:800;padding-top:2px;"><span>Change:</span><span>${formatUgx(changeDisplay)}</span></div>` : ''}
+            ${changeDisplay > 0 ? `<div style="display:flex;justify-content:space-between;font-weight:800;padding-top:2px;"><span>Change:</span><span>${escapeReceiptHtml(formatUgx(changeDisplay))}</span></div>` : ''}
         </div>
         <div style="text-align:center;margin-top:8px;border-top:1.5px solid #000;padding-top:5px;font-size:8pt;color:#000;">
             <p style="font-weight:900;">Thank you for your business!</p>

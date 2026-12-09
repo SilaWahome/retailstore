@@ -40,6 +40,15 @@ class AuthController extends Controller
 
     public function register(Request $request)
     {
+        $registerThrottleKey = 'register|' . $request->ip();
+        if (RateLimiter::tooManyAttempts($registerThrottleKey, 10)) {
+            $seconds = RateLimiter::availableIn($registerThrottleKey);
+            return back()->withErrors([
+                'email' => "Too many registration attempts. Please try again in {$seconds} seconds.",
+            ])->withInput($request->except('password', 'password_confirmation'));
+        }
+        RateLimiter::hit($registerThrottleKey, 600);
+
         $request->validate([
             'shop_name' => 'required|string|max:191',
             'business_name' => 'nullable|string|max:191',
@@ -280,9 +289,13 @@ class AuthController extends Controller
             ], 403);
         }
 
-        $user = User::withoutGlobalScopes()->find($matched->user_id);
+        $user = User::withoutGlobalScopes()->with('tenant')->find($matched->user_id);
         if (!$user) {
             return response()->json(['message' => 'Matched user account could not be found.'], 401);
+        }
+
+        if ($user->role !== 'superadmin' && $user->tenant && $user->tenant->subscription_status === 'suspended') {
+            return response()->json(['message' => 'Your organization account is suspended. Please contact your administrator.'], 403);
         }
 
         RateLimiter::clear($throttleKey);

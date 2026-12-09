@@ -596,28 +596,47 @@ class RestaurantController extends Controller
         $changeAmount = 0.0;
 
         DB::transaction(function () use ($request, $order, &$changeAmount) {
-            $wasAlreadyPaid = $order->payment_status === 'paid';
-            $newPaid = (float) $order->paid_amount_ugx + (float) $request->paid_amount_ugx;
-            $isFullyPaid = $newPaid >= (float) $order->total_amount_ugx;
-            $changeAmount = max(0, round($newPaid - (float) $order->total_amount_ugx, 2));
+            $lockedOrder = RestaurantOrder::with('table')
+                ->where('id', $order->id)
+                ->lockForUpdate()
+                ->firstOrFail();
+
+            if ($lockedOrder->status === 'cancelled') {
+                throw \Illuminate\Validation\ValidationException::withMessages([
+                    'order' => 'Cancelled orders cannot be settled.',
+                ]);
+            }
+
+            if (
+                in_array($lockedOrder->payment_status, ['paid', 'posted_to_room'], true)
+                || in_array($lockedOrder->status, ['paid', 'posted_to_room'], true)
+            ) {
+                throw \Illuminate\Validation\ValidationException::withMessages([
+                    'order' => 'This order has already been settled.',
+                ]);
+            }
+
+            $newPaid = (float) $lockedOrder->paid_amount_ugx + (float) $request->paid_amount_ugx;
+            $isFullyPaid = $newPaid >= (float) $lockedOrder->total_amount_ugx;
+            $changeAmount = max(0, round($newPaid - (float) $lockedOrder->total_amount_ugx, 2));
             $paymentRef = trim((string) ($request->input('payment_reference') ?? '')) ?: null;
 
-            $order->update([
+            $lockedOrder->update([
                 'paid_amount_ugx' => $newPaid,
                 'change_amount_ugx' => $changeAmount,
                 'payment_method' => $request->payment_method,
-                'payment_reference' => $paymentRef ?? $order->payment_reference,
+                'payment_reference' => $paymentRef ?? $lockedOrder->payment_reference,
                 'payment_status' => $isFullyPaid ? 'paid' : 'partial',
-                'status' => $isFullyPaid ? 'paid' : $order->status,
+                'status' => $isFullyPaid ? 'paid' : $lockedOrder->status,
                 'closed_at' => $isFullyPaid ? now() : null,
             ]);
 
-            if ($isFullyPaid && !$wasAlreadyPaid) {
-                $this->recordOrderAsSale($order, $request->payment_method, $newPaid, $paymentRef ?? $order->payment_reference);
+            if ($isFullyPaid) {
+                $this->recordOrderAsSale($lockedOrder, $request->payment_method, $newPaid, $paymentRef ?? $lockedOrder->payment_reference);
             }
 
-            if ($isFullyPaid && $order->table) {
-                $order->table->update([
+            if ($isFullyPaid && $lockedOrder->table && (int) $lockedOrder->table->current_order_id === (int) $lockedOrder->id) {
+                $lockedOrder->table->update([
                     'status' => $request->boolean('release_table', true) ? 'available' : 'cleaning',
                     'current_order_id' => null,
                 ]);

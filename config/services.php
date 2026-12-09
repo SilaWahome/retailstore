@@ -41,6 +41,7 @@ return [
         'client_id' => env('IOTEC_CLIENT_ID'),
         'client_secret' => env('IOTEC_CLIENT_SECRET'),
         'wallet_id' => env('IOTEC_WALLET_ID'),
+        'enable_stk_simulation' => filter_var(env('ENABLE_STK_SIMULATION', false), FILTER_VALIDATE_BOOLEAN),
     ],
 
     'afis' => [

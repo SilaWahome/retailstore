@@ -41,9 +41,16 @@ Route::get('/storage/{path}', function (string $path) {
         abort(404);
     }
 
-    return response()->file($realFile, [
+    $headers = [
         'Cache-Control' => 'public, max-age=604800',
-    ]);
+        'X-Content-Type-Options' => 'nosniff',
+    ];
+
+    if (strtolower(pathinfo($realFile, PATHINFO_EXTENSION)) === 'svg') {
+        $headers['Content-Security-Policy'] = "default-src 'none'; img-src 'self' data:; style-src 'unsafe-inline'; sandbox";
+    }
+
+    return response()->file($realFile, $headers);
 })->where('path', '.*')->name('storage.public');
 
 // Redirect homepage based on role & business type

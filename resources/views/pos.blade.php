@@ -1638,21 +1638,31 @@
             }, 60);
         };
 
+        function escapeReceiptHtml(value) {
+            return String(value ?? '')
+                .replace(/&/g, '&amp;')
+                .replace(/</g, '&lt;')
+                .replace(/>/g, '&gt;')
+                .replace(/"/g, '&quot;')
+                .replace(/'/g, '&#39;');
+        }
+
         function renderSaleReceiptModal(sale, iotecTx = null) {
             window._currentReceiptSale = sale;
             document.querySelectorAll('#receipt-modal, #offline-receipt-modal').forEach(el => el.remove());
 
+            const safeSymbol = escapeReceiptHtml(posBaseSymbol);
             const itemsRows = (sale.items || []).map(item => `
                 <tr style="border-bottom: 1px solid #eee;">
-                    <td style="padding: 0.45rem 0;"><strong>${item.product ? item.product.name : 'Item'}</strong></td>
-                    <td style="text-align: center; padding: 0.45rem 0;">${item.quantity}</td>
-                    <td style="text-align: right; padding: 0.45rem 0;">${posBaseSymbol}${parseFloat(item.price).toFixed(2)}</td>
-                    <td style="text-align: right; padding: 0.45rem 0;">${posBaseSymbol}${parseFloat(item.total).toFixed(2)}</td>
+                    <td style="padding: 0.45rem 0;"><strong>${escapeReceiptHtml(item.product ? item.product.name : 'Item')}</strong></td>
+                    <td style="text-align: center; padding: 0.45rem 0;">${escapeReceiptHtml(item.quantity)}</td>
+                    <td style="text-align: right; padding: 0.45rem 0;">${safeSymbol}${parseFloat(item.price).toFixed(2)}</td>
+                    <td style="text-align: right; padding: 0.45rem 0;">${safeSymbol}${parseFloat(item.total).toFixed(2)}</td>
                 </tr>
             `).join('');
 
             const dateStr = sale.created_at ? new Date(sale.created_at).toLocaleString() : new Date().toLocaleString();
-            const cashierName = sale.user ? sale.user.name : '{{ Auth::user()->name }}';
+            const cashierName = sale.user ? sale.user.name : @json(Auth::user()->name);
             const customerName = sale.customer_name || 'Walk-in Customer';
 
             const isMobile = sale.payment_method === 'mobile' || iotecTx;
@@ -1669,19 +1679,22 @@
                 : `<div style="text-align: center; border: 1.5px solid #d97706; color: #b45309; background: #fffbeb; padding: 0.35rem 0.75rem; border-radius: 6px; font-weight: 800; font-size: 0.8rem; letter-spacing: 0.04em; margin-bottom: 0.85rem;">
                     PENDING
                    </div>`;
+            const safeSaleId = escapeReceiptHtml(sale.id);
+            const safeTxId = iotecTx && iotecTx.id ? Number(iotecTx.id) : 0;
+            const safeNumericSaleId = Number(sale.id) || 0;
             const mobileStatusHtml = isMobile ? `
                 <div class="no-print" style="background: rgba(16,185,129,0.08); border: 1px solid rgba(16,185,129,0.3); border-radius: 8px; padding: 0.75rem 1rem; margin-bottom: 1rem; text-align: center;">
                     <div style="font-weight: 800; font-size: 0.88rem; color: #065f46; display: flex; align-items: center; justify-content: center; gap: 0.4rem; flex-wrap: wrap;">
                         <span>📱 Mobile Money STK Push</span>
-                        <span id="stk-status-badge-${sale.id}" style="background: ${iotecTx && iotecTx.status==='complete'?'#10b981':(iotecTx && iotecTx.status==='failed'?'#ef4444':'#f59e0b')}; color: white; border-radius: 12px; padding: 0.15rem 0.6rem; font-size: 0.72rem; text-transform: uppercase; font-weight: 800;">
-                            ${iotecTx ? iotecTx.status.toUpperCase() : 'PENDING'}
+                        <span id="stk-status-badge-${safeSaleId}" style="background: ${iotecTx && iotecTx.status==='complete'?'#10b981':(iotecTx && iotecTx.status==='failed'?'#ef4444':'#f59e0b')}; color: white; border-radius: 12px; padding: 0.15rem 0.6rem; font-size: 0.72rem; text-transform: uppercase; font-weight: 800;">
+                            ${escapeReceiptHtml(iotecTx ? String(iotecTx.status || 'pending').toUpperCase() : 'PENDING')}
                         </span>
                     </div>
                     <div style="font-size: 0.78rem; color: #374151; margin-top: 0.3rem;">
-                        STK prompt sent to: <strong>${iotecTx ? iotecTx.phone_number : (sale.customer_phone || 'Customer Phone')}</strong>
+                        STK prompt sent to: <strong>${escapeReceiptHtml(iotecTx ? iotecTx.phone_number : (sale.customer_phone || 'Customer Phone'))}</strong>
                     </div>
-                    ${iotecTx && iotecTx.id ? `
-                        <button type="button" onclick="checkStkPushStatus(${iotecTx.id}, ${sale.id})" style="margin-top: 0.45rem; padding: 0.35rem 0.85rem; font-size: 0.75rem; background: #059669; color: #fff; border: none; border-radius: 5px; cursor: pointer; font-weight: 700;">
+                    ${safeTxId ? `
+                        <button type="button" onclick="checkStkPushStatus(${safeTxId}, ${safeNumericSaleId})" style="margin-top: 0.45rem; padding: 0.35rem 0.85rem; font-size: 0.75rem; background: #059669; color: #fff; border: none; border-radius: 5px; cursor: pointer; font-weight: 700;">
                             🔄 Refresh STK Payment Status
                         </button>
                     ` : ''}
@@ -1693,17 +1706,17 @@
                     <div class="rp-root">
                         <div class="rp-machine no-print">
                             <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:0.55rem;padding:0 0.25rem;">
-                                <span style="font-size:0.75rem;font-weight:800;color:#e2e8f0;letter-spacing:0.04em;">{{ $tenant->name ?? 'Luxeshop' }} POS</span>
+                                <span style="font-size:0.75rem;font-weight:800;color:#e2e8f0;letter-spacing:0.04em;">${escapeReceiptHtml(@json($tenant->name ?? 'Luxeshop'))} POS</span>
                                 <button type="button" onclick="document.getElementById('receipt-modal').remove()" style="background:rgba(255,255,255,0.1);color:#f8fafc;border:1px solid rgba(255,255,255,0.15);border-radius:6px;padding:0.2rem 0.55rem;font-size:0.72rem;font-weight:700;cursor:pointer;">✕ Close</button>
                             </div>
                             <div class="rp-screen" style="flex-direction:column;align-items:stretch;gap:0.45rem;">
                                 <div style="display:flex;justify-content:space-between;align-items:center;">
-                                    <span style="font-size:0.75rem;color:#94a3b8;">Receipt #${sale.id}</span>
-                                    <strong style="font-size:0.95rem;color:#34d399;">${posBaseSymbol}${totalVal.toFixed(2)}</strong>
+                                    <span style="font-size:0.75rem;color:#94a3b8;">Receipt #${safeSaleId}</span>
+                                    <strong style="font-size:0.95rem;color:#34d399;">${safeSymbol}${totalVal.toFixed(2)}</strong>
                                 </div>
                                 <div style="display:flex;align-items:center;gap:0.5rem;">
-                                    <span class="rp-spinner" id="rp-spin-${sale.id}"></span>
-                                    <span id="rp-status-${sale.id}" style="font-size:0.76rem;color:#cbd5e1;">Printing your receipt...</span>
+                                    <span class="rp-spinner" id="rp-spin-${safeSaleId}"></span>
+                                    <span id="rp-status-${safeSaleId}" style="font-size:0.76rem;color:#cbd5e1;">Printing your receipt...</span>
                                 </div>
                             </div>
                             <div class="rp-slot"></div>
@@ -1717,22 +1730,22 @@
                         <!-- Receipt Header -->
                         <div style="text-align: center; border-bottom: 2px dashed #ccc; padding-bottom: 1rem; margin-bottom: 1rem;">
                             <div class="no-print" style="display: inline-block; background: #10b981; color: white; border-radius: 50%; width: 34px; height: 34px; line-height: 34px; font-size: 1.1rem; margin-bottom: 0.5rem; text-align: center;">✓</div>
-                            <h2 style="font-size: 1.35rem; font-weight: 800; text-transform: uppercase; margin: 0; color: #000000;">{{ $tenant->name ?? 'Luxeshop' }}</h2>
+                            <h2 style="font-size: 1.35rem; font-weight: 800; text-transform: uppercase; margin: 0; color: #000000;">${escapeReceiptHtml(@json($tenant->name ?? 'Luxeshop'))}</h2>
                             @if(isset($tenant) && $tenant->business_name)
-                                <p style="font-size: 0.8rem; color: #444; margin: 0.2rem 0;">{{ $tenant->business_name }}</p>
+                                <p style="font-size: 0.8rem; color: #444; margin: 0.2rem 0;">${escapeReceiptHtml(@json($tenant->business_name))}</p>
                             @endif
-                            <p style="font-size: 0.75rem; color: #555; margin: 0.2rem 0;">{{ $tenant->location ?? 'Main Store Location' }}</p>
-                            <p style="font-size: 0.75rem; color: #555; margin: 0.2rem 0;">Tel: {{ $tenant->phone ?? '+256 700 000 000' }}</p>
+                            <p style="font-size: 0.75rem; color: #555; margin: 0.2rem 0;">${escapeReceiptHtml(@json($tenant->location ?? 'Main Store Location'))}</p>
+                            <p style="font-size: 0.75rem; color: #555; margin: 0.2rem 0;">Tel: ${escapeReceiptHtml(@json($tenant->phone ?? '+256 700 000 000'))}</p>
                         </div>
 
                         <!-- Receipt Metadata -->
                         <div style="font-size: 0.8rem; color: #333; margin-bottom: 1rem; display: flex; flex-direction: column; gap: 0.25rem;">
-                            <div style="display: flex; justify-content: space-between;"><span>Receipt No:</span><strong>#${sale.id}</strong></div>
-                            <div style="display: flex; justify-content: space-between;"><span>Date & Time:</span><span>${dateStr}</span></div>
-                            <div style="display: flex; justify-content: space-between;"><span>Server:</span><span>${cashierName}</span></div>
-                            ${sale.served_by_name ? `<div style="display: flex; justify-content: space-between;"><span>Served By:</span><strong>${sale.served_by_name}</strong></div>` : ''}
-                            <div style="display: flex; justify-content: space-between;"><span>Customer:</span><span>${customerName}</span></div>
-                            ${sale.customer_phone ? `<div style="display: flex; justify-content: space-between;"><span>Phone:</span><span>${sale.customer_phone}</span></div>` : ''}
+                            <div style="display: flex; justify-content: space-between;"><span>Receipt No:</span><strong>#${safeSaleId}</strong></div>
+                            <div style="display: flex; justify-content: space-between;"><span>Date & Time:</span><span>${escapeReceiptHtml(dateStr)}</span></div>
+                            <div style="display: flex; justify-content: space-between;"><span>Server:</span><span>${escapeReceiptHtml(cashierName)}</span></div>
+                            ${sale.served_by_name ? `<div style="display: flex; justify-content: space-between;"><span>Served By:</span><strong>${escapeReceiptHtml(sale.served_by_name)}</strong></div>` : ''}
+                            <div style="display: flex; justify-content: space-between;"><span>Customer:</span><span>${escapeReceiptHtml(customerName)}</span></div>
+                            ${sale.customer_phone ? `<div style="display: flex; justify-content: space-between;"><span>Phone:</span><span>${escapeReceiptHtml(sale.customer_phone)}</span></div>` : ''}
                         </div>
 
                         <!-- Items Table -->
@@ -1750,21 +1763,21 @@
 
                         <!-- Totals Summary -->
                         <div style="border-top: 2px dashed #ccc; padding-top: 0.75rem; font-size: 0.85rem; display: flex; flex-direction: column; gap: 0.35rem; color: #000000;">
-                            <div style="display: flex; justify-content: space-between;"><span>Subtotal:</span><span>${posBaseSymbol}${parseFloat(sale.subtotal).toFixed(2)}</span></div>
-                            ${parseFloat(sale.discount) > 0 ? `<div style="display: flex; justify-content: space-between;"><span>Discount:</span><span>-${posBaseSymbol}${parseFloat(sale.discount).toFixed(2)}</span></div>` : ''}
-                            ${parseFloat(sale.tax) > 0 ? `<div style="display: flex; justify-content: space-between;"><span>Tax:</span><span>+${posBaseSymbol}${parseFloat(sale.tax).toFixed(2)}</span></div>` : ''}
+                            <div style="display: flex; justify-content: space-between;"><span>Subtotal:</span><span>${safeSymbol}${parseFloat(sale.subtotal).toFixed(2)}</span></div>
+                            ${parseFloat(sale.discount) > 0 ? `<div style="display: flex; justify-content: space-between;"><span>Discount:</span><span>-${safeSymbol}${parseFloat(sale.discount).toFixed(2)}</span></div>` : ''}
+                            ${parseFloat(sale.tax) > 0 ? `<div style="display: flex; justify-content: space-between;"><span>Tax:</span><span>+${safeSymbol}${parseFloat(sale.tax).toFixed(2)}</span></div>` : ''}
                             <div style="display: flex; justify-content: space-between; font-size: 1.15rem; font-weight: 800; border-top: 1px solid #000; padding-top: 0.4rem; margin-top: 0.25rem;">
-                                <span>TOTAL DUE:</span><span>${posBaseSymbol}${parseFloat(sale.total).toFixed(2)}</span>
+                                <span>TOTAL DUE:</span><span>${safeSymbol}${parseFloat(sale.total).toFixed(2)}</span>
                             </div>
                             <div style="display: flex; justify-content: space-between; font-weight: 600; padding-top: 0.25rem;">
-                                <span>Pending (${(sale.payment_method || 'CASH').toUpperCase()}):</span><span>${posBaseSymbol}${effectivePaid.toFixed(2)}</span>
+                                <span>Pending (${escapeReceiptHtml((sale.payment_method || 'CASH').toUpperCase())}):</span><span>${safeSymbol}${effectivePaid.toFixed(2)}</span>
                             </div>
                             ${isUnpaid
                                 ? `<div style="display: flex; justify-content: space-between; font-weight: 800; color: #dc2626;">
-                                    <span>BALANCE DUE:</span><span>${posBaseSymbol}${balanceDue.toFixed(2)}</span>
+                                    <span>BALANCE DUE:</span><span>${safeSymbol}${balanceDue.toFixed(2)}</span>
                                    </div>`
                                 : `<div style="display: flex; justify-content: space-between; font-weight: 700; color: #059669;">
-                                    <span>Change:</span><span>${posBaseSymbol}${parseFloat(sale.change_amount).toFixed(2)}</span>
+                                    <span>Change:</span><span>${safeSymbol}${parseFloat(sale.change_amount).toFixed(2)}</span>
                                    </div>`
                             }
                         </div>
@@ -1850,12 +1863,13 @@
             window._currentOfflineReceiptSale = sale;
             document.querySelectorAll('#receipt-modal, #offline-receipt-modal').forEach(el => el.remove());
 
+            const safeSymbol = escapeReceiptHtml(posBaseSymbol);
             const itemsRows = sale.cartItems.map(item => `
                 <tr style="border-bottom: 1px solid #eee;">
-                    <td style="padding: 0.4rem 0;"><strong>${item.name}</strong></td>
-                    <td style="text-align: center; padding: 0.4rem 0;">${item.qty}</td>
-                    <td style="text-align: right; padding: 0.4rem 0;">${posBaseSymbol}${item.price.toFixed(2)}</td>
-                    <td style="text-align: right; padding: 0.4rem 0;">${posBaseSymbol}${(item.price * item.qty).toFixed(2)}</td>
+                    <td style="padding: 0.4rem 0;"><strong>${escapeReceiptHtml(item.name)}</strong></td>
+                    <td style="text-align: center; padding: 0.4rem 0;">${escapeReceiptHtml(item.qty)}</td>
+                    <td style="text-align: right; padding: 0.4rem 0;">${safeSymbol}${item.price.toFixed(2)}</td>
+                    <td style="text-align: right; padding: 0.4rem 0;">${safeSymbol}${(item.price * item.qty).toFixed(2)}</td>
                 </tr>
             `).join('');
 
@@ -1874,14 +1888,14 @@
                                </div>`
                         }
                         <div style="text-align: center; border-bottom: 2px dashed #ccc; padding-bottom: 1rem; margin-bottom: 1rem;">
-                            <h2 style="font-size: 1.4rem; font-weight: 800; text-transform: uppercase; margin: 0; color: #000000;">{{ $tenant->name ?? 'Luxeshop Boutique' }}</h2>
-                            <p style="font-size: 0.75rem; color: #555; margin: 0.2rem 0;">{{ $tenant->location ?? 'Main Store Location' }}</p>
+                            <h2 style="font-size: 1.4rem; font-weight: 800; text-transform: uppercase; margin: 0; color: #000000;">${escapeReceiptHtml(@json($tenant->name ?? 'Luxeshop Boutique'))}</h2>
+                            <p style="font-size: 0.75rem; color: #555; margin: 0.2rem 0;">${escapeReceiptHtml(@json($tenant->location ?? 'Main Store Location'))}</p>
                         </div>
                         <div style="font-size: 0.8rem; color: #333; margin-bottom: 1rem; display: flex; flex-direction: column; gap: 0.25rem;">
-                            <div style="display: flex; justify-content: space-between;"><span>Receipt No:</span><strong>#${sale.offline_id}</strong></div>
-                            <div style="display: flex; justify-content: space-between;"><span>Date & Time:</span><span>${sale.created_at}</span></div>
-                            <div style="display: flex; justify-content: space-between;"><span>Server:</span><span>{{ Auth::user()->name }}</span></div>
-                            <div style="display: flex; justify-content: space-between;"><span>Customer:</span><span>${sale.customer_name}</span></div>
+                            <div style="display: flex; justify-content: space-between;"><span>Receipt No:</span><strong>#${escapeReceiptHtml(sale.offline_id)}</strong></div>
+                            <div style="display: flex; justify-content: space-between;"><span>Date & Time:</span><span>${escapeReceiptHtml(sale.created_at)}</span></div>
+                            <div style="display: flex; justify-content: space-between;"><span>Server:</span><span>${escapeReceiptHtml(@json(Auth::user()->name))}</span></div>
+                            <div style="display: flex; justify-content: space-between;"><span>Customer:</span><span>${escapeReceiptHtml(sale.customer_name)}</span></div>
                         </div>
                         <table style="width: 100%; border-collapse: collapse; font-size: 0.8rem; margin-bottom: 1rem; color: #000000;">
                             <thead>
@@ -1895,14 +1909,14 @@
                             <tbody>${itemsRows}</tbody>
                         </table>
                         <div style="border-top: 2px dashed #ccc; padding-top: 0.75rem; font-size: 0.85rem; display: flex; flex-direction: column; gap: 0.35rem; color: #000000;">
-                            <div style="display: flex; justify-content: space-between;"><span>Subtotal:</span><span>${posBaseSymbol}${sale.subtotal.toFixed(2)}</span></div>
+                            <div style="display: flex; justify-content: space-between;"><span>Subtotal:</span><span>${safeSymbol}${sale.subtotal.toFixed(2)}</span></div>
                             <div style="display: flex; justify-content: space-between; font-size: 1.1rem; font-weight: 800; border-top: 1px solid #000; padding-top: 0.4rem; margin-top: 0.25rem;">
-                                <span>TOTAL DUE:</span><span>${posBaseSymbol}${sale.total.toFixed(2)}</span>
+                                <span>TOTAL DUE:</span><span>${safeSymbol}${sale.total.toFixed(2)}</span>
                             </div>
-                            <div style="display: flex; justify-content: space-between; font-weight: 600;"><span>Pending (${sale.payment_method.toUpperCase()}):</span><span>${posBaseSymbol}${sale.amount_paid.toFixed(2)}</span></div>
+                            <div style="display: flex; justify-content: space-between; font-weight: 600;"><span>Pending (${escapeReceiptHtml(String(sale.payment_method || 'CASH').toUpperCase())}):</span><span>${safeSymbol}${sale.amount_paid.toFixed(2)}</span></div>
                             ${(sale.payment_method === 'debt' || sale.amount_paid < sale.total)
-                                ? `<div style="display: flex; justify-content: space-between; font-weight: 800; color: #dc2626;"><span>BALANCE DUE:</span><span>${posBaseSymbol}${Math.max(0, sale.total - sale.amount_paid).toFixed(2)}</span></div>`
-                                : `<div style="display: flex; justify-content: space-between; font-weight: 600; color: #059669;"><span>Change:</span><span>${posBaseSymbol}${sale.change.toFixed(2)}</span></div>`
+                                ? `<div style="display: flex; justify-content: space-between; font-weight: 800; color: #dc2626;"><span>BALANCE DUE:</span><span>${safeSymbol}${Math.max(0, sale.total - sale.amount_paid).toFixed(2)}</span></div>`
+                                : `<div style="display: flex; justify-content: space-between; font-weight: 600; color: #059669;"><span>Change:</span><span>${safeSymbol}${sale.change.toFixed(2)}</span></div>`
                             }
                         </div>
                         <div class="no-print" style="margin-top: 1.5rem; display: flex; gap: 0.5rem; justify-content: space-between; flex-wrap: wrap;">

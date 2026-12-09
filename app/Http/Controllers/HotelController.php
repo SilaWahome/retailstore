@@ -117,11 +117,25 @@ class HotelController extends Controller
             'notes' => 'nullable|string',
         ]);
 
-        $room = Room::with('roomType')->findOrFail($data['room_id']);
-        $rate = $data['nightly_rate_ugx'] ?? $room->roomType->base_price_ugx;
         $checkInNow = (bool) ($data['check_in_now'] ?? false);
 
-        DB::transaction(function () use ($data, $room, $rate, $checkInNow) {
+        DB::transaction(function () use ($data, $checkInNow) {
+            $room = Room::with('roomType')->where('id', $data['room_id'])->lockForUpdate()->firstOrFail();
+            $rate = $data['nightly_rate_ugx'] ?? $room->roomType->base_price_ugx;
+
+            $hasOverlap = Booking::where('room_id', $room->id)
+                ->whereIn('status', ['confirmed', 'checked_in'])
+                ->where('check_in_date', '<', $data['check_out_date'])
+                ->where('check_out_date', '>', $data['check_in_date'])
+                ->lockForUpdate()
+                ->exists();
+
+            if ($hasOverlap || ($checkInNow && $room->status === 'occupied')) {
+                throw \Illuminate\Validation\ValidationException::withMessages([
+                    'room_id' => 'Room is already occupied or booked for the selected dates.',
+                ]);
+            }
+
             $booking = Booking::create([
                 'tenant_id' => auth()->user()->tenant_id,
                 'room_id' => $room->id,
@@ -216,6 +230,7 @@ class HotelController extends Controller
             ]);
 
             $folio->increment('total_charges_ugx', $data['amount_ugx']);
+            $folio->refresh();
             $folio->update([
                 'is_settled' => $folio->total_paid_ugx >= $folio->total_charges_ugx,
             ]);
@@ -262,11 +277,35 @@ class HotelController extends Controller
             $booking = Booking::where('room_id', $request->room_id)
                 ->where('status', 'checked_in')
                 ->with(['folio', 'room'])
+                ->lockForUpdate()
                 ->firstOrFail();
 
-            $order = RestaurantOrder::with('table')->findOrFail($request->order_id);
+            $order = RestaurantOrder::with('table')
+                ->where('id', $request->order_id)
+                ->lockForUpdate()
+                ->firstOrFail();
+
+            if (
+                in_array($order->status, ['paid', 'posted_to_room', 'cancelled'], true)
+                || in_array($order->payment_status, ['paid', 'posted_to_room'], true)
+            ) {
+                throw \Illuminate\Validation\ValidationException::withMessages([
+                    'order_id' => 'This order has already been settled or charged to a room.',
+                ]);
+            }
 
             $folio = $booking->folio ?: $this->initializeFolioForBooking($booking);
+
+            $alreadyPosted = $folio->charges()
+                ->where('source', 'restaurant_pos')
+                ->where('reference_id', 'ORD-' . $order->id)
+                ->exists();
+
+            if ($alreadyPosted) {
+                throw \Illuminate\Validation\ValidationException::withMessages([
+                    'order_id' => 'Order #' . $order->id . ' has already been charged to this folio.',
+                ]);
+            }
 
             $folio->charges()->create([
                 'source' => 'restaurant_pos',
@@ -277,7 +316,8 @@ class HotelController extends Controller
             ]);
 
             $folio->increment('total_charges_ugx', $order->total_amount_ugx);
-            $folio->update(['is_settled' => false]);
+            $folio->refresh();
+            $folio->update(['is_settled' => $folio->total_paid_ugx >= $folio->total_charges_ugx]);
 
             $order->update([
                 'status' => 'posted_to_room',
@@ -287,7 +327,7 @@ class HotelController extends Controller
                 'closed_at' => now(),
             ]);
 
-            if ($order->table) {
+            if ($order->table && (int) $order->table->current_order_id === (int) $order->id) {
                 $order->table->update([
                     'status' => 'available',
                     'current_order_id' => null,

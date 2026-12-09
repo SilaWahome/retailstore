@@ -526,33 +526,61 @@ class POSController extends Controller
      */
     public function cancelStk(IoTecTransaction $transaction)
     {
-        if ($transaction->tenant_id !== auth()->user()->tenant_id && auth()->user()->role !== 'superadmin') {
+        $user = auth()->user();
+        if ($transaction->tenant_id !== $user->tenant_id && $user->role !== 'superadmin') {
             return response()->json(['error' => 'Unauthorized'], 403);
         }
 
-        $transaction->update([
-            'status' => 'cancelled',
-            'notes' => ($transaction->notes ? $transaction->notes . ' | ' : '') . 'Cancelled by cashier',
-        ]);
+        $result = \Illuminate\Support\Facades\DB::transaction(function () use ($transaction, $user) {
+            $lockedTx = IoTecTransaction::where('id', $transaction->id)->lockForUpdate()->firstOrFail();
 
-        if ($transaction->sale) {
-            foreach ($transaction->sale->items as $item) {
-                if ($item->product) {
-                    $item->product->increment('quantity', $item->quantity);
-                    InventoryLog::create([
-                        'tenant_id' => auth()->user()->tenant_id,
-                        'branch_id' => $transaction->sale->branch_id,
-                        'product_id' => $item->product_id,
-                        'change_amount' => $item->quantity,
-                        'type' => 'adjustment',
-                        'description' => 'Stock restored after cancelled STK push (Sale #' . $transaction->sale->id . ')',
+            if ($lockedTx->status !== 'pending') {
+                return [
+                    'conflict' => true,
+                    'status' => $lockedTx->status,
+                ];
+            }
+
+            $lockedTx->update([
+                'status' => 'cancelled',
+                'notes' => ($lockedTx->notes ? $lockedTx->notes . ' | ' : '') . 'Cancelled by cashier',
+            ]);
+
+            if ($lockedTx->sale_id) {
+                $sale = Sale::withoutGlobalScopes()->where('id', $lockedTx->sale_id)->lockForUpdate()->first();
+                if ($sale && $sale->payment_status !== 'cancelled') {
+                    foreach ($sale->items()->with('product')->get() as $item) {
+                        if ($item->product) {
+                            $item->product->increment('quantity', $item->quantity);
+                            InventoryLog::create([
+                                'tenant_id' => $sale->tenant_id,
+                                'branch_id' => $sale->branch_id,
+                                'product_id' => $item->product_id,
+                                'change_amount' => $item->quantity,
+                                'type' => 'adjustment',
+                                'description' => 'Stock restored after cancelled STK push (Sale #' . $sale->id . ')',
+                            ]);
+                        }
+                    }
+
+                    $sale->update([
+                        'payment_status' => 'cancelled',
                     ]);
                 }
             }
 
-            $transaction->sale->update([
-                'payment_status' => 'cancelled',
-            ]);
+            return [
+                'conflict' => false,
+                'status' => 'cancelled',
+            ];
+        });
+
+        if ($result['conflict']) {
+            return response()->json([
+                'success' => false,
+                'status' => $result['status'],
+                'error' => 'Transaction cannot be cancelled because its status is already ' . $result['status'] . '.',
+            ], 409);
         }
 
         return response()->json([
@@ -567,7 +595,7 @@ class POSController extends Controller
      */
     public function simulateStk(IoTecTransaction $transaction, Request $request)
     {
-        if (!config('app.debug') || !env('ENABLE_STK_SIMULATION', false)) {
+        if (!config('app.debug') || !config('services.iotec.enable_stk_simulation', false)) {
             return response()->json([
                 'error' => 'Simulated approvals are disabled for security. Real customer telecom PIN confirmation is required.'
             ], 403);

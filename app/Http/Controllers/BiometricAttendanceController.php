@@ -20,6 +20,10 @@ class BiometricAttendanceController extends Controller
     public function index(Request $request)
     {
         $user = auth()->user();
+        if (!in_array($user->role, ['superadmin', 'admin', 'manager', 'accountant'], true)) {
+            abort(403, 'Unauthorized access to biometric attendance administration.');
+        }
+
         $isSuperadmin = $user->role === 'superadmin';
         $canAdminBiometrics = in_array($user->role, ['superadmin', 'admin'], true);
         $tenantId = $isSuperadmin ? $request->input('tenant_id') : $user->tenant_id;
@@ -101,6 +105,21 @@ class BiometricAttendanceController extends Controller
             'allow_system_login' => 'nullable|boolean',
         ]);
 
+        $linkedUser = !empty($data['user_id']) ? User::withoutGlobalScopes()->find($data['user_id']) : null;
+        $targetBranch = !empty($data['branch_id']) ? Branch::withoutGlobalScopes()->find($data['branch_id']) : null;
+
+        if ($authUser->role !== 'superadmin') {
+            if (!empty($data['tenant_id']) && (int) $data['tenant_id'] !== (int) $authUser->tenant_id) {
+                abort(403, 'You cannot enroll fingerprints outside your tenant.');
+            }
+            if (!empty($data['user_id']) && (!$linkedUser || (int) $linkedUser->tenant_id !== (int) $authUser->tenant_id)) {
+                abort(403, 'You cannot enroll fingerprints for users outside your tenant.');
+            }
+            if (!empty($data['branch_id']) && (!$targetBranch || (int) $targetBranch->tenant_id !== (int) $authUser->tenant_id)) {
+                abort(403, 'You cannot assign biometric templates to a branch outside your tenant.');
+            }
+        }
+
         $imageBase64 = $data['image_base64'] ?? null;
         if (!$imageBase64 && $request->hasFile('fingerprint_image')) {
             $imageBase64 = base64_encode(file_get_contents($request->file('fingerprint_image')->getRealPath()));
@@ -121,9 +140,8 @@ class BiometricAttendanceController extends Controller
             return back()->withErrors(['fingerprint_image' => 'AFIS did not return a valid template.']);
         }
 
-        $linkedUser = !empty($data['user_id']) ? User::find($data['user_id']) : null;
         $tenantId = $authUser->role === 'superadmin'
-            ? ($data['tenant_id'] ?? $linkedUser?->tenant_id)
+            ? ($data['tenant_id'] ?? $linkedUser?->tenant_id ?? $targetBranch?->tenant_id)
             : $authUser->tenant_id;
 
         $imagePath = $this->storePrivateFingerprintImage($imageBase64);
@@ -133,7 +151,7 @@ class BiometricAttendanceController extends Controller
 
         FingerprintTemplate::create([
             'tenant_id' => $tenantId,
-            'branch_id' => $data['branch_id'] ?? $linkedUser?->branch_id,
+            'branch_id' => $targetBranch?->id ?? $linkedUser?->branch_id,
             'user_id' => $linkedUser?->id,
             'person_name' => $data['person_name'],
             'template_base64' => $templateBase64,
@@ -393,7 +411,6 @@ class BiometricAttendanceController extends Controller
             'qr_token' => 'required|string|max:500',
             'latitude' => 'required|numeric|between:-90,90',
             'longitude' => 'required|numeric|between:-180,180',
-            'user_id' => 'nullable|exists:users,id',
         ]);
 
         $token = Branch::extractQrTokenFromPayload($data['qr_token']);
@@ -406,7 +423,7 @@ class BiometricAttendanceController extends Controller
             return response()->json(['message' => 'Shop GPS location has not been pinned yet by an admin.'], 422);
         }
 
-        $userId = auth()->id() ?? ($data['user_id'] ?? null);
+        $userId = auth()->id();
         $lat = (float) $data['latitude'];
         $lng = (float) $data['longitude'];
         $distance = $branch->distanceMetersFrom($lat, $lng);
@@ -603,16 +620,16 @@ class BiometricAttendanceController extends Controller
             foreach ($rows as $att) {
                 $person = $att->user?->name ?? $att->fingerprintTemplate?->person_name ?? ('Staff #' . $att->user_id);
                 fputcsv($out, [
-                    $att->date,
-                    $person,
-                    $att->branch?->name ?? '-',
-                    $att->check_in ?? '-',
-                    $att->clock_in_method ? strtoupper($att->clock_in_method) : '-',
-                    $att->shift_started_at ? $att->shift_started_at->format('Y-m-d H:i:s') : '-',
-                    $att->check_out ?? '-',
-                    $att->clock_out_method ? strtoupper($att->clock_out_method) : '-',
+                    $this->sanitizeCsvCell($att->date),
+                    $this->sanitizeCsvCell($person),
+                    $this->sanitizeCsvCell($att->branch?->name ?? '-'),
+                    $this->sanitizeCsvCell($att->check_in ?? '-'),
+                    $this->sanitizeCsvCell($att->clock_in_method ? strtoupper($att->clock_in_method) : '-'),
+                    $this->sanitizeCsvCell($att->shift_started_at ? $att->shift_started_at->format('Y-m-d H:i:s') : '-'),
+                    $this->sanitizeCsvCell($att->check_out ?? '-'),
+                    $this->sanitizeCsvCell($att->clock_out_method ? strtoupper($att->clock_out_method) : '-'),
                     $att->hours_worked !== null ? number_format($att->hours_worked, 2) : '-',
-                    strtoupper((string) $att->status),
+                    $this->sanitizeCsvCell(strtoupper((string) $att->status)),
                 ]);
             }
 
@@ -654,20 +671,34 @@ class BiometricAttendanceController extends Controller
 
             foreach ($rows as $log) {
                 fputcsv($out, [
-                    $log->created_at?->format('Y-m-d H:i:s') ?? '-',
-                    $log->user?->name ?? 'Unknown',
-                    $log->branch?->name ?? '-',
-                    strtoupper((string) $log->action),
+                    $this->sanitizeCsvCell($log->created_at?->format('Y-m-d H:i:s') ?? '-'),
+                    $this->sanitizeCsvCell($log->user?->name ?? 'Unknown'),
+                    $this->sanitizeCsvCell($log->branch?->name ?? '-'),
+                    $this->sanitizeCsvCell(strtoupper((string) $log->action)),
                     $log->within_geofence ? 'YES' : 'NO',
                     $log->distance_meters !== null ? $log->distance_meters : '-',
                     $log->latitude,
                     $log->longitude,
-                    $log->ip_address ?? '-',
-                    $log->notes ?? '',
+                    $this->sanitizeCsvCell($log->ip_address ?? '-'),
+                    $this->sanitizeCsvCell($log->notes ?? ''),
                 ]);
             }
 
             fclose($out);
         }, $filename, ['Content-Type' => 'text/csv']);
+    }
+
+    private function sanitizeCsvCell(mixed $value): string
+    {
+        $str = (string) ($value ?? '');
+        if ($str === '' || $str === '-' || is_numeric($str)) {
+            return $str;
+        }
+
+        if (preg_match('/^[\s]*[=+\-@\t\r]/', $str)) {
+            return "'" . $str;
+        }
+
+        return $str;
     }
 }
