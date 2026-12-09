@@ -333,6 +333,8 @@ class AuthController extends Controller
 
         return view('attendance.kiosk', [
             'tenantName' => $tenant?->name ?? config('app.name', 'Luxeshop'),
+            'tenantLogo' => $tenant?->logo,
+            'branchName' => $user?->branch?->name,
             'brandColor' => $tenant?->brand_color ?? '#8b5cf6',
             'officeHoursLabel' => Attendance::officeHoursLabel(),
             'timezone' => config('app.timezone'),
