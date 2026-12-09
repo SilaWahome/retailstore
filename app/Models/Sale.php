@@ -26,6 +26,7 @@ class Sale extends Model
         'amount_paid',
         'change_amount',
         'payment_method',
+        'payment_reference',
         'payment_status',
         'deletion_reason',
         'deleted_by',

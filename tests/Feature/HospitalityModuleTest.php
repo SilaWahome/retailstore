@@ -429,5 +429,93 @@ class HospitalityModuleTest extends TestCase
 
         $this->assertNull(DiningTable::find($table->id));
     }
+
+    public function test_restaurant_settle_tracks_cash_change_and_mobile_money_transaction_id(): void
+    {
+        $restaurantPlan = SubscriptionPlan::where('slug', 'restaurant-only')->firstOrFail();
+        $tenant = Tenant::create([
+            'name' => 'Safari Grill & Hotel',
+            'country_code' => 'UG',
+            'business_type' => 'hotel',
+            'current_plan_id' => $restaurantPlan->id,
+            'subscription_status' => 'active',
+        ]);
+
+        \App\Models\Currency::create([
+            'tenant_id' => $tenant->id,
+            'code' => 'UGX',
+            'symbol' => 'UGX',
+            'exchange_rate' => 1.0,
+            'is_base' => true,
+        ]);
+
+        $manager = User::create([
+            'tenant_id' => $tenant->id,
+            'name' => 'Bar Manager',
+            'email' => 'bar@safarigrill.test',
+            'password' => 'password',
+            'role' => 'manager',
+        ]);
+        $this->actingAs($manager);
+
+        $area = DiningArea::create(['tenant_id' => $tenant->id, 'name' => 'Poolside']);
+        $tableA = DiningTable::create(['tenant_id' => $tenant->id, 'area_id' => $area->id, 'table_number' => 'P1']);
+        $tableB = DiningTable::create(['tenant_id' => $tenant->id, 'area_id' => $area->id, 'table_number' => 'P2']);
+
+        $burger = MenuItem::create([
+            'tenant_id' => $tenant->id,
+            'name' => 'Grilled Burger',
+            'price_ugx' => 18000,
+            'station' => 'kitchen',
+        ]);
+
+        // 1. Cash order with 50,000 offered against 18,000 total -> 32,000 change
+        $fireCash = $this->postJson('/restaurant/orders/fire', [
+            'table_id' => $tableA->id,
+            'served_by_name' => 'Brenda',
+            'direct_only' => true,
+            'items' => [
+                ['menu_item_id' => $burger->id, 'quantity' => 1, 'seat_number' => 1, 'modifiers' => []],
+            ],
+        ])->assertOk();
+        $cashOrderId = $fireCash->json('order.id');
+
+        $settleCash = $this->postJson("/restaurant/orders/{$cashOrderId}/settle", [
+            'payment_method' => 'cash',
+            'paid_amount_ugx' => 50000,
+            'release_table' => true,
+        ])->assertOk();
+
+        $settleCash->assertJsonPath('order.status', 'paid');
+        $this->assertEquals(50000.0, (float) $settleCash->json('order.paid_amount_ugx'));
+        $this->assertEquals(32000.0, (float) $settleCash->json('order.change_amount_ugx'));
+
+        $cashSale = \App\Models\Sale::where('tenant_id', $tenant->id)->latest('id')->firstOrFail();
+        $this->assertEquals(50000.0, (float) $cashSale->amount_paid);
+        $this->assertEquals(32000.0, (float) $cashSale->change_amount);
+
+        // 2. Mobile money order with Transaction ID
+        $fireMomo = $this->postJson('/restaurant/orders/fire', [
+            'table_id' => $tableB->id,
+            'served_by_name' => 'Brenda',
+            'direct_only' => true,
+            'items' => [
+                ['menu_item_id' => $burger->id, 'quantity' => 2, 'seat_number' => 1, 'modifiers' => []],
+            ],
+        ])->assertOk();
+        $momoOrderId = $fireMomo->json('order.id');
+
+        $settleMomo = $this->postJson("/restaurant/orders/{$momoOrderId}/settle", [
+            'payment_method' => 'mobile_money',
+            'paid_amount_ugx' => 36000,
+            'payment_reference' => 'MP261209.1125.B99812',
+            'release_table' => true,
+        ])->assertOk();
+
+        $this->assertSame('MP261209.1125.B99812', $settleMomo->json('order.payment_reference'));
+        $momoSale = \App\Models\Sale::where('tenant_id', $tenant->id)->latest('id')->firstOrFail();
+        $this->assertSame('mobile_money', $momoSale->payment_method);
+        $this->assertSame('MP261209.1125.B99812', $momoSale->payment_reference);
+    }
 }
 

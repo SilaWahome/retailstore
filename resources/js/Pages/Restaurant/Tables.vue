@@ -430,7 +430,7 @@
                             </button>
                         </div>
                         <button
-                            @click="showSettleModal = true"
+                            @click="openChargeModal"
                             class="w-full py-3 rounded-full bg-brand-primary text-white font-extrabold text-sm shadow-sm hover:opacity-90 active:scale-[0.99] touch-manipulation"
                         >
                             Charge {{ formatUgx(combinedTotal) }}
@@ -615,56 +615,259 @@
             </div>
         </dialog>
 
-        <!-- SETTLE / CHARGE TO ROOM MODAL -->
-        <div v-if="showSettleModal && activeOrder" class="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4">
-            <div class="bg-white rounded-2xl max-w-md w-full p-5 shadow-xl space-y-4">
-                <div class="flex justify-between items-center">
-                    <h3 class="font-extrabold text-lg">Settle Order #{{ activeOrder.id }}</h3>
-                    <button @click="showSettleModal = false" class="text-slate-400 font-bold">✕</button>
+        <!-- CHARGE & ITEMIZED RECEIPT MODAL -->
+        <div v-if="showSettleModal && receiptPreviewOrder" class="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-center justify-center p-4 overflow-y-auto">
+            <div class="bg-white rounded-2xl max-w-3xl w-full shadow-2xl overflow-hidden border border-slate-200 my-auto">
+                <div class="px-5 py-4 border-b border-slate-200 flex justify-between items-center bg-slate-900 text-white">
+                    <div>
+                        <h3 class="font-extrabold text-base">
+                            {{ settledReceiptOrder ? `Paid Receipt — Order #${settledReceiptOrder.id}` : `Charge & Receipt — Table ${activeTable?.table_number || ''} (Order #${receiptPreviewOrder.id})` }}
+                        </h3>
+                        <p class="text-xs text-slate-300">
+                            {{ settledReceiptOrder ? 'Payment recorded. Print or close this receipt.' : 'Review itemized order receipt and record customer payment.' }}
+                        </p>
+                    </div>
+                    <button type="button" @click="closeChargeModal" class="px-2.5 py-1 rounded-lg bg-white/10 hover:bg-white/20 text-white text-xs font-bold">✕ Close</button>
                 </div>
 
-                <div class="bg-slate-50 p-3 rounded-xl flex justify-between items-center">
-                    <span class="text-sm font-semibold text-slate-600">Amount Due</span>
-                    <span class="text-xl font-extrabold text-slate-900">{{ formatUgx(activeOrder.total_amount_ugx) }}</span>
-                </div>
+                <div class="grid grid-cols-1 md:grid-cols-2 divide-y md:divide-y-0 md:divide-x divide-slate-200 max-h-[82vh] overflow-y-auto">
+                    <!-- LEFT: LIVE ITEMIZED RECEIPT PREVIEW -->
+                    <div class="p-5 bg-slate-50">
+                        <div class="bg-white border border-slate-200 rounded-xl p-4 shadow-sm font-mono text-xs text-slate-900 space-y-3">
+                            <div
+                                class="text-center py-1.5 px-2 rounded font-extrabold text-[11px] border"
+                                :class="settledReceiptOrder ? 'bg-emerald-50 text-emerald-700 border-emerald-400' : 'bg-amber-50 text-amber-800 border-amber-400'"
+                            >
+                                {{ settledReceiptOrder ? 'PAID' : 'PAYMENT PENDING' }}
+                            </div>
 
-                <div class="grid grid-cols-2 gap-2">
-                    <button
-                        v-for="method in ['cash', 'mobile_money', 'card']"
-                        :key="method"
-                        @click="settleMethod = method"
-                        class="py-3 rounded-xl border font-bold text-sm capitalize"
-                        :class="settleMethod === method ? 'border-slate-900 bg-slate-900 text-white' : 'border-slate-200 text-slate-700'"
-                    >
-                        {{ method.replace('_', ' ') }}
-                    </button>
-                    <button
-                        v-if="checkedInRooms.length > 0"
-                        @click="settleMethod = 'room_folio'"
-                        class="py-3 rounded-xl border font-bold text-sm"
-                        :class="settleMethod === 'room_folio' ? 'border-blue-600 bg-blue-600 text-white' : 'border-blue-200 bg-blue-50 text-blue-700'"
-                    >
-                        Charge to Room
-                    </button>
-                </div>
+                            <div class="text-center border-b border-dashed border-slate-300 pb-2">
+                                <div class="font-extrabold text-sm uppercase">{{ page.props.auth?.tenant?.name || 'Luxeshop' }}</div>
+                                <div class="text-[11px] text-slate-500">Order #{{ receiptPreviewOrder.id }} • Table {{ receiptPreviewOrder.table?.table_number || activeTable?.table_number }}</div>
+                                <div class="text-[11px] text-slate-600 font-semibold">
+                                    Served By: {{ receiptPreviewOrder.served_by_name || receiptPreviewOrder.server?.name || selectedServerName || user?.name || 'Staff' }}
+                                </div>
+                            </div>
 
-                <div v-if="settleMethod === 'room_folio'" class="space-y-2">
-                    <label class="block text-xs font-bold text-slate-600">Select Checked-In Room</label>
-                    <select v-model="selectedRoomId" class="w-full px-3 py-2.5 rounded-xl border border-slate-200 text-sm">
-                        <option value="">-- Choose Room --</option>
-                        <option v-for="r in checkedInRooms" :key="r.room_id" :value="r.room_id">
-                            Room {{ r.room_number }} — {{ r.guest_name }}
-                        </option>
-                    </select>
-                </div>
+                            <table class="w-full text-[11px] border-collapse">
+                                <thead>
+                                    <tr class="border-y border-slate-900 text-slate-700">
+                                        <th class="text-left py-1">Item</th>
+                                        <th class="text-center py-1">Qty</th>
+                                        <th class="text-right py-1">Total</th>
+                                    </tr>
+                                </thead>
+                                <tbody class="divide-y divide-slate-100">
+                                    <tr v-for="item in (receiptPreviewOrder.items || [])" :key="item.id">
+                                        <td class="py-1.5 pr-1">
+                                            <div class="font-bold">{{ item.item_name }}</div>
+                                            <div v-for="m in (item.modifiers || [])" :key="m.name" class="text-[10px] text-slate-500">
+                                                + {{ m.quantity || 1 }}x {{ m.name }}
+                                            </div>
+                                        </td>
+                                        <td class="text-center py-1.5">{{ item.quantity }}</td>
+                                        <td class="text-right py-1.5 font-semibold">{{ formatUgx((Number(item.unit_price) + Number(item.modifiers_total || 0)) * Number(item.quantity)) }}</td>
+                                    </tr>
+                                </tbody>
+                            </table>
 
-                <button
-                    @click="submitSettle"
-                    :disabled="isSubmitting || (settleMethod === 'room_folio' && !selectedRoomId)"
-                    class="w-full py-3.5 rounded-xl bg-emerald-600 text-white font-extrabold text-sm hover:bg-emerald-700 disabled:opacity-50"
-                >
-                    {{ settleMethod === 'room_folio' ? 'Post Charge to Room Folio' : 'Confirm Payment & Close Table' }}
-                </button>
+                            <div class="border-t border-dashed border-slate-300 pt-2 space-y-1 text-[11px]">
+                                <div class="flex justify-between">
+                                    <span>Subtotal</span>
+                                    <span>{{ formatUgx(receiptPreviewOrder.subtotal_ugx) }}</span>
+                                </div>
+                                <div v-if="Number(receiptPreviewOrder.tax_ugx) > 0" class="flex justify-between">
+                                    <span>Tax</span>
+                                    <span>{{ formatUgx(receiptPreviewOrder.tax_ugx) }}</span>
+                                </div>
+                                <div class="flex justify-between font-extrabold text-sm border-t border-slate-900 pt-1.5 mt-1">
+                                    <span>TOTAL DUE</span>
+                                    <span>{{ formatUgx(chargeTotalDue) }}</span>
+                                </div>
+                                <div class="flex justify-between text-slate-600 pt-1">
+                                    <span>Method</span>
+                                    <strong class="uppercase">{{ (settledReceiptOrder?.payment_method || settleMethod).replace('_', ' ') }}</strong>
+                                </div>
+                                <div v-if="(settledReceiptOrder?.payment_reference || paymentReference).trim()" class="flex justify-between text-slate-700">
+                                    <span>Transaction ID</span>
+                                    <strong class="break-all">{{ (settledReceiptOrder?.payment_reference || paymentReference).trim() }}</strong>
+                                </div>
+                                <div v-if="(settledReceiptOrder?.payment_method || settleMethod) === 'cash'" class="flex justify-between text-slate-700">
+                                    <span>Amount Offered</span>
+                                    <strong>{{ formatUgx(settledReceiptOrder ? settledReceiptOrder.paid_amount_ugx : cashOfferedUgx) }}</strong>
+                                </div>
+                                <div
+                                    v-if="(settledReceiptOrder?.payment_method || settleMethod) === 'cash' && (settledReceiptOrder ? Number(settledReceiptOrder.change_amount_ugx || 0) : cashChangeUgx) > 0"
+                                    class="flex justify-between font-extrabold text-emerald-700"
+                                >
+                                    <span>Change</span>
+                                    <span>{{ formatUgx(settledReceiptOrder ? settledReceiptOrder.change_amount_ugx : cashChangeUgx) }}</span>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- RIGHT: CHARGING & PAYMENT CONTROLS -->
+                    <div class="p-5 flex flex-col justify-between gap-4">
+                        <div v-if="!settledReceiptOrder" class="space-y-4">
+                            <div class="bg-slate-900 text-white p-3.5 rounded-xl flex justify-between items-center">
+                                <span class="text-xs font-bold uppercase tracking-wide text-slate-300">Amount Due</span>
+                                <span class="text-xl font-extrabold">{{ formatUgx(chargeTotalDue) }}</span>
+                            </div>
+
+                            <div>
+                                <label class="block text-xs font-bold text-slate-600 mb-1.5">Payment Method</label>
+                                <div class="grid grid-cols-2 gap-2">
+                                    <button
+                                        v-for="method in ['cash', 'mobile_money', 'card']"
+                                        :key="method"
+                                        type="button"
+                                        @click="settleMethod = method; settleError = ''"
+                                        class="py-2.5 rounded-xl border font-bold text-xs capitalize transition"
+                                        :class="settleMethod === method ? 'border-slate-900 bg-slate-900 text-white' : 'border-slate-200 text-slate-700 hover:bg-slate-50'"
+                                    >
+                                        {{ method.replace('_', ' ') }}
+                                    </button>
+                                    <button
+                                        v-if="checkedInRooms.length > 0"
+                                        type="button"
+                                        @click="settleMethod = 'room_folio'; settleError = ''"
+                                        class="py-2.5 rounded-xl border font-bold text-xs transition"
+                                        :class="settleMethod === 'room_folio' ? 'border-blue-600 bg-blue-600 text-white' : 'border-blue-200 bg-blue-50 text-blue-700'"
+                                    >
+                                        Charge to Room
+                                    </button>
+                                </div>
+                            </div>
+
+                            <!-- CASH: AMOUNT OFFERED + AUTO CHANGE -->
+                            <div v-if="settleMethod === 'cash'" class="space-y-2.5">
+                                <label class="block text-xs font-bold text-slate-700">Amount Offered (Cash Received)</label>
+                                <input
+                                    v-model.number="cashOfferedUgx"
+                                    type="number"
+                                    min="0"
+                                    step="100"
+                                    class="w-full px-3.5 py-2.5 rounded-xl border-2 border-slate-300 focus:border-slate-900 focus:outline-none text-base font-extrabold"
+                                />
+                                <div class="flex flex-wrap gap-1.5">
+                                    <button type="button" @click="cashOfferedUgx = Math.round(chargeTotalDue)" class="px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-[11px] font-bold">
+                                        Exact
+                                    </button>
+                                    <button
+                                        v-for="bump in [5000, 10000, 20000, 50000]"
+                                        :key="bump"
+                                        type="button"
+                                        @click="cashOfferedUgx = Math.round(chargeTotalDue + bump)"
+                                        class="px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-[11px] font-bold"
+                                    >
+                                        +{{ bump / 1000 }}k
+                                    </button>
+                                </div>
+                                <div
+                                    v-if="cashShortfallUgx > 0"
+                                    class="p-3 rounded-xl bg-rose-50 border border-rose-200 flex justify-between items-center text-rose-700"
+                                >
+                                    <span class="text-xs font-bold">Amount Short</span>
+                                    <span class="text-base font-extrabold">{{ formatUgx(cashShortfallUgx) }}</span>
+                                </div>
+                                <div
+                                    v-else
+                                    class="p-3 rounded-xl bg-emerald-50 border border-emerald-200 flex justify-between items-center text-emerald-800"
+                                >
+                                    <span class="text-xs font-bold">Change to Give Customer</span>
+                                    <span class="text-lg font-extrabold">{{ formatUgx(cashChangeUgx) }}</span>
+                                </div>
+                            </div>
+
+                            <!-- MOBILE MONEY / CARD TRANSACTION ID -->
+                            <div v-if="settleMethod === 'mobile_money' || settleMethod === 'card'" class="space-y-1.5">
+                                <label class="block text-xs font-bold text-slate-700">
+                                    {{ settleMethod === 'mobile_money' ? 'Mobile Money Transaction ID' : 'Card Reference / Approval Code (Optional)' }}
+                                </label>
+                                <input
+                                    v-model="paymentReference"
+                                    type="text"
+                                    :placeholder="settleMethod === 'mobile_money' ? 'e.g. MP261209.1124.A12345' : 'e.g. AUTH-98214'"
+                                    class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 focus:border-slate-900 focus:outline-none text-sm font-semibold"
+                                />
+                                <p class="text-[11px] text-slate-500">Saved on the receipt and sales record.</p>
+                            </div>
+
+                            <!-- ROOM FOLIO -->
+                            <div v-if="settleMethod === 'room_folio'" class="space-y-2">
+                                <label class="block text-xs font-bold text-slate-600">Select Checked-In Room</label>
+                                <select v-model="selectedRoomId" class="w-full px-3 py-2.5 rounded-xl border border-slate-200 text-sm">
+                                    <option value="">-- Choose Room --</option>
+                                    <option v-for="r in checkedInRooms" :key="r.room_id" :value="r.room_id">
+                                        Room {{ r.room_number }} — {{ r.guest_name }}
+                                    </option>
+                                </select>
+                            </div>
+
+                            <div v-if="pendingCart.length > 0" class="p-2.5 rounded-lg bg-amber-50 border border-amber-200 text-[11px] font-semibold text-amber-800">
+                                Note: You have {{ pendingCart.length }} unsent cart line(s). Only fired items in Order #{{ receiptPreviewOrder.id }} are included below.
+                            </div>
+
+                            <div v-if="settleError" class="p-2.5 rounded-lg bg-rose-50 border border-rose-200 text-xs font-bold text-rose-700">
+                                {{ settleError }}
+                            </div>
+                        </div>
+
+                        <!-- POST-SETTLEMENT PAID CONFIRMATION -->
+                        <div v-else class="space-y-3">
+                            <div class="p-4 rounded-xl bg-emerald-50 border border-emerald-200 space-y-1.5">
+                                <div class="text-xs font-extrabold uppercase text-emerald-700">Payment Completed</div>
+                                <div class="text-lg font-extrabold text-slate-900">{{ formatUgx(settledReceiptOrder.total_amount_ugx) }}</div>
+                                <div class="text-xs text-slate-700">
+                                    Method: <strong class="uppercase">{{ (settledReceiptOrder.payment_method || '').replace('_', ' ') }}</strong>
+                                    <span v-if="settledReceiptOrder.payment_reference"> • ID: <strong>{{ settledReceiptOrder.payment_reference }}</strong></span>
+                                </div>
+                                <div v-if="settledReceiptOrder.payment_method === 'cash'" class="text-xs text-slate-700">
+                                    Offered: <strong>{{ formatUgx(settledReceiptOrder.paid_amount_ugx) }}</strong>
+                                    • Change: <strong class="text-emerald-700">{{ formatUgx(settledReceiptOrder.change_amount_ugx) }}</strong>
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- MODAL ACTIONS -->
+                        <div class="space-y-2 pt-2 border-t border-slate-200">
+                            <template v-if="!settledReceiptOrder">
+                                <button
+                                    type="button"
+                                    @click="submitSettle"
+                                    :disabled="isSubmitting || (settleMethod === 'room_folio' && !selectedRoomId) || (settleMethod === 'cash' && cashShortfallUgx > 0)"
+                                    class="w-full py-3.5 rounded-xl bg-emerald-600 text-white font-extrabold text-sm hover:bg-emerald-700 disabled:opacity-50"
+                                >
+                                    {{ isSubmitting ? 'Processing...' : (settleMethod === 'room_folio' ? 'Post Charge to Room Folio' : 'Confirm Payment & Issue Receipt') }}
+                                </button>
+                                <button
+                                    type="button"
+                                    @click="printReceiptIframe(receiptPreviewOrder)"
+                                    class="w-full py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 font-bold text-xs"
+                                >
+                                    🖨️ Print Bill Preview Only
+                                </button>
+                            </template>
+                            <template v-else>
+                                <button
+                                    type="button"
+                                    @click="printReceiptIframe(settledReceiptOrder)"
+                                    class="w-full py-3.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white font-extrabold text-sm"
+                                >
+                                    🖨️ Print Paid Receipt
+                                </button>
+                                <button
+                                    type="button"
+                                    @click="closeChargeModal"
+                                    class="w-full py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 font-bold text-xs"
+                                >
+                                    Done & Close Table
+                                </button>
+                            </template>
+                        </div>
+                    </div>
+                </div>
             </div>
         </div>
 
@@ -923,6 +1126,37 @@ const itemNotes = ref('');
 const showSettleModal = ref(false);
 const settleMethod = ref('cash');
 const selectedRoomId = ref('');
+const cashOfferedUgx = ref(0);
+const paymentReference = ref('');
+const settledReceiptOrder = ref(null);
+const settleError = ref('');
+
+const receiptPreviewOrder = computed(() => settledReceiptOrder.value || activeOrder.value);
+const chargeTotalDue = computed(() => Number(receiptPreviewOrder.value?.total_amount_ugx || 0));
+const cashChangeUgx = computed(() => Math.max(0, Number(cashOfferedUgx.value || 0) - chargeTotalDue.value));
+const cashShortfallUgx = computed(() => Math.max(0, chargeTotalDue.value - Number(cashOfferedUgx.value || 0)));
+
+const openChargeModal = () => {
+    if (!activeOrder.value) return;
+    settleMethod.value = 'cash';
+    cashOfferedUgx.value = Math.round(Number(activeOrder.value.total_amount_ugx || 0));
+    paymentReference.value = '';
+    settledReceiptOrder.value = null;
+    settleError.value = '';
+    showSettleModal.value = true;
+};
+
+const closeChargeModal = () => {
+    const wasSettled = Boolean(settledReceiptOrder.value);
+    showSettleModal.value = false;
+    settledReceiptOrder.value = null;
+    settleError.value = '';
+    if (wasSettled) {
+        activeTable.value = null;
+        activeOrder.value = null;
+        router.reload({ only: ['areas'] });
+    }
+};
 
 const showSplitModal = ref(false);
 const splitGuests = ref(2);
@@ -1286,6 +1520,9 @@ const printReceiptIframe = (order) => {
     const t = page.props.auth?.tenant || {};
     const u = page.props.auth?.user || {};
     const dateStr = new Date().toLocaleString();
+    const tableNum = order.table?.table_number || activeTable.value?.table_number || '';
+    const paidDisplay = Number(order.paid_amount_ugx || 0) > 0 ? order.paid_amount_ugx : order.total_amount_ugx;
+    const changeDisplay = Number(order.change_amount_ugx || 0);
 
     const itemsRows = (order.items || []).map(i => {
         const unit = Number(i.unit_price) + Number(i.modifiers_total || 0);
@@ -1315,9 +1552,11 @@ const printReceiptIframe = (order) => {
         </div>
         <div style="font-size:7.5pt;margin-bottom:6px;">
             <div style="display:flex;justify-content:space-between;"><span>Receipt No:</span><strong>#${order.id}</strong></div>
-            <div style="display:flex;justify-content:space-between;"><span>Table:</span><strong>T-${activeTable.value.table_number}</strong></div>
+            <div style="display:flex;justify-content:space-between;"><span>Table:</span><strong>T-${tableNum}</strong></div>
             <div style="display:flex;justify-content:space-between;"><span>Date & Time:</span><span>${dateStr}</span></div>
             <div style="display:flex;justify-content:space-between;"><span>Served By:</span><strong>${order.served_by_name || order.server?.name || u.name || 'Staff'}</strong></div>
+            ${order.payment_method ? `<div style="display:flex;justify-content:space-between;"><span>Method:</span><strong style="text-transform:uppercase;">${String(order.payment_method).replace('_', ' ')}</strong></div>` : ''}
+            ${order.payment_reference ? `<div style="display:flex;justify-content:space-between;"><span>Transaction ID:</span><strong>${order.payment_reference}</strong></div>` : ''}
         </div>
         <table>
             <thead>
@@ -1337,8 +1576,9 @@ const printReceiptIframe = (order) => {
                 <span>TOTAL DUE:</span><span>${formatUgx(order.total_amount_ugx)}</span>
             </div>
             <div style="display:flex;justify-content:space-between;font-weight:600;padding-top:2px;">
-                <span>${order.status === 'paid' ? 'Paid' : 'Pending'}:</span><span>${formatUgx(order.total_amount_ugx)}</span>
+                <span>${order.status === 'paid' ? 'Paid' : 'Pending'}:</span><span>${formatUgx(paidDisplay)}</span>
             </div>
+            ${changeDisplay > 0 ? `<div style="display:flex;justify-content:space-between;font-weight:700;padding-top:2px;"><span>Change:</span><span>${formatUgx(changeDisplay)}</span></div>` : ''}
         </div>
         <div style="text-align:center;margin-top:8px;border-top:1px solid #ccc;padding-top:5px;font-size:7pt;color:#555;">
             <p style="font-weight:600;">Thank you for your business!</p>
@@ -1351,6 +1591,12 @@ const printReceiptIframe = (order) => {
 };
 
 const submitSettle = async () => {
+    settleError.value = '';
+    if (settleMethod.value === 'cash' && cashShortfallUgx.value > 0) {
+        settleError.value = 'Amount offered must be at least the total due.';
+        return;
+    }
+
     isSubmitting.value = true;
     try {
         if (settleMethod.value === 'room_folio') {
@@ -1359,17 +1605,27 @@ const submitSettle = async () => {
                 room_id: selectedRoomId.value,
             });
             alert(data.message);
+            showSettleModal.value = false;
+            settledReceiptOrder.value = null;
+            activeTable.value = null;
+            activeOrder.value = null;
+            router.reload({ only: ['areas'] });
         } else {
-            await axios.post(`/restaurant/orders/${activeOrder.value.id}/settle`, {
+            const offered = settleMethod.value === 'cash'
+                ? Number(cashOfferedUgx.value || 0)
+                : Number(chargeTotalDue.value || 0);
+            const { data } = await axios.post(`/restaurant/orders/${activeOrder.value.id}/settle`, {
                 payment_method: settleMethod.value,
-                paid_amount_ugx: activeOrder.value.total_amount_ugx,
+                paid_amount_ugx: offered,
+                payment_reference: paymentReference.value.trim() || null,
                 release_table: true,
             });
+            settledReceiptOrder.value = data.order;
+            activeOrder.value = data.order;
+            router.reload({ only: ['areas'] });
         }
-        showSettleModal.value = false;
-        activeTable.value = null;
-        activeOrder.value = null;
-        router.reload({ only: ['areas'] });
+    } catch (err) {
+        settleError.value = err.response?.data?.message || 'Failed to complete payment.';
     } finally {
         isSubmitting.value = false;
     }

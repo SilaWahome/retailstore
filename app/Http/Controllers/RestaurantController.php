@@ -589,24 +589,31 @@ class RestaurantController extends Controller
         $request->validate([
             'payment_method' => 'required|in:cash,mobile_money,card,split',
             'paid_amount_ugx' => 'required|numeric|min:0',
+            'payment_reference' => 'nullable|string|max:120',
             'release_table' => 'nullable|boolean',
         ]);
 
-        DB::transaction(function () use ($request, $order) {
+        $changeAmount = 0.0;
+
+        DB::transaction(function () use ($request, $order, &$changeAmount) {
             $wasAlreadyPaid = $order->payment_status === 'paid';
             $newPaid = (float) $order->paid_amount_ugx + (float) $request->paid_amount_ugx;
             $isFullyPaid = $newPaid >= (float) $order->total_amount_ugx;
+            $changeAmount = max(0, round($newPaid - (float) $order->total_amount_ugx, 2));
+            $paymentRef = trim((string) ($request->input('payment_reference') ?? '')) ?: null;
 
             $order->update([
                 'paid_amount_ugx' => $newPaid,
+                'change_amount_ugx' => $changeAmount,
                 'payment_method' => $request->payment_method,
+                'payment_reference' => $paymentRef ?? $order->payment_reference,
                 'payment_status' => $isFullyPaid ? 'paid' : 'partial',
                 'status' => $isFullyPaid ? 'paid' : $order->status,
                 'closed_at' => $isFullyPaid ? now() : null,
             ]);
 
             if ($isFullyPaid && !$wasAlreadyPaid) {
-                $this->recordOrderAsSale($order, $request->payment_method, $newPaid);
+                $this->recordOrderAsSale($order, $request->payment_method, $newPaid, $paymentRef ?? $order->payment_reference);
             }
 
             if ($isFullyPaid && $order->table) {
@@ -617,7 +624,10 @@ class RestaurantController extends Controller
             }
         });
 
-        return response()->json(['order' => $order->fresh(['items', 'table'])]);
+        return response()->json([
+            'order' => $order->fresh(['items', 'table', 'server']),
+            'change_amount_ugx' => $changeAmount,
+        ]);
     }
 
     public function kds()
@@ -796,7 +806,7 @@ class RestaurantController extends Controller
         ]);
     }
 
-    private function recordOrderAsSale(RestaurantOrder $order, string $paymentMethod, float $amountPaid): void
+    private function recordOrderAsSale(RestaurantOrder $order, string $paymentMethod, float $amountPaid, ?string $paymentReference = null): void
     {
         $order->loadMissing(['items.menuItem.category', 'table', 'server']);
         $baseCurrency = Currency::where('tenant_id', $order->tenant_id)->where('is_base', true)->first();
@@ -817,6 +827,7 @@ class RestaurantController extends Controller
             'amount_paid' => $amountPaid,
             'change_amount' => max(0, $amountPaid - $total),
             'payment_method' => $paymentMethod,
+            'payment_reference' => $paymentReference,
             'payment_status' => 'paid',
         ]);
 

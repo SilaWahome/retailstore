@@ -20,7 +20,9 @@ class RestaurantOrder extends Model
         'tax_ugx',
         'total_amount_ugx',
         'paid_amount_ugx',
+        'change_amount_ugx',
         'payment_method',
+        'payment_reference',
         'payment_status',
         'notes',
         'closed_at',
@@ -31,6 +33,7 @@ class RestaurantOrder extends Model
         'tax_ugx' => 'decimal:2',
         'total_amount_ugx' => 'decimal:2',
         'paid_amount_ugx' => 'decimal:2',
+        'change_amount_ugx' => 'decimal:2',
         'closed_at' => 'datetime',
     ];
 

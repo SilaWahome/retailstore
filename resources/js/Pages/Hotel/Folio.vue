@@ -68,9 +68,21 @@
                             <option value="card">Card</option>
                             <option value="bank_transfer">Bank Transfer</option>
                         </select>
-                        <input v-model.number="paymentForm.amount_ugx" type="number" min="1" required placeholder="Amount (UGX)" class="px-3 py-2 rounded-xl border text-sm" />
+                        <input v-model.number="paymentForm.amount_ugx" type="number" min="1" required :placeholder="paymentForm.payment_method === 'cash' ? 'Amount Offered (UGX)' : 'Amount (UGX)'" class="px-3 py-2 rounded-xl border text-sm" />
                     </div>
-                    <input v-model="paymentForm.reference" type="text" placeholder="Receipt / MoMo Ref (optional)" class="w-full px-3 py-2 rounded-xl border text-sm" />
+                    <div
+                        v-if="paymentForm.payment_method === 'cash' && Number(paymentForm.amount_ugx || 0) > balanceDue"
+                        class="px-3 py-2 rounded-xl bg-emerald-50 border border-emerald-200 text-xs font-bold text-emerald-800 flex justify-between items-center"
+                    >
+                        <span>Change to Give Guest:</span>
+                        <span>{{ formatUgx(Number(paymentForm.amount_ugx) - balanceDue) }}</span>
+                    </div>
+                    <input
+                        v-model="paymentForm.reference"
+                        type="text"
+                        :placeholder="paymentForm.payment_method === 'mobile_money' ? 'Mobile Money Transaction ID (e.g. MP261209...)' : 'Receipt / Ref (optional)'"
+                        class="w-full px-3 py-2 rounded-xl border text-sm"
+                    />
                     <button type="submit" class="w-full py-2.5 rounded-xl bg-emerald-600 text-white font-bold text-xs">Record Payment</button>
                 </form>
             </div>
