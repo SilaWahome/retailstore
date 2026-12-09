@@ -19,7 +19,16 @@
             <!-- Brand Header -->
             <div class="h-16 px-4 flex items-center justify-between border-b border-slate-800">
                 <div class="flex items-center gap-2.5 min-w-0">
-                    <div class="w-9 h-9 rounded-xl bg-emerald-500 text-white font-extrabold flex items-center justify-center text-lg shadow-sm shrink-0">
+                    <img
+                        v-if="tenant?.logo"
+                        :src="appUrl('/storage/' + tenant.logo)"
+                        :alt="tenant?.name || 'Logo'"
+                        class="w-9 h-9 rounded-xl object-cover bg-white shadow-sm shrink-0"
+                    />
+                    <div
+                        v-else
+                        class="w-9 h-9 rounded-xl bg-emerald-500 text-white font-extrabold flex items-center justify-center text-lg shadow-sm shrink-0"
+                    >
                         {{ (tenant?.name || 'H').charAt(0).toUpperCase() }}
                     </div>
                     <div class="min-w-0">

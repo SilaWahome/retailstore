@@ -85,4 +85,17 @@ class LoginFeaturedProductsTest extends TestCase
         $response->assertSee('+256700111222');
         $response->assertSee('+256700333444');
     }
+
+    public function test_public_storage_fallback_serves_uploaded_logos_and_blocks_traversal(): void
+    {
+        \Illuminate\Support\Facades\Storage::fake('public');
+        $pngBytes = base64_decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=');
+        \Illuminate\Support\Facades\Storage::disk('public')->put('logos/test-logo.png', $pngBytes);
+
+        $this->get('/storage/logos/test-logo.png')
+            ->assertOk();
+
+        $this->get('/storage/../.env')
+            ->assertStatus(404);
+    }
 }

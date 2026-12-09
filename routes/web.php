@@ -23,6 +23,29 @@ use App\Http\Controllers\NonSellableInventoryController;
 use App\Http\Controllers\PayrollController;
 use App\Http\Middleware\CheckSubscription;
 
+// Fallback route to serve uploaded files from storage/app/public when public/storage symlink is unavailable
+Route::get('/storage/{path}', function (string $path) {
+    $normalized = ltrim(str_replace('\\', '/', $path), '/');
+    if ($normalized === '' || str_contains($normalized, '..') || str_contains($normalized, "\0")) {
+        abort(404);
+    }
+
+    $disk = \Illuminate\Support\Facades\Storage::disk('public');
+    if (!$disk->exists($normalized)) {
+        abort(404);
+    }
+
+    $realBase = realpath($disk->path(''));
+    $realFile = realpath($disk->path($normalized));
+    if (!$realBase || !$realFile || !str_starts_with($realFile, rtrim($realBase, DIRECTORY_SEPARATOR) . DIRECTORY_SEPARATOR)) {
+        abort(404);
+    }
+
+    return response()->file($realFile, [
+        'Cache-Control' => 'public, max-age=604800',
+    ]);
+})->where('path', '.*')->name('storage.public');
+
 // Redirect homepage based on role & business type
 Route::get('/', function () {
     if (! auth()->check()) {
