@@ -12,6 +12,7 @@ use App\Models\Branch;
 use App\Models\IoTecTransaction;
 use App\Models\User;
 use App\Services\IoTecService;
+use App\Support\ServerAttribution;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 
@@ -80,7 +81,7 @@ class POSController extends Controller
             }
         }
 
-        $servers = User::tenantServerNames($tenantId);
+        $servers = ServerAttribution::allServerNamesForTenant($tenantId);
 
         return view('pos', compact('products', 'currencies', 'baseCurrency', 'tenant', 'editingSale', 'editingSaleData', 'servers'));
     }
@@ -301,10 +302,14 @@ class POSController extends Controller
             }
 
             $servedByName = trim((string) $request->input('served_by_name', '')) ?: null;
+            $servedByUserId = $servedByName
+                ? ServerAttribution::resolveUserId(auth()->user()->tenant_id, $servedByName)
+                : auth()->id();
 
             // 4. Create or Update Sale
             if ($isEditing && $editingSale) {
                 $editingSale->update([
+                    'served_by_user_id' => $servedByName ? $servedByUserId : $editingSale->served_by_user_id,
                     'served_by_name' => $servedByName ?? $editingSale->served_by_name,
                     'customer_name' => $request->customer_name,
                     'customer_phone' => $request->customer_phone,
@@ -325,6 +330,7 @@ class POSController extends Controller
                     'tenant_id' => auth()->user()->tenant_id,
                     'branch_id' => $activeBranchId,
                     'user_id' => auth()->id(),
+                    'served_by_user_id' => $servedByUserId,
                     'served_by_name' => $servedByName,
                     'customer_name' => $request->customer_name,
                     'customer_phone' => $request->customer_phone,

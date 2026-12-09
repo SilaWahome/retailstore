@@ -14,6 +14,7 @@ use App\Models\Sale;
 use App\Models\User;
 use App\Services\PayrollCalculatorService;
 use App\Support\PayrollJurisdiction;
+use App\Support\ServerAttribution;
 use Carbon\Carbon;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -333,12 +334,8 @@ class PayrollController extends Controller
                     $hoursWorked = (float) $policy->standard_monthly_hours;
                 }
 
-                // Pull Sales volume for commission/hybrid workers
-                $salesVolume = (float) Sale::withoutGlobalScopes()
-                    ->where('tenant_id', $tenantId)
-                    ->where('user_id', $emp->id)
-                    ->whereNull('deleted_at')
-                    ->whereBetween('created_at', [$periodStart, $periodEnd])
+                // Pull Sales volume attributed to this worker (tickets served by them or rung directly without another server)
+                $salesVolume = (float) ServerAttribution::salesQueryForUser($tenantId, $emp, $periodStart, $periodEnd)
                     ->sum('total');
 
                 $priorStats = $this->priorYtdAndPreviousItem($tenantId, $emp->id, $payDate->year, $run->id);

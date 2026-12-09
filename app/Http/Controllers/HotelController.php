@@ -310,7 +310,9 @@ class HotelController extends Controller
             $folio->charges()->create([
                 'source' => 'restaurant_pos',
                 'reference_id' => 'ORD-' . $order->id,
-                'description' => 'Restaurant Dine-in (Order #' . $order->id . ')',
+                'description' => 'Restaurant Dine-in (Order #' . $order->id
+                    . ($order->served_by_name ? ' — Served by ' . $order->served_by_name : '')
+                    . ')',
                 'amount_ugx' => $order->total_amount_ugx,
                 'created_by' => auth()->id(),
             ]);
@@ -326,6 +328,14 @@ class HotelController extends Controller
                 'paid_amount_ugx' => $order->total_amount_ugx,
                 'closed_at' => now(),
             ]);
+
+            app(RestaurantController::class)->recordOrderAsSale(
+                $order,
+                'room_folio',
+                (float) $order->total_amount_ugx,
+                'ROOM-' . $booking->room->room_number . '-ORD-' . $order->id,
+                'Room ' . $booking->room->room_number . ' — ' . $booking->guest_name
+            );
 
             if ($order->table && (int) $order->table->current_order_id === (int) $order->id) {
                 $order->table->update([

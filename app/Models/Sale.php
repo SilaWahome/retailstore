@@ -14,6 +14,7 @@ class Sale extends Model
         'tenant_id',
         'branch_id',
         'user_id',
+        'served_by_user_id',
         'served_by_name',
         'customer_name',
         'customer_phone',
@@ -56,6 +57,21 @@ class Sale extends Model
     public function user()
     {
         return $this->belongsTo(User::class);
+    }
+
+    public function servedByUser()
+    {
+        return $this->belongsTo(User::class, 'served_by_user_id');
+    }
+
+    public function effectiveServerName(): string
+    {
+        $servedBy = trim((string) $this->served_by_name);
+        if ($servedBy !== '') {
+            return $servedBy;
+        }
+
+        return $this->servedByUser?->name ?? $this->user?->name ?? 'System';
     }
 
     public function deletedByUser()

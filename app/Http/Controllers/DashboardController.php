@@ -10,7 +10,9 @@ use App\Models\User;
 use App\Models\PurchaseOrder;
 use App\Models\Currency;
 use App\Models\Branch;
+use App\Models\EmployeePayrollProfile;
 use App\Models\InventoryLog;
+use App\Support\ServerAttribution;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Crypt;
@@ -307,7 +309,14 @@ class DashboardController extends Controller
     {
         $tenantId = session('tenant_id') ?? auth()->user()?->tenant_id;
         $sellers = User::orderBy('name')->get();
+        $serverNames = ServerAttribution::allServerNamesForTenant($tenantId);
         $categories = Product::select('category')->distinct()->orderBy('category')->pluck('category');
+
+        $sellerIdFilter = $request->filled('seller_id') ? (int) $request->seller_id : null;
+        $filterSellerUser = $sellerIdFilter
+            ? User::withoutGlobalScopes()->where('tenant_id', $tenantId)->find($sellerIdFilter)
+            : null;
+        $servedByFilter = trim((string) $request->query('served_by', '')) ?: null;
 
         $startDate = null;
         $endDate = null;
@@ -339,18 +348,23 @@ class DashboardController extends Controller
         // 1. Sales query
         $transactionStatus = $request->get('transaction_status', 'active');
         if ($transactionStatus === 'deleted') {
-            $salesQuery = Sale::onlyTrashed()->with('user', 'items.product', 'deletedByUser');
+            $salesQuery = Sale::onlyTrashed()->with('user', 'servedByUser', 'items.product', 'deletedByUser');
         } elseif ($transactionStatus === 'all') {
-            $salesQuery = Sale::withTrashed()->with('user', 'items.product', 'deletedByUser');
+            $salesQuery = Sale::withTrashed()->with('user', 'servedByUser', 'items.product', 'deletedByUser');
         } else {
-            $salesQuery = Sale::with('user', 'items.product', 'deletedByUser');
+            $salesQuery = Sale::with('user', 'servedByUser', 'items.product', 'deletedByUser');
         }
 
         if ($startDate && $endDate) {
             $salesQuery->whereBetween('created_at', [$startDate, $endDate]);
         }
-        if ($request->filled('seller_id')) {
-            $salesQuery->where('user_id', $request->seller_id);
+        if ($filterSellerUser) {
+            ServerAttribution::applyUserAttributionFilter($salesQuery, $tenantId, $filterSellerUser, 'sales');
+        } elseif ($sellerIdFilter) {
+            $salesQuery->whereRaw('1 = 0');
+        }
+        if ($servedByFilter) {
+            ServerAttribution::applyServedByFilter($salesQuery, $tenantId, $servedByFilter, 'sales');
         }
         $sales = $salesQuery->orderByDesc('created_at')->get();
 
@@ -382,8 +396,13 @@ class DashboardController extends Controller
         if ($startDate && $endDate) {
             $itemsQuery->whereBetween('sales.created_at', [$startDate, $endDate]);
         }
-        if ($request->filled('seller_id')) {
-            $itemsQuery->where('sales.user_id', $request->seller_id);
+        if ($filterSellerUser) {
+            ServerAttribution::applyUserAttributionFilter($itemsQuery, $tenantId, $filterSellerUser, 'sales');
+        } elseif ($sellerIdFilter) {
+            $itemsQuery->whereRaw('1 = 0');
+        }
+        if ($servedByFilter) {
+            ServerAttribution::applyServedByFilter($itemsQuery, $tenantId, $servedByFilter, 'sales');
         }
         if ($request->filled('category')) {
             $itemsQuery->where('products.category', $request->category);
@@ -422,9 +441,14 @@ class DashboardController extends Controller
         }
         $attendances = $attendanceQuery->orderByDesc('date')->orderByDesc('check_in')->get();
 
-        // 7. Payroll Report
+        // 7. Payroll Report (includes tickets attributed via "Served by")
         $payroll = [];
         $staff = User::orderBy('name')->get();
+        $profilesByUserId = EmployeePayrollProfile::withoutGlobalScopes()
+            ->where('tenant_id', $tenantId)
+            ->get()
+            ->keyBy('user_id');
+
         foreach ($staff as $user) {
             if ($user->role === 'superadmin') continue;
 
@@ -435,12 +459,14 @@ class DashboardController extends Controller
                 $baseSalary = 3000;
             }
 
-            $userSalesSum = Sale::where('user_id', $user->id);
-            if ($startDate && $endDate) {
-                $userSalesSum->whereBetween('created_at', [$startDate, $endDate]);
-            }
-            $salesTotal = (float) $userSalesSum->sum('total');
-            $commission = $salesTotal * 0.02;
+            $userSalesQuery = ServerAttribution::salesQueryForUser($tenantId, $user, $startDate, $endDate);
+            $salesTotal = (float) (clone $userSalesQuery)->sum('total');
+            $salesCount = (int) (clone $userSalesQuery)->count();
+            $profile = $profilesByUserId->get($user->id);
+            $commRate = ($profile && (float) $profile->commission_rate_percent > 0)
+                ? (float) $profile->commission_rate_percent
+                : 2.0;
+            $commission = round($salesTotal * ($commRate / 100), 2);
 
             $lateQuery = \App\Models\Attendance::where('user_id', $user->id)->where('status', 'late');
             if ($startDate && $endDate) {
@@ -456,12 +482,34 @@ class DashboardController extends Controller
                 'name' => $user->name,
                 'role' => $user->role,
                 'base_salary' => $baseSalary,
-                'sales_count' => $userSalesSum->count(),
+                'sales_count' => $salesCount,
                 'sales_volume' => $salesTotal,
+                'commission_rate' => $commRate,
                 'commission' => $commission,
                 'late_count' => $lateCount,
                 'deductions' => $deductions,
                 'net_salary' => $netSalary
+            ];
+        }
+
+        // Append floor-only servers (waitresses assigned via "Served by" without a login user)
+        $allStaffSummary = ServerAttribution::staffPerformanceSummary($tenantId, $startDate, $endDate);
+        foreach ($allStaffSummary as $srv) {
+            if ($srv->user_id !== null) {
+                continue;
+            }
+            $payroll[] = (object) [
+                'user_id' => null,
+                'name' => $srv->staff_name,
+                'role' => $srv->staff_role,
+                'base_salary' => 0.0,
+                'sales_count' => $srv->sales_count,
+                'sales_volume' => $srv->total_revenue,
+                'commission_rate' => $srv->commission_rate,
+                'commission' => $srv->commission_earned,
+                'late_count' => 0,
+                'deductions' => 0.0,
+                'net_salary' => $srv->commission_earned,
             ];
         }
 
@@ -478,22 +526,14 @@ class DashboardController extends Controller
             'total_tax_collected' => $totalTaxCollected,
         ];
 
-        // 9. Staff Sales Report
-        $staffSales = DB::table('sales')
-            ->join('users', 'sales.user_id', '=', 'users.id')
-            ->where('sales.tenant_id', $tenantId)
-            ->whereNull('sales.deleted_at')
-            ->select(
-                'users.id as user_id',
-                'users.name as staff_name',
-                'users.role as staff_role',
-                DB::raw('COUNT(sales.id) as sales_count'),
-                DB::raw('SUM(sales.total) as total_revenue')
-            );
-        if ($startDate && $endDate) {
-            $staffSales->whereBetween('sales.created_at', [$startDate, $endDate]);
-        }
-        $staffSalesReport = $staffSales->groupBy('users.id', 'sales.user_id', 'users.name', 'users.role')->orderByDesc('total_revenue')->get();
+        // 9. Staff Sales Report (grouped by effective "Served by" ticket owner)
+        $staffSalesReport = ServerAttribution::staffPerformanceSummary(
+            $tenantId,
+            $startDate,
+            $endDate,
+            $servedByFilter,
+            $sellerIdFilter
+        );
 
         // 10. Inventory Report
         $inventoryQuery = Product::query();
@@ -512,7 +552,7 @@ class DashboardController extends Controller
             ->select(
                 'sales.id as sale_id',
                 'sales.created_at as sale_date',
-                'users.name as seller_name',
+                DB::raw("COALESCE(NULLIF(TRIM(sales.served_by_name), ''), users.name) as seller_name"),
                 'sales.customer_name',
                 'products.name as product_name',
                 'products.category as product_category',
@@ -531,8 +571,13 @@ class DashboardController extends Controller
         if ($request->filled('category')) {
             $legacyQuery->where('products.category', $request->category);
         }
-        if ($request->filled('seller_id')) {
-            $legacyQuery->where('sales.user_id', $request->seller_id);
+        if ($filterSellerUser) {
+            ServerAttribution::applyUserAttributionFilter($legacyQuery, $tenantId, $filterSellerUser, 'sales');
+        } elseif ($sellerIdFilter) {
+            $legacyQuery->whereRaw('1 = 0');
+        }
+        if ($servedByFilter) {
+            ServerAttribution::applyServedByFilter($legacyQuery, $tenantId, $servedByFilter, 'sales');
         }
 
         $reportItems = $legacyQuery->orderByDesc('sales.created_at')->get();
@@ -543,6 +588,12 @@ class DashboardController extends Controller
             });
         if ($startDate && $endDate) {
             $debtorsQuery->whereBetween('created_at', [$startDate, $endDate]);
+        }
+        if ($filterSellerUser) {
+            ServerAttribution::applyUserAttributionFilter($debtorsQuery, $tenantId, $filterSellerUser, 'sales');
+        }
+        if ($servedByFilter) {
+            ServerAttribution::applyServedByFilter($debtorsQuery, $tenantId, $servedByFilter, 'sales');
         }
         $debtorsSales = $debtorsQuery->orderByDesc('created_at')->get();
         $baseCurrency = Currency::activeForTenant();
@@ -600,7 +651,7 @@ class DashboardController extends Controller
         ];
 
         return view('reports', compact(
-            'baseCurrency', 'reportItems', 'sellers', 'categories', 'sales', 'expenses', 
+            'baseCurrency', 'reportItems', 'sellers', 'serverNames', 'categories', 'sales', 'expenses', 
             'inventorySales', 'balanceSheet', 'purchases', 'attendances', 
             'payroll', 'taxReport', 'staffSalesReport', 'inventory', 'debtorsSales',
             'tplaReport', 'formalBalanceSheet'
@@ -686,6 +737,12 @@ class DashboardController extends Controller
         }
 
         $tenantId = session('tenant_id') ?? auth()->user()?->tenant_id;
+        $sellerIdFilter = $request->filled('seller_id') ? (int) $request->seller_id : null;
+        $filterSellerUser = $sellerIdFilter
+            ? User::withoutGlobalScopes()->where('tenant_id', $tenantId)->find($sellerIdFilter)
+            : null;
+        $servedByFilter = trim((string) $request->query('served_by', '')) ?: null;
+
         $filename = "Luxeshop_" . ucfirst($reportType) . "_" . date('Ymd_His') . ".csv";
         $headers = [
             "Content-type"        => "text/csv",
@@ -695,22 +752,30 @@ class DashboardController extends Controller
             "Expires"             => "0"
         ];
 
-        $callback = function() use ($reportType, $startDate, $endDate, $request, $tenantId) {
+        $callback = function() use ($reportType, $startDate, $endDate, $request, $tenantId, $sellerIdFilter, $filterSellerUser, $servedByFilter) {
             $file = fopen('php://output', 'w');
 
             if ($reportType === 'sales_report') {
-                fputcsv($file, ['Sale ID', 'Date & Time', 'Cashier', 'Customer Name', 'Payment Method', 'Total Amount (USD)']);
+                fputcsv($file, ['Sale ID', 'Date & Time', 'Served By / Ticket Owner', 'Rung By Cashier', 'Customer Name', 'Payment Method', 'Total Amount']);
                 
-                $query = Sale::with('user');
+                $query = Sale::with(['user', 'servedByUser']);
                 if ($startDate && $endDate) $query->whereBetween('created_at', [$startDate, $endDate]);
-                if ($request->filled('seller_id')) $query->where('user_id', $request->seller_id);
+                if ($filterSellerUser) {
+                    ServerAttribution::applyUserAttributionFilter($query, $tenantId, $filterSellerUser, 'sales');
+                } elseif ($sellerIdFilter) {
+                    $query->whereRaw('1 = 0');
+                }
+                if ($servedByFilter) {
+                    ServerAttribution::applyServedByFilter($query, $tenantId, $servedByFilter, 'sales');
+                }
                 
                 foreach ($query->orderByDesc('created_at')->get() as $row) {
                     fputcsv($file, [
                         '#' . $row->id,
                         $row->created_at->format('Y-m-d H:i'),
-                        $row->user->name ?? 'System',
-                        $row->customer_name ?: 'Walk-in Customer',
+                        $this->sanitizeCsvCell($row->effectiveServerName()),
+                        $this->sanitizeCsvCell($row->user->name ?? 'System'),
+                        $this->sanitizeCsvCell($row->customer_name ?: 'Walk-in Customer'),
                         strtoupper($row->payment_method),
                         number_format($row->total, 2)
                     ]);
@@ -732,7 +797,14 @@ class DashboardController extends Controller
                         DB::raw('SUM(sale_items.quantity * products.cost) as total_cost')
                     );
                 if ($startDate && $endDate) $query->whereBetween('sales.created_at', [$startDate, $endDate]);
-                if ($request->filled('seller_id')) $query->where('sales.user_id', $request->seller_id);
+                if ($filterSellerUser) {
+                    ServerAttribution::applyUserAttributionFilter($query, $tenantId, $filterSellerUser, 'sales');
+                } elseif ($sellerIdFilter) {
+                    $query->whereRaw('1 = 0');
+                }
+                if ($servedByFilter) {
+                    ServerAttribution::applyServedByFilter($query, $tenantId, $servedByFilter, 'sales');
+                }
                 if ($request->filled('category')) $query->where('products.category', $request->category);
                 
                 $items = $query->groupBy('sale_items.product_id', 'products.name', 'products.sku', 'products.category', 'products.cost')->orderByDesc('total_qty')->get();
@@ -819,17 +891,26 @@ class DashboardController extends Controller
                     ]);
                 }
             } elseif ($reportType === 'payroll_report') {
-                fputcsv($file, ['Employee Name', 'Role', 'Base Salary (USD)', 'Sales Count', 'Sales Volume (USD)', 'Commission (2%)', 'Late Checkins', 'Penalty Deductions', 'Net Pay (USD)']);
+                fputcsv($file, ['Employee / Server Name', 'Role', 'Base Salary', 'Sales Count', 'Sales Volume', 'Commission Rate (%)', 'Commission Earned', 'Late Checkins', 'Penalty Deductions', 'Net Pay']);
                 
                 $staff = User::orderBy('name')->get();
+                $profilesByUserId = EmployeePayrollProfile::withoutGlobalScopes()
+                    ->where('tenant_id', $tenantId)
+                    ->get()
+                    ->keyBy('user_id');
+
                 foreach ($staff as $user) {
                     if ($user->role === 'superadmin') continue;
 
                     $baseSalary = $user->role === 'manager' ? 1800 : ($user->role === 'admin' ? 3000 : 800);
-                    $userSalesSum = Sale::where('user_id', $user->id);
-                    if ($startDate && $endDate) $userSalesSum->whereBetween('created_at', [$startDate, $endDate]);
-                    $salesTotal = (float) $userSalesSum->sum('total');
-                    $commission = $salesTotal * 0.02;
+                    $userSalesQuery = ServerAttribution::salesQueryForUser($tenantId, $user, $startDate, $endDate);
+                    $salesTotal = (float) (clone $userSalesQuery)->sum('total');
+                    $salesCount = (int) (clone $userSalesQuery)->count();
+                    $profile = $profilesByUserId->get($user->id);
+                    $commRate = ($profile && (float) $profile->commission_rate_percent > 0)
+                        ? (float) $profile->commission_rate_percent
+                        : 2.0;
+                    $commission = round($salesTotal * ($commRate / 100), 2);
 
                     $lateQuery = \App\Models\Attendance::where('user_id', $user->id)->where('status', 'late');
                     if ($startDate && $endDate) $lateQuery->whereBetween('date', [$startDate->toDateString(), $endDate->toDateString()]);
@@ -838,15 +919,32 @@ class DashboardController extends Controller
                     $netSalary = $baseSalary + $commission - $deductions;
 
                     fputcsv($file, [
-                        $user->name,
+                        $this->sanitizeCsvCell($user->name),
                         strtoupper($user->role),
                         number_format($baseSalary, 2),
-                        $userSalesSum->count(),
+                        $salesCount,
                         number_format($salesTotal, 2),
+                        number_format($commRate, 2),
                         number_format($commission, 2),
                         $lateCount,
                         number_format($deductions, 2),
                         number_format($netSalary, 2)
+                    ]);
+                }
+
+                foreach (ServerAttribution::staffPerformanceSummary($tenantId, $startDate, $endDate) as $srv) {
+                    if ($srv->user_id !== null) continue;
+                    fputcsv($file, [
+                        $this->sanitizeCsvCell($srv->staff_name),
+                        strtoupper($srv->staff_role),
+                        number_format(0, 2),
+                        $srv->sales_count,
+                        number_format($srv->total_revenue, 2),
+                        number_format($srv->commission_rate, 2),
+                        number_format($srv->commission_earned, 2),
+                        0,
+                        number_format(0, 2),
+                        number_format($srv->commission_earned, 2),
                     ]);
                 }
             } elseif ($reportType === 'tax_report') {
@@ -862,28 +960,24 @@ class DashboardController extends Controller
                 fputcsv($file, ['General Tax Rate', '15.0%']);
                 fputcsv($file, ['Total Sales Tax Collected', number_format($tax, 2)]);
             } elseif ($reportType === 'staff_sales') {
-                fputcsv($file, ['Staff Name', 'Role', 'Receipts Handled', 'Sales Volume (USD)', 'Commission Earned']);
+                fputcsv($file, ['Staff / Server Name', 'Role', 'Tickets Handled', 'Sales Volume', 'Commission Rate (%)', 'Commission Earned']);
                 
-                $query = DB::table('sales')
-                    ->join('users', 'sales.user_id', '=', 'users.id')
-                    ->where('sales.tenant_id', auth()->user()->tenant_id)
-                    ->whereNull('sales.deleted_at')
-                    ->select(
-                        'users.name as staff_name',
-                        'users.role as staff_role',
-                        DB::raw('COUNT(sales.id) as sales_count'),
-                        DB::raw('SUM(sales.total) as total_revenue')
-                    );
-                if ($startDate && $endDate) $query->whereBetween('sales.created_at', [$startDate, $endDate]);
-                $staffList = $query->groupBy('users.id', 'sales.user_id', 'users.name', 'users.role')->orderByDesc('total_revenue')->get();
+                $staffList = ServerAttribution::staffPerformanceSummary(
+                    $tenantId,
+                    $startDate,
+                    $endDate,
+                    $servedByFilter,
+                    $sellerIdFilter
+                );
                 
                 foreach ($staffList as $row) {
                     fputcsv($file, [
-                        $row->staff_name,
+                        $this->sanitizeCsvCell($row->staff_name),
                         strtoupper($row->staff_role),
                         $row->sales_count,
                         number_format($row->total_revenue, 2),
-                        number_format($row->total_revenue * 0.02, 2)
+                        number_format($row->commission_rate, 2),
+                        number_format($row->commission_earned, 2)
                     ]);
                 }
             } elseif ($reportType === 'inventory_report') {
@@ -1070,5 +1164,19 @@ class DashboardController extends Controller
             'bestSellingToday',
             'recentCashierSales'
         ));
+    }
+
+    private function sanitizeCsvCell(mixed $value): string
+    {
+        $str = (string) ($value ?? '');
+        if ($str === '' || $str === '-' || is_numeric($str)) {
+            return $str;
+        }
+
+        if (preg_match('/^[\s]*[=+\-@\t\r]/', $str)) {
+            return "'" . $str;
+        }
+
+        return $str;
     }
 }

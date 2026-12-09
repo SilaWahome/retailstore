@@ -107,6 +107,19 @@
             </select>
         </div>
 
+        <!-- Filter by Waitress / Served By -->
+        <div class="form-group" style="margin-bottom: 0;">
+            <label class="form-label" for="served_by">Waitress / Served By</label>
+            <select name="served_by" id="served_by" class="form-input" style="padding: 0.6rem; font-size: 0.9rem;">
+                <option value="">All Servers</option>
+                @foreach(($serverNames ?? []) as $srvName)
+                    <option value="{{ $srvName }}" {{ mb_strtolower((string) request('served_by')) === mb_strtolower((string) $srvName) ? 'selected' : '' }}>
+                        {{ $srvName }}
+                    </option>
+                @endforeach
+            </select>
+        </div>
+
         <!-- Filter by Transaction Status -->
         <div class="form-group" style="margin-bottom: 0;">
             <label class="form-label" for="transaction_status">Transaction Status</label>
@@ -197,7 +210,7 @@
                         <tr>
                             <th>Sale ID</th>
                             <th>Date & Time</th>
-                            <th>Cashier</th>
+                            <th>Ticket Owner / Served By</th>
                             <th>Customer Name</th>
                             <th>Payment Method</th>
                             <th>Total Revenue</th>
@@ -219,9 +232,13 @@
                                 </td>
                                 <td>{{ $sale->created_at->format('Y-m-d H:i') }}</td>
                                 <td>
-                                    <strong>{{ $sale->user->name ?? 'System' }}</strong>
-                                    @if($sale->served_by_name)
-                                        <div style="font-size: 0.72rem; color: var(--text-muted);">Served by: {{ $sale->served_by_name }}</div>
+                                    @php
+                                        $ticketOwner = $sale->effectiveServerName();
+                                        $rungBy = $sale->user->name ?? 'System';
+                                    @endphp
+                                    <strong>{{ $ticketOwner }}</strong>
+                                    @if(mb_strtolower(trim($ticketOwner)) !== mb_strtolower(trim($rungBy)))
+                                        <div style="font-size: 0.72rem; color: var(--text-muted);">Rung by: {{ $rungBy }}</div>
                                     @endif
                                 </td>
                                 <td>{{ $sale->customer_name ?: 'Walk-in Customer' }}</td>
@@ -623,7 +640,7 @@
                                 <td><span class="badge badge-received">{{ strtoupper($pay->role) }}</span></td>
                                 <td>{{ $baseCurrency->symbol }}{{ number_format($pay->base_salary, 2) }}</td>
                                 <td>{{ $baseCurrency->symbol }}{{ number_format($pay->sales_volume, 2) }} ({{ $pay->sales_count }} sales)</td>
-                                <td style="color: var(--accent-emerald); font-weight: 600;">+{{ $baseCurrency->symbol }}{{ number_format($pay->commission, 2) }}</td>
+                                <td style="color: var(--accent-emerald); font-weight: 600;">+{{ $baseCurrency->symbol }}{{ number_format($pay->commission, 2) }} <span style="font-size: 0.72rem; opacity: 0.8;">({{ number_format($pay->commission_rate ?? 2, 1) }}%)</span></td>
                                 <td style="color: #fca5a5;">-{{ $baseCurrency->symbol }}{{ number_format($pay->deductions, 2) }} ({{ $pay->late_count }} late)</td>
                                 <td style="font-weight: 800; color: var(--primary-hover); font-size: 0.95rem;">{{ $baseCurrency->symbol }}{{ number_format($pay->net_salary, 2) }}</td>
                             </tr>
@@ -665,11 +682,13 @@
                 <table class="custom-table" style="font-size: 0.85rem;">
                     <thead>
                         <tr>
-                            <th>Staff Name</th>
+                            <th>Staff / Server Name</th>
                             <th>Role</th>
                             <th>Tickets Handled</th>
                             <th>Total Revenue Volume</th>
+                            <th>Rate</th>
                             <th>Commission Earned</th>
+                            <th>Tickets</th>
                         </tr>
                     </thead>
                     <tbody>
@@ -679,10 +698,16 @@
                                 <td><span class="badge badge-received">{{ strtoupper($stf->staff_role) }}</span></td>
                                 <td>{{ $stf->sales_count }} tickets</td>
                                 <td style="font-weight: 600; color: var(--primary-hover);">{{ $baseCurrency->symbol }}{{ number_format($stf->total_revenue, 2) }}</td>
-                                <td style="color: var(--accent-emerald); font-weight: 600;">{{ $baseCurrency->symbol }}{{ number_format($stf->total_revenue * 0.02, 2) }}</td>
+                                <td>{{ number_format($stf->commission_rate ?? 2, 1) }}%</td>
+                                <td style="color: var(--accent-emerald); font-weight: 600;">{{ $baseCurrency->symbol }}{{ number_format($stf->commission_earned ?? ($stf->total_revenue * 0.02), 2) }}</td>
+                                <td>
+                                    <a href="{{ route('reports.index', array_merge(request()->except('page'), ['report_type' => 'sales_report', 'served_by' => $stf->staff_name])) }}" class="btn-secondary" style="font-size: 0.75rem; padding: 0.25rem 0.6rem; text-decoration: none;">
+                                        View Tickets
+                                    </a>
+                                </td>
                             </tr>
                         @empty
-                            <tr><td colspan="5" style="text-align: center; color: var(--text-muted); padding: 2rem;">No staff performance logs available.</td></tr>
+                            <tr><td colspan="7" style="text-align: center; color: var(--text-muted); padding: 2rem;">No staff performance logs available.</td></tr>
                         @endforelse
                     </tbody>
                 </table>

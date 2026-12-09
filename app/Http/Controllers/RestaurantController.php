@@ -23,6 +23,7 @@ use App\Models\SaleItem;
 use App\Models\StationPrinter;
 use App\Models\User;
 use App\Services\EscPosService;
+use App\Support\ServerAttribution;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
@@ -116,7 +117,7 @@ class RestaurantController extends Controller
             'menuItems' => $menuItems,
             'modifierGroups' => MenuModifierGroup::with('modifiers')->orderBy('name')->get(),
             'checkedInRooms' => $checkedInRooms,
-            'servers' => User::tenantServerNames($tenant?->id),
+            'servers' => ServerAttribution::allServerNamesForTenant($tenant?->id),
         ]);
     }
 
@@ -430,6 +431,7 @@ class RestaurantController extends Controller
             $table = $request->table_id ? DiningTable::findOrFail($request->table_id) : null;
 
             $servedBy = trim((string) ($request->input('served_by_name') ?? ''));
+            $resolvedServerId = ServerAttribution::resolveUserId($tenant->id, $servedBy);
 
             $order = null;
             if ($request->order_id) {
@@ -442,13 +444,22 @@ class RestaurantController extends Controller
                 $order = RestaurantOrder::create([
                     'tenant_id' => $tenant->id,
                     'table_id' => $table?->id,
-                    'server_id' => $user->id,
+                    'server_id' => $resolvedServerId ?? $user->id,
                     'served_by_name' => $servedBy !== '' ? $servedBy : $user->name,
                     'guest_count' => $request->guest_count ?? 1,
                     'status' => 'open',
                 ]);
-            } elseif ($servedBy !== '' && $order->served_by_name !== $servedBy) {
-                $order->update(['served_by_name' => $servedBy]);
+            } elseif ($servedBy !== '') {
+                $updates = [];
+                if ($order->served_by_name !== $servedBy) {
+                    $updates['served_by_name'] = $servedBy;
+                }
+                if ($resolvedServerId && (int) $order->server_id !== $resolvedServerId) {
+                    $updates['server_id'] = $resolvedServerId;
+                }
+                if (!empty($updates)) {
+                    $order->update($updates);
+                }
             }
 
             $itemsByStation = [];
@@ -541,7 +552,7 @@ class RestaurantController extends Controller
                     'tenant_id' => $tenant->id,
                     'order_id' => $order->id,
                     'table_id' => $table?->id,
-                    'server_id' => $user->id,
+                    'server_id' => $order->server_id ?? $user->id,
                     'served_by_name' => $order->served_by_name ?: $user->name,
                     'station' => $station,
                     'status' => 'pending',
@@ -825,18 +836,32 @@ class RestaurantController extends Controller
         ]);
     }
 
-    private function recordOrderAsSale(RestaurantOrder $order, string $paymentMethod, float $amountPaid, ?string $paymentReference = null): void
-    {
+    public function recordOrderAsSale(
+        RestaurantOrder $order,
+        string $paymentMethod,
+        float $amountPaid,
+        ?string $paymentReference = null,
+        ?string $customerLabel = null
+    ): void {
         $order->loadMissing(['items.menuItem.category', 'table', 'server']);
         $baseCurrency = Currency::where('tenant_id', $order->tenant_id)->where('is_base', true)->first();
         $total = (float) $order->total_amount_ugx;
 
+        $servedByName = trim((string) ($order->served_by_name ?: ($order->server?->name ?? auth()->user()?->name))) ?: null;
+        $servedByUserId = ServerAttribution::resolveUserId($order->tenant_id, $servedByName)
+            ?? ($order->server_id ? (int) $order->server_id : null)
+            ?? auth()->id();
+
+        $customerName = $customerLabel
+            ?: ($order->table ? ('Table ' . $order->table->table_number) : ('Restaurant Order #' . $order->id));
+
         $sale = Sale::create([
             'tenant_id' => $order->tenant_id,
             'branch_id' => session('active_branch_id') ?? auth()->user()?->branch_id,
-            'user_id' => $order->server_id ?? auth()->id(),
-            'served_by_name' => $order->served_by_name ?: ($order->server?->name ?? auth()->user()?->name),
-            'customer_name' => $order->table ? ('Table ' . $order->table->table_number) : ('Restaurant Order #' . $order->id),
+            'user_id' => auth()->id() ?? $order->server_id,
+            'served_by_user_id' => $servedByUserId,
+            'served_by_name' => $servedByName,
+            'customer_name' => $customerName,
             'subtotal' => $order->subtotal_ugx,
             'discount' => $order->discount_ugx ?? 0,
             'tax' => $order->tax_ugx,

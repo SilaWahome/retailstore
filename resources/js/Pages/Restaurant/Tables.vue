@@ -107,6 +107,9 @@
                             Seats: {{ table.seating_capacity }}
                             <span v-if="table.current_order"> • Guests: {{ table.current_order.guest_count }}</span>
                         </div>
+                        <div v-if="table.current_order?.served_by_name" class="mt-1 inline-block text-[11px] font-bold px-2 py-0.5 rounded-full bg-white/85 text-slate-800">
+                            Served by: {{ table.current_order.served_by_name }}
+                        </div>
                         <div v-if="table.current_order" class="text-base font-extrabold mt-1">
                             {{ formatUgx(table.current_order.total_amount_ugx) }}
                         </div>
@@ -244,6 +247,7 @@
                         <h2 class="font-extrabold text-lg text-slate-900">Table {{ activeTable.table_number }}</h2>
                         <p class="text-xs text-slate-500">
                             {{ activeOrder ? `Order #${activeOrder.id} • ${activeOrder.status.toUpperCase()}` : 'New Open Ticket' }}
+                            <span v-if="activeOrder?.served_by_name" class="font-bold text-emerald-700"> • Ticket: {{ activeOrder.served_by_name }}</span>
                         </p>
                     </div>
                     <button
