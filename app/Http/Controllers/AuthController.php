@@ -313,6 +313,34 @@ class AuthController extends Controller
         ]);
     }
 
+    public function showFingerprintKiosk(Request $request)
+    {
+        $user = auth()->user();
+        $tenant = $user?->tenant;
+        $today = Carbon::today()->toDateString();
+
+        $recentPunches = collect();
+        if ($user && $user->tenant_id) {
+            $recentPunches = Attendance::withoutGlobalScopes()
+                ->with(['user', 'fingerprintTemplate'])
+                ->where('tenant_id', $user->tenant_id)
+                ->where('date', $today)
+                ->whereNotNull('check_in')
+                ->orderByDesc('updated_at')
+                ->limit(12)
+                ->get();
+        }
+
+        return view('attendance.kiosk', [
+            'tenantName' => $tenant?->name ?? config('app.name', 'Luxeshop'),
+            'brandColor' => $tenant?->brand_color ?? '#8b5cf6',
+            'officeHoursLabel' => Attendance::officeHoursLabel(),
+            'timezone' => config('app.timezone'),
+            'isLoggedIn' => (bool) $user,
+            'recentPunches' => $recentPunches,
+        ]);
+    }
+
     public function fingerprintCheckInOnly(Request $request, AfisService $afis)
     {
         $throttleKey = 'fp-checkin|' . $request->ip();
@@ -327,6 +355,7 @@ class AuthController extends Controller
             'image_base64' => 'nullable|string',
             'fingerprint_image' => 'nullable|file|mimes:png,bmp,jpg,jpeg,webp|max:4096',
             'dpi' => 'nullable|integer|min:100|max:1200',
+            'kiosk_cooldown_seconds' => 'nullable|integer|min:0|max:3600',
         ]);
 
         $imageBase64 = $this->resolveFingerprintBase64($request, $data);
@@ -334,7 +363,12 @@ class AuthController extends Controller
             return response()->json(['message' => 'Fingerprint scan is required.'], 422);
         }
 
-        $templates = FingerprintTemplate::where('is_revoked', false)->get();
+        $templatesQuery = FingerprintTemplate::where('is_revoked', false);
+        if (auth()->check() && auth()->user()->role !== 'superadmin' && auth()->user()->tenant_id) {
+            $templatesQuery->where('tenant_id', auth()->user()->tenant_id);
+        }
+
+        $templates = $templatesQuery->get();
         if ($templates->isEmpty()) {
             return response()->json(['message' => 'No active fingerprints enrolled yet.'], 404);
         }
@@ -386,6 +420,8 @@ class AuthController extends Controller
 
             return response()->json([
                 'status' => 'checked_in',
+                'attendance_status' => $attendance->status,
+                'clock_in_method' => $attendance->clock_in_method,
                 'person_name' => $matched->person_name,
                 'check_in' => $attendance->check_in,
                 'score' => $result['score'],
@@ -407,6 +443,8 @@ class AuthController extends Controller
 
             return response()->json([
                 'status' => 'checked_in',
+                'attendance_status' => $attendance->status,
+                'clock_in_method' => $method,
                 'person_name' => $matched->person_name,
                 'check_in' => $attendance->check_in,
                 'score' => $result['score'],
@@ -415,7 +453,20 @@ class AuthController extends Controller
         }
 
         if (!$attendance->check_out) {
-            $checkInAt = Carbon::parse($today . ' ' . $attendance->check_in);
+            $checkInAt = Carbon::parse($today . ' ' . $attendance->check_in, $now->getTimezone());
+            $cooldownSec = (int) ($data['kiosk_cooldown_seconds'] ?? 0);
+            if ($cooldownSec > 0 && $checkInAt->diffInSeconds($now, false) < $cooldownSec) {
+                return response()->json([
+                    'status' => 'cooldown',
+                    'attendance_status' => $attendance->status,
+                    'clock_in_method' => $attendance->clock_in_method,
+                    'person_name' => $matched->person_name,
+                    'check_in' => $attendance->check_in,
+                    'score' => $result['score'],
+                    'message' => "{$matched->person_name} just checked in at {$attendance->check_in}. Lift your finger — next staff member may scan.",
+                ]);
+            }
+
             $hoursWorked = round(max(0, $checkInAt->diffInMinutes($now)) / 60, 2);
 
             $attendance->update([
@@ -427,6 +478,8 @@ class AuthController extends Controller
 
             return response()->json([
                 'status' => 'checked_out',
+                'attendance_status' => $attendance->status,
+                'clock_in_method' => $attendance->clock_in_method,
                 'person_name' => $matched->person_name,
                 'check_in' => $attendance->check_in,
                 'check_out' => $attendance->check_out,

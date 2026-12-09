@@ -627,4 +627,91 @@ class BiometricAttendanceTest extends TestCase
         $lateNightShift->refresh();
         $this->assertNull($lateNightShift->check_out);
     }
+
+    public function test_dedicated_rotating_fingerprint_kiosk_works_for_guests_and_logged_in_managers_with_cooldown(): void
+    {
+        $tenant = Tenant::create([
+            'name' => 'Rotating Kiosk Cafe',
+            'business_type' => 'restaurant',
+            'subscription_status' => 'active',
+        ]);
+        $branch = Branch::create([
+            'tenant_id' => $tenant->id,
+            'name' => 'Central Desk',
+            'code' => 'CD-01',
+            'is_active' => true,
+        ]);
+        $manager = User::factory()->create([
+            'tenant_id' => $tenant->id,
+            'branch_id' => $branch->id,
+            'role' => 'manager',
+        ]);
+        $waitress = User::factory()->create([
+            'tenant_id' => $tenant->id,
+            'branch_id' => $branch->id,
+            'role' => 'cashier',
+            'name' => 'Sarah Server',
+        ]);
+
+        $template = FingerprintTemplate::create([
+            'tenant_id' => $tenant->id,
+            'branch_id' => $branch->id,
+            'user_id' => $waitress->id,
+            'person_name' => 'Sarah Server',
+            'template_base64' => base64_encode('sarah-tpl'),
+            'is_revoked' => false,
+            'allow_system_login' => false,
+        ]);
+
+        // Guest terminal can load /attendance/kiosk
+        $this->get(route('attendance.kiosk'))
+            ->assertOk()
+            ->assertSee('vendor/zkteco/zkteco.sdk.js', false)
+            ->assertSee('kiosk_cooldown_seconds', false);
+
+        // Logged-in manager can also open /attendance/kiosk
+        $this->actingAs($manager)
+            ->get(route('attendance.kiosk'))
+            ->assertOk()
+            ->assertSee('Rotating Kiosk Cafe', false)
+            ->assertSee('kiosk_cooldown_seconds', false);
+
+        $mockAfis = Mockery::mock(AfisService::class);
+        $mockAfis->shouldReceive('extract')->twice()->andReturn([
+            'template' => ['template_base64' => base64_encode('probe-tpl'), 'hash_sha256' => 'kh1'],
+        ]);
+        $mockAfis->shouldReceive('identify')->twice()->andReturn([
+            'best_match' => ['id' => (string) $template->id, 'score' => 79.5, 'decision' => 'MATCH'],
+        ]);
+        $this->app->instance(AfisService::class, $mockAfis);
+
+        $base64UrlPng = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk-A8AAQUBAScY42YAAAAASUVORK5CYII';
+
+        // Authenticated manager submits scan for Sarah without getting redirected (no guest-only 302)
+        $this->actingAs($manager)
+            ->postJson(route('attendance.kiosk_checkin'), [
+                'image_base64' => $base64UrlPng,
+                'kiosk_cooldown_seconds' => 60,
+            ])
+            ->assertOk()
+            ->assertJsonPath('status', 'checked_in')
+            ->assertJsonPath('person_name', 'Sarah Server');
+
+        $this->assertAuthenticatedAs($manager);
+
+        // Immediate duplicate tap inside 60s returns cooldown instead of clocking out
+        $this->actingAs($manager)
+            ->postJson(route('attendance.kiosk_checkin'), [
+                'image_base64' => $base64UrlPng,
+                'kiosk_cooldown_seconds' => 60,
+            ])
+            ->assertOk()
+            ->assertJsonPath('status', 'cooldown')
+            ->assertJsonPath('person_name', 'Sarah Server');
+
+        $attendance = Attendance::withoutGlobalScopes()->where('user_id', $waitress->id)->first();
+        $this->assertNotNull($attendance);
+        $this->assertNotNull($attendance->check_in);
+        $this->assertNull($attendance->check_out);
+    }
 }

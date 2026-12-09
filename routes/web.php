@@ -76,8 +76,11 @@ Route::middleware('guest')->group(function () {
     Route::get('/login', [AuthController::class, 'showLogin'])->name('login');
     Route::post('/login', [AuthController::class, 'login']);
     Route::post('/login/fingerprint', [AuthController::class, 'loginWithFingerprint'])->name('login.fingerprint');
-    Route::post('/attendance/kiosk-checkin', [AuthController::class, 'fingerprintCheckInOnly'])->name('attendance.kiosk_checkin');
 });
+
+// Dedicated Rotating Fingerprint Kiosk (accessible to both kiosk terminals and signed-in managers)
+Route::get('/attendance/kiosk', [AuthController::class, 'showFingerprintKiosk'])->name('attendance.kiosk');
+Route::post('/attendance/kiosk-checkin', [AuthController::class, 'fingerprintCheckInOnly'])->name('attendance.kiosk_checkin');
 
 // Auth Routes
 Route::middleware(['auth', CheckSubscription::class])->group(function () {

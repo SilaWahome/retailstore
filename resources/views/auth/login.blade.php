@@ -498,6 +498,9 @@
                     <button type="button" id="trigger-upload-checkin" style="background: transparent; border: none; padding: 0; font-size: 0.75rem; color: #10b981; cursor: pointer; text-decoration: underline;">
                         Upload scan for check-in only
                     </button>
+                    <a href="{{ route('attendance.kiosk') }}" style="font-size: 0.75rem; color: var(--primary-hover); text-decoration: underline; font-weight: 700;">
+                        Open Rotating Fingerprint Kiosk →
+                    </a>
                     <input type="file" id="fp-login-file" accept="image/png,image/bmp,image/jpeg,image/webp" style="display: none;">
                 </div>
 

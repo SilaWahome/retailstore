@@ -19,6 +19,9 @@
         </div>
     </div>
     <div style="display: flex; gap: 0.5rem; align-items: center; flex-wrap: wrap;">
+        <a href="{{ route('attendance.kiosk') }}" target="_blank" class="btn-primary" style="text-decoration: none; font-size: 0.82rem; font-weight: 700; width: auto; padding: 0.55rem 0.9rem;">
+            🔄 Open Rotating Kiosk
+        </a>
         <a href="{{ route('attendance.biometrics.export_attendance', $tenantId ? ['tenant_id' => $tenantId] : []) }}" class="btn-secondary" style="text-decoration: none; font-size: 0.82rem; font-weight: 600;">
             Export Attendance CSV
         </a>
