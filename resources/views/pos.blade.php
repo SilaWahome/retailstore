@@ -1597,13 +1597,15 @@
             const doc = iframe.contentWindow.document;
             doc.open();
             doc.write(`<!DOCTYPE html><html><head><title>Receipt</title><style>
-                * { box-sizing: border-box !important; }
-                html, body { width: 58mm; margin: 0; padding: 0; background: #fff; color: #000; font-family: 'Courier New', Courier, monospace, sans-serif; font-size: 8pt; line-height: 1.25; }
+                * { box-sizing: border-box !important; color: #000000 !important; -webkit-print-color-adjust: exact !important; print-color-adjust: exact !important; }
+                html, body { width: 58mm; margin: 0; padding: 0; background: #fff; color: #000000; font-family: 'Arial', 'Helvetica', 'Segoe UI', sans-serif; font-size: 9pt; font-weight: 700; line-height: 1.25; }
                 .receipt-sheet { width: 54mm; margin: 0 auto; padding: 2mm; break-inside: avoid; page-break-inside: avoid; }
-                .receipt-sheet > div { margin-bottom: 5px !important; padding-top: 4px !important; padding-bottom: 4px !important; }
-                h2 { font-size: 10.5pt !important; margin: 0 0 2px 0 !important; }
-                p { font-size: 7.5pt !important; margin: 1px 0 !important; }
-                table { width: 100% !important; font-size: 7.5pt !important; border-collapse: collapse !important; margin: 4px 0 !important; }
+                .receipt-sheet > div { margin-bottom: 5px !important; padding-top: 4px !important; padding-bottom: 4px !important; border-color: #000000 !important; }
+                div, span, p, td, tr { color: #000000 !important; font-weight: 700 !important; border-color: #000000 !important; }
+                h2, strong, b, th { color: #000000 !important; font-weight: 900 !important; }
+                h2 { font-size: 11.5pt !important; margin: 0 0 2px 0 !important; }
+                p { font-size: 8.5pt !important; margin: 1px 0 !important; }
+                table { width: 100% !important; font-size: 8.5pt !important; border-collapse: collapse !important; margin: 4px 0 !important; }
                 th, td { padding: 2px 0 !important; word-break: break-word !important; }
             </style></head><body><div class="receipt-sheet">${clone.outerHTML}</div></body></html>`);
             doc.close();
@@ -2114,7 +2116,8 @@
             padding: 0 !important;
             background: #ffffff !important;
             color: #000000 !important;
-            font-family: 'Courier New', Courier, monospace, sans-serif !important;
+            font-family: 'Arial', 'Helvetica', 'Segoe UI', sans-serif !important;
+            font-weight: 700 !important;
             -webkit-print-color-adjust: exact !important;
             print-color-adjust: exact !important;
             overflow: visible !important;
@@ -2157,13 +2160,24 @@
             box-shadow: none !important;
             border-radius: 0 !important;
             border: none !important;
-            font-size: 8pt !important;
-            line-height: 1.2 !important;
+            font-size: 9pt !important;
+            font-weight: 700 !important;
+            line-height: 1.25 !important;
             background: #ffffff !important;
             color: #000000 !important;
             box-sizing: border-box !important;
             break-inside: avoid !important;
             page-break-inside: avoid !important;
+        }
+        #printable-receipt-area *,
+        #printable-offline-receipt-area * {
+            color: #000000 !important;
+            border-color: #000000 !important;
+            font-weight: 700 !important;
+        }
+        #printable-receipt-area h2, #printable-receipt-area strong, #printable-receipt-area b, #printable-receipt-area th,
+        #printable-offline-receipt-area h2, #printable-offline-receipt-area strong, #printable-offline-receipt-area b, #printable-offline-receipt-area th {
+            font-weight: 900 !important;
         }
         #printable-receipt-area > div,
         #printable-offline-receipt-area > div {
@@ -2172,17 +2186,17 @@
             padding-bottom: 4px !important;
         }
         #printable-receipt-area h2, #printable-offline-receipt-area h2 {
-            font-size: 10.5pt !important;
-            font-weight: 800 !important;
+            font-size: 11.5pt !important;
+            font-weight: 900 !important;
             margin: 0 0 2px 0 !important;
         }
         #printable-receipt-area p, #printable-offline-receipt-area p {
-            font-size: 7.5pt !important;
+            font-size: 8.5pt !important;
             margin: 1px 0 !important;
         }
         #printable-receipt-area table, #printable-offline-receipt-area table {
             width: 100% !important;
-            font-size: 7.5pt !important;
+            font-size: 8.5pt !important;
             margin: 4px 0 !important;
             border-collapse: collapse !important;
         }

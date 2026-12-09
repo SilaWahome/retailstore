@@ -1441,7 +1441,7 @@ const fireOrder = async (directOnly = false) => {
                 .replace(/>/g, '&gt;');
             printIsolatedThermalHtml(
                 'Kitchen Ticket',
-                `<pre style="margin:0;white-space:pre-wrap;word-break:break-word;font-family:'Courier New',Courier,monospace;font-size:8pt;line-height:1.25;">${escapedSlip}</pre>`,
+                `<pre style="margin:0;white-space:pre-wrap;word-break:break-word;font-family:'Consolas','Courier New',monospace;font-size:9pt;font-weight:700;line-height:1.25;color:#000;">${escapedSlip}</pre>`,
                 () => {
                     printSlipText.value = '';
                 },
@@ -1467,12 +1467,15 @@ const printCustomerBill = async () => {
 
 const printIsolatedThermalHtml = (title, bodyHtml, onAfterPrint = null) => {
     const html = `<!DOCTYPE html><html><head><title>${title}</title><style>
-        * { box-sizing: border-box; }
-        html, body { width: 58mm; margin: 0; padding: 0; background: #fff; color: #000; font-family: 'Courier New', Courier, monospace, sans-serif; font-size: 8pt; line-height: 1.25; }
+        * { box-sizing: border-box; color: #000000 !important; -webkit-print-color-adjust: exact !important; print-color-adjust: exact !important; }
+        html, body { width: 58mm; margin: 0; padding: 0; background: #fff; color: #000000; font-family: 'Arial', 'Helvetica', 'Segoe UI', sans-serif; font-size: 9pt; font-weight: 700; line-height: 1.25; }
         .wrap { width: 54mm; margin: 0 auto; padding: 2mm; break-inside: avoid; page-break-inside: avoid; }
-        h2 { font-size: 10.5pt; font-weight: 800; text-transform: uppercase; margin: 0; text-align: center; }
-        p { font-size: 7.5pt; margin: 1px 0; text-align: center; color: #333; }
-        table { width: 100%; border-collapse: collapse; font-size: 7.5pt; margin: 6px 0; }
+        div, span, p, td, tr { color: #000000 !important; font-weight: 700 !important; border-color: #000000 !important; }
+        h2, strong, b, th { color: #000000 !important; font-weight: 900 !important; }
+        pre { font-family: 'Consolas', 'Courier New', monospace !important; font-size: 9pt !important; font-weight: 700 !important; color: #000000 !important; }
+        h2 { font-size: 11.5pt; font-weight: 900; text-transform: uppercase; margin: 0; text-align: center; }
+        p { font-size: 8.5pt; margin: 1px 0; text-align: center; }
+        table { width: 100%; border-collapse: collapse; font-size: 8.5pt; margin: 6px 0; }
         th, td { padding: 2px 0; word-break: break-word; }
     </style></head><body><div class="wrap">${bodyHtml}</div></body></html>`;
 
@@ -1530,9 +1533,9 @@ const printReceiptIframe = (order) => {
         const addonsHtml = (i.modifiers || []).map(m => {
             const mQty = Number(m.quantity || 1);
             const mTot = Number(m.total_price ?? (Number(m.extra_price || 0) * mQty));
-            return `<div style="font-size:6.8pt;color:#444;">+ ${mQty}x ${m.name}${mTot > 0 ? ` (+${formatUgx(mTot)})` : ''}</div>`;
+            return `<div style="font-size:7.5pt;color:#000;font-weight:700;">+ ${mQty}x ${m.name}${mTot > 0 ? ` (+${formatUgx(mTot)})` : ''}</div>`;
         }).join('');
-        return `<tr style="border-bottom:1px solid #eee;">
+        return `<tr style="border-bottom:1px solid #000;">
             <td style="padding:3px 0;"><strong>${i.item_name}</strong>${addonsHtml}</td>
             <td style="text-align:center;padding:3px 0;">${i.quantity}</td>
             <td style="text-align:right;padding:3px 0;">${formatUgx(unit)}</td>
@@ -1541,16 +1544,16 @@ const printReceiptIframe = (order) => {
     }).join('');
 
     const receiptBodyHtml = `
-        <div style="text-align:center;border:1.5px solid #d97706;color:#b45309;background:#fffbeb;padding:4px;border-radius:4px;font-weight:800;font-size:8pt;margin-bottom:6px;">
+        <div style="text-align:center;border:2px solid #000;color:#000;background:#fff;padding:4px;border-radius:4px;font-weight:900;font-size:9pt;margin-bottom:6px;">
             ${order.status === 'paid' ? 'PAID' : 'PENDING'}
         </div>
-        <div style="border-bottom:1px dashed #999;padding-bottom:6px;margin-bottom:6px;">
+        <div style="border-bottom:1.5px dashed #000;padding-bottom:6px;margin-bottom:6px;">
             <h2>${t.name || 'Luxeshop'}</h2>
             ${t.business_name ? `<p>${t.business_name}</p>` : ''}
             <p>${t.location || 'Main Store Location'}</p>
             <p>Tel: ${t.phone || ''}</p>
         </div>
-        <div style="font-size:7.5pt;margin-bottom:6px;">
+        <div style="font-size:8.5pt;margin-bottom:6px;">
             <div style="display:flex;justify-content:space-between;"><span>Receipt No:</span><strong>#${order.id}</strong></div>
             <div style="display:flex;justify-content:space-between;"><span>Table:</span><strong>T-${tableNum}</strong></div>
             <div style="display:flex;justify-content:space-between;"><span>Date & Time:</span><span>${dateStr}</span></div>
@@ -1560,7 +1563,7 @@ const printReceiptIframe = (order) => {
         </div>
         <table>
             <thead>
-                <tr style="border-top:1px solid #000;border-bottom:1px solid #000;">
+                <tr style="border-top:1.5px solid #000;border-bottom:1.5px solid #000;">
                     <th style="text-align:left;">Item</th>
                     <th style="text-align:center;">Qty</th>
                     <th style="text-align:right;">Price</th>
@@ -1569,19 +1572,19 @@ const printReceiptIframe = (order) => {
             </thead>
             <tbody>${itemsRows}</tbody>
         </table>
-        <div style="border-top:1px dashed #999;padding-top:5px;font-size:8pt;">
+        <div style="border-top:1.5px dashed #000;padding-top:5px;font-size:8.5pt;">
             <div style="display:flex;justify-content:space-between;"><span>Subtotal:</span><span>${formatUgx(order.subtotal_ugx)}</span></div>
             ${Number(order.tax_ugx) > 0 ? `<div style="display:flex;justify-content:space-between;"><span>Tax:</span><span>${formatUgx(order.tax_ugx)}</span></div>` : ''}
-            <div style="display:flex;justify-content:space-between;font-weight:800;font-size:9.5pt;border-top:1px solid #000;padding-top:3px;margin-top:3px;">
+            <div style="display:flex;justify-content:space-between;font-weight:900;font-size:10.5pt;border-top:1.5px solid #000;padding-top:3px;margin-top:3px;">
                 <span>TOTAL DUE:</span><span>${formatUgx(order.total_amount_ugx)}</span>
             </div>
-            <div style="display:flex;justify-content:space-between;font-weight:600;padding-top:2px;">
+            <div style="display:flex;justify-content:space-between;font-weight:800;padding-top:2px;">
                 <span>${order.status === 'paid' ? 'Paid' : 'Pending'}:</span><span>${formatUgx(paidDisplay)}</span>
             </div>
-            ${changeDisplay > 0 ? `<div style="display:flex;justify-content:space-between;font-weight:700;padding-top:2px;"><span>Change:</span><span>${formatUgx(changeDisplay)}</span></div>` : ''}
+            ${changeDisplay > 0 ? `<div style="display:flex;justify-content:space-between;font-weight:800;padding-top:2px;"><span>Change:</span><span>${formatUgx(changeDisplay)}</span></div>` : ''}
         </div>
-        <div style="text-align:center;margin-top:8px;border-top:1px solid #ccc;padding-top:5px;font-size:7pt;color:#555;">
-            <p style="font-weight:600;">Thank you for your business!</p>
+        <div style="text-align:center;margin-top:8px;border-top:1.5px solid #000;padding-top:5px;font-size:8pt;color:#000;">
+            <p style="font-weight:900;">Thank you for your business!</p>
             <p>Please keep this receipt for records.</p>
         </div>`;
 

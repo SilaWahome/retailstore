@@ -222,14 +222,30 @@
         padding: 8px !important;
         border: none !important;
         background: #fff !important;
+        color: #000 !important;
+        font-family: 'Arial', 'Helvetica', 'Segoe UI', sans-serif !important;
+        font-weight: 700 !important;
         clip-path: none !important;
         animation: none !important;
         transform: none !important;
         break-inside: avoid !important;
         page-break-inside: avoid !important;
+        -webkit-print-color-adjust: exact !important;
+        print-color-adjust: exact !important;
     }
-    #receipt-preview.size-58mm { width: 58mm !important; font-size: 8pt !important; }
-    #receipt-preview.size-80mm { width: 80mm !important; font-size: 9pt !important; }
+    #receipt-preview * {
+        color: #000000 !important;
+        border-color: #000000 !important;
+        font-weight: 700 !important;
+    }
+    #receipt-preview .rcp-shop-name,
+    #receipt-preview .rcp-grand-total,
+    #receipt-preview strong,
+    #receipt-preview th {
+        font-weight: 900 !important;
+    }
+    #receipt-preview.size-58mm { width: 58mm !important; font-size: 9pt !important; }
+    #receipt-preview.size-80mm { width: 80mm !important; font-size: 10pt !important; }
     #receipt-preview.size-a4 { width: 210mm !important; font-size: 11pt !important; }
 }
 </style>
@@ -678,7 +694,7 @@ function printSimulatedReceipt() {
 
     var paperMm = simSize === '80mm' ? 80 : (simSize === 'a4' ? 190 : 58);
     var isThermal = simSize !== 'a4';
-    var baseFont = simSize === '80mm' ? '9pt' : (simSize === 'a4' ? '11pt' : '8pt');
+    var baseFont = simSize === '80mm' ? '10pt' : (simSize === 'a4' ? '11pt' : '9pt');
 
     var oldFrame = document.getElementById('pos-print-frame');
     if (oldFrame) oldFrame.remove();
@@ -691,22 +707,22 @@ function printSimulatedReceipt() {
     var doc = iframe.contentWindow.document;
     doc.open();
     doc.write(`<!DOCTYPE html><html><head><title>Receipt Preview</title><style>
-        * { box-sizing: border-box; }
-        html, body { width: ${paperMm}mm; margin: 0; padding: 0; background: #fff; color: #111; font-family: 'Courier New', Courier, monospace; font-size: ${baseFont}; line-height: 1.35; }
+        * { box-sizing: border-box; color: #000000 !important; -webkit-print-color-adjust: exact !important; print-color-adjust: exact !important; }
+        html, body { width: ${paperMm}mm; margin: 0; padding: 0; background: #fff; color: #000000; font-family: 'Arial', 'Helvetica', 'Segoe UI', sans-serif; font-size: ${baseFont}; font-weight: 700; line-height: 1.3; }
         .wrap { width: 100%; margin: 0 auto; padding: ${isThermal ? '2mm' : '8mm'}; break-inside: avoid; page-break-inside: avoid; }
-        .rcp-header { text-align: center; border-bottom: 1.5px dashed #999; padding-bottom: 6px; margin-bottom: 6px; }
-        .rcp-shop-name { font-size: 1.1em; font-weight: 900; text-transform: uppercase; }
-        .rcp-shop-sub { font-size: 0.78em; color: #555; }
-        .rcp-meta { font-size: 0.78em; color: #333; margin-bottom: 6px; display: flex; flex-direction: column; gap: 2px; }
+        .rcp-header { text-align: center; border-bottom: 1.5px dashed #000; padding-bottom: 6px; margin-bottom: 6px; }
+        .rcp-shop-name { font-size: 1.15em; font-weight: 900; text-transform: uppercase; }
+        .rcp-shop-sub { font-size: 0.85em; font-weight: 700; }
+        .rcp-meta { font-size: 0.85em; font-weight: 700; margin-bottom: 6px; display: flex; flex-direction: column; gap: 2px; }
         .rcp-meta-row { display: flex; justify-content: space-between; }
-        .rcp-table { width: 100%; border-collapse: collapse; font-size: 0.82em; margin-bottom: 6px; }
-        .rcp-table thead tr { border-bottom: 1px solid #111; border-top: 1px solid #111; }
-        .rcp-table th, .rcp-table td { padding: 3px 1px; word-break: break-word; }
-        .rcp-table td { border-bottom: 1px dashed #ddd; }
-        .rcp-totals { border-top: 1.5px dashed #999; padding-top: 5px; font-size: 0.85em; display: flex; flex-direction: column; gap: 2px; }
+        .rcp-table { width: 100%; border-collapse: collapse; font-size: 0.88em; font-weight: 700; margin-bottom: 6px; }
+        .rcp-table thead tr { border-bottom: 1.5px solid #000; border-top: 1.5px solid #000; }
+        .rcp-table th { font-weight: 900; padding: 3px 1px; word-break: break-word; }
+        .rcp-table td { padding: 3px 1px; word-break: break-word; border-bottom: 1px dashed #000; }
+        .rcp-totals { border-top: 1.5px dashed #000; padding-top: 5px; font-size: 0.9em; font-weight: 700; display: flex; flex-direction: column; gap: 2px; }
         .rcp-total-row { display: flex; justify-content: space-between; }
-        .rcp-grand-total { font-size: 1.05em; font-weight: 900; border-top: 1px solid #111; padding-top: 3px; margin-top: 2px; }
-        .rcp-footer { text-align: center; border-top: 1px dashed #ccc; padding-top: 6px; margin-top: 8px; font-size: 0.75em; color: #666; }
+        .rcp-grand-total { font-size: 1.1em; font-weight: 900; border-top: 1.5px solid #000; padding-top: 3px; margin-top: 2px; }
+        .rcp-footer { text-align: center; border-top: 1.5px dashed #000; padding-top: 6px; margin-top: 8px; font-size: 0.82em; font-weight: 700; }
         .rcp-logo { max-width: 60px; max-height: 50px; object-fit: contain; margin-bottom: 4px; }
     </style></head><body><div class="wrap">${preview.innerHTML}</div></body></html>`);
     doc.close();
