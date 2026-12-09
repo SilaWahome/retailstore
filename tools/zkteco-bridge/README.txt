@@ -1,5 +1,5 @@
-LuxeShop Free ZKTeco Fingerprint Bridge (Always-Online Self-Healing Auto-Start)
-================================================================================
+LuxeShop Free ZKTeco Fingerprint Bridge v2.0 (Always-Online Supervisor + Watchdog)
+====================================================================================
 
 Supported Readers:
 - ZKTeco ZK4500, ZK7500, ZK8500, ZK9500, SLK20R, Live20R USB readers
@@ -8,13 +8,14 @@ One-Time Setup on Each Windows POS PC:
 1. Run ZKTeco's free setup.exe USB driver installer (from ZKFinger Standard SDK 5.3.0.33).
 2. Plug in your ZKTeco USB fingerprint scanner.
 3. Unzip this folder and double-click Install-AutoStart.bat ONCE.
-   -> Installs into %LOCALAPPDATA%\LuxeShopZKTecoBridge, starts silently in the
-      background (no console window), auto-starts on every Windows boot, and registers
-      a 1-minute watchdog scheduled task so the bridge stays always online!
+   -> Installs into %LOCALAPPDATA%\LuxeShopZKTecoBridge, starts a resilient Supervisor
+      + Worker pair silently in the background, auto-starts on login, and configures
+      a battery-safe, unlimited-runtime 1-minute Task Scheduler watchdog.
 
 Troubleshooting / Logs:
-- Bridge log: %LOCALAPPDATA%\LuxeShopZKTecoBridge\bridge.log
-- Health check URL: http://127.0.0.1:8081/info
+- Bridge log (auto-rotates at 1 MB): %LOCALAPPDATA%\LuxeShopZKTecoBridge\bridge.log
+- Fast health endpoint: http://127.0.0.1:8081/health
+- Scanner status URL:   http://127.0.0.1:8081/info
 - To remove later: double-click Uninstall-AutoStart.bat.
 
 Inside LuxeShop Web App:

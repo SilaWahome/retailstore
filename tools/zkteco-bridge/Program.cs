@@ -1,8 +1,10 @@
 using System;
+using System.Diagnostics;
 using System.Drawing;
 using System.Drawing.Imaging;
 using System.IO;
 using System.Net;
+using System.Reflection;
 using System.Runtime.InteropServices;
 using System.Text;
 using System.Text.RegularExpressions;
@@ -13,9 +15,12 @@ namespace LuxeShopZKTecoBridge
 {
     internal static class Program
     {
+        private const string BridgeVersion = "2.0.0";
         private static readonly object SdkLock = new object();
         private static readonly object LogLock = new object();
         private static string LogFilePath;
+        private static bool SdkInitialized;
+        private static DateTime LastReinitUtc = DateTime.MinValue;
 
         [StructLayout(LayoutKind.Sequential, Pack = 1)]
         private struct BitmapFileHeader
@@ -52,12 +57,117 @@ namespace LuxeShopZKTecoBridge
             };
 
             int port = ResolvePort(args);
+            bool isWorker = HasFlag(args, "--worker");
+
+            if (isWorker)
+            {
+                return RunWorker(port);
+            }
+
+            return RunSupervisor(port);
+        }
+
+        private static int RunSupervisor(int port)
+        {
             bool createdNew;
-            Mutex instanceMutex = new Mutex(true, string.Format("Local\\LuxeShopZKTecoBridge_{0}", port), out createdNew);
+            Mutex supervisorMutex = new Mutex(true, string.Format("Local\\LuxeShopZKTecoBridge_Supervisor_{0}", port), out createdNew);
             if (!createdNew)
             {
-                Log(string.Format("Bridge already running on port {0}; exiting duplicate instance.", port));
-                instanceMutex.Close();
+                Log(string.Format("Supervisor already running on port {0}; exiting duplicate instance.", port));
+                supervisorMutex.Close();
+                return 0;
+            }
+
+            Log(string.Format("Bridge supervisor v{0} started on port {1}.", BridgeVersion, port));
+            int consecutiveFastExits = 0;
+
+            try
+            {
+                string exePath = Assembly.GetExecutingAssembly().Location;
+
+                while (true)
+                {
+                    DateTime startedUtc = DateTime.UtcNow;
+                    Process worker = null;
+
+                    try
+                    {
+                        ProcessStartInfo psi = new ProcessStartInfo();
+                        psi.FileName = exePath;
+                        psi.Arguments = string.Format("--worker --port {0}", port);
+                        psi.WorkingDirectory = Path.GetDirectoryName(exePath) ?? Environment.CurrentDirectory;
+                        psi.UseShellExecute = false;
+                        psi.CreateNoWindow = true;
+                        psi.WindowStyle = ProcessWindowStyle.Hidden;
+
+                        worker = Process.Start(psi);
+                        if (worker == null)
+                        {
+                            Log("Supervisor failed to spawn worker process.");
+                            consecutiveFastExits++;
+                        }
+                        else
+                        {
+                            Log(string.Format("Supervisor started worker PID {0} on port {1}.", worker.Id, port));
+                            worker.WaitForExit();
+                            int exitCode = worker.ExitCode;
+                            double uptimeSec = (DateTime.UtcNow - startedUtc).TotalSeconds;
+                            Log(string.Format("Worker PID {0} exited with code {1} after {2:F1}s.", worker.Id, exitCode, uptimeSec));
+
+                            if (uptimeSec < 10.0)
+                            {
+                                consecutiveFastExits++;
+                            }
+                            else
+                            {
+                                consecutiveFastExits = 0;
+                            }
+                        }
+                    }
+                    catch (Exception ex)
+                    {
+                        Log("Supervisor error: " + ex.Message);
+                        consecutiveFastExits++;
+                    }
+                    finally
+                    {
+                        if (worker != null)
+                        {
+                            try { worker.Dispose(); } catch { }
+                        }
+                    }
+
+                    int delayMs = consecutiveFastExits >= 3 ? 5000 : 1500;
+                    Thread.Sleep(delayMs);
+                }
+            }
+            finally
+            {
+                try { supervisorMutex.ReleaseMutex(); } catch { }
+                supervisorMutex.Close();
+            }
+        }
+
+        private static int RunWorker(int port)
+        {
+            Mutex workerMutex = null;
+            bool createdNew = false;
+
+            for (int attempt = 0; attempt < 5; attempt++)
+            {
+                workerMutex = new Mutex(true, string.Format("Local\\LuxeShopZKTecoBridge_Worker_{0}", port), out createdNew);
+                if (createdNew)
+                {
+                    break;
+                }
+                workerMutex.Close();
+                workerMutex = null;
+                Thread.Sleep(400);
+            }
+
+            if (!createdNew)
+            {
+                Log(string.Format("Worker already running on port {0}; exiting duplicate worker.", port));
                 return 0;
             }
 
@@ -73,7 +183,7 @@ namespace LuxeShopZKTecoBridge
                     try
                     {
                         listener.Start();
-                        Log("LuxeShop ZKTeco Bridge listening on " + prefix);
+                        Log("LuxeShop ZKTeco Worker v" + BridgeVersion + " listening on " + prefix);
 
                         while (listener.IsListening)
                         {
@@ -94,7 +204,14 @@ namespace LuxeShopZKTecoBridge
 
                             ThreadPool.QueueUserWorkItem(delegate(object state)
                             {
-                                HandleRequest((HttpListenerContext)state);
+                                try
+                                {
+                                    HandleRequest((HttpListenerContext)state);
+                                }
+                                catch (Exception ex)
+                                {
+                                    Log("Worker thread guard: " + ex);
+                                }
                             }, ctx);
                         }
                     }
@@ -112,8 +229,12 @@ namespace LuxeShopZKTecoBridge
             }
             finally
             {
-                try { instanceMutex.ReleaseMutex(); } catch { }
-                instanceMutex.Close();
+                ResetSdk();
+                if (workerMutex != null)
+                {
+                    try { workerMutex.ReleaseMutex(); } catch { }
+                    workerMutex.Close();
+                }
             }
         }
 
@@ -126,7 +247,21 @@ namespace LuxeShopZKTecoBridge
                     "LuxeShopZKTecoBridge"
                 );
                 Directory.CreateDirectory(dir);
-                LogFilePath = Path.Combine(dir, "bridge.log");
+                string path = Path.Combine(dir, "bridge.log");
+                FileInfo fi = new FileInfo(path);
+                if (fi.Exists && fi.Length > 1048576L)
+                {
+                    string oldPath = Path.Combine(dir, "bridge.log.old");
+                    try
+                    {
+                        if (File.Exists(oldPath)) File.Delete(oldPath);
+                        File.Move(path, oldPath);
+                    }
+                    catch
+                    {
+                    }
+                }
+                LogFilePath = path;
             }
             catch
             {
@@ -150,6 +285,18 @@ namespace LuxeShopZKTecoBridge
             catch
             {
             }
+        }
+
+        private static bool HasFlag(string[] args, string flag)
+        {
+            for (int i = 0; i < args.Length; i++)
+            {
+                if (string.Equals(args[i], flag, StringComparison.OrdinalIgnoreCase))
+                {
+                    return true;
+                }
+            }
+            return false;
         }
 
         private static int ResolvePort(string[] args)
@@ -189,12 +336,22 @@ namespace LuxeShopZKTecoBridge
                 if (string.Equals(req.HttpMethod, "OPTIONS", StringComparison.OrdinalIgnoreCase))
                 {
                     res.StatusCode = 204;
-                    res.Close();
+                    try { res.Close(); } catch { }
                     return;
                 }
 
                 string path = (req.Url != null ? req.Url.AbsolutePath : "/").TrimEnd('/').ToLowerInvariant();
-                if (path == "" || path == "/info" || path == "/health")
+                if (path == "/health" || path == "/ping")
+                {
+                    string healthJson = string.Format(
+                        "{{\"ret\":0,\"status\":\"ready\",\"bridge\":\"LuxeShopZKTecoBridge\",\"version\":\"{0}\",\"message\":\"LuxeShop ZKTeco Bridge is online.\"}}",
+                        BridgeVersion
+                    );
+                    WriteJson(res, 200, healthJson);
+                    return;
+                }
+
+                if (path == "" || path == "/info")
                 {
                     HandleInfo(res);
                     return;
@@ -206,7 +363,7 @@ namespace LuxeShopZKTecoBridge
                     return;
                 }
 
-                WriteJson(res, 404, "{\"ret\":-1,\"message\":\"Endpoint not found. Use /info or /capture.\"}");
+                WriteJson(res, 404, "{\"ret\":-1,\"message\":\"Endpoint not found. Use /health, /info or /capture.\"}");
             }
             catch (Exception ex)
             {
@@ -224,16 +381,44 @@ namespace LuxeShopZKTecoBridge
             res.Headers["Cache-Control"] = "no-store";
         }
 
+        private static int EnsureSdkInitialized()
+        {
+            if (SdkInitialized)
+            {
+                return zkfperrdef.ZKFP_ERR_OK;
+            }
+
+            int initRet = zkfp2.Init();
+            if (initRet == zkfperrdef.ZKFP_ERR_OK)
+            {
+                SdkInitialized = true;
+                LastReinitUtc = DateTime.UtcNow;
+            }
+            return initRet;
+        }
+
+        private static void ResetSdk()
+        {
+            lock (SdkLock)
+            {
+                if (SdkInitialized)
+                {
+                    try { zkfp2.Terminate(); } catch { }
+                    SdkInitialized = false;
+                }
+            }
+        }
+
         private static void HandleInfo(HttpListenerResponse res)
         {
             lock (SdkLock)
             {
-                bool initialized = false;
                 try
                 {
-                    int initRet = zkfp2.Init();
+                    int initRet = EnsureSdkInitialized();
                     if (initRet != zkfperrdef.ZKFP_ERR_OK)
                     {
+                        ResetSdk();
                         WriteJson(
                             res,
                             503,
@@ -245,11 +430,21 @@ namespace LuxeShopZKTecoBridge
                         return;
                     }
 
-                    initialized = true;
                     int count = zkfp2.GetDeviceCount();
+                    if (count <= 0 && (DateTime.UtcNow - LastReinitUtc).TotalSeconds >= 10.0)
+                    {
+                        ResetSdk();
+                        initRet = EnsureSdkInitialized();
+                        if (initRet == zkfperrdef.ZKFP_ERR_OK)
+                        {
+                            count = zkfp2.GetDeviceCount();
+                        }
+                    }
+
                     string json = string.Format(
-                        "{{\"ret\":0,\"status\":\"ready\",\"device_count\":{0},\"bridge\":\"LuxeShopZKTecoBridge\",\"version\":\"1.0.0\",\"message\":\"{1}\"}}",
+                        "{{\"ret\":0,\"status\":\"ready\",\"device_count\":{0},\"bridge\":\"LuxeShopZKTecoBridge\",\"version\":\"{1}\",\"message\":\"{2}\"}}",
                         count,
+                        BridgeVersion,
                         EscapeJson(count > 0
                             ? string.Format("ZKTeco Free Bridge ready ({0} reader(s) connected)", count)
                             : "LuxeShop ZKTeco Bridge is running, but no ZKTeco USB scanner is plugged in.")
@@ -258,6 +453,7 @@ namespace LuxeShopZKTecoBridge
                 }
                 catch (DllNotFoundException)
                 {
+                    ResetSdk();
                     WriteJson(
                         res,
                         503,
@@ -269,6 +465,7 @@ namespace LuxeShopZKTecoBridge
                 }
                 catch (BadImageFormatException)
                 {
+                    ResetSdk();
                     WriteJson(
                         res,
                         503,
@@ -278,12 +475,11 @@ namespace LuxeShopZKTecoBridge
                         )
                     );
                 }
-                finally
+                catch (Exception ex)
                 {
-                    if (initialized)
-                    {
-                        try { zkfp2.Terminate(); } catch { }
-                    }
+                    Log("HandleInfo error: " + ex.Message);
+                    ResetSdk();
+                    WriteJson(res, 503, BuildErrorJson(-102, "ZKTeco scanner check error: " + ex.Message));
                 }
             }
         }
@@ -294,20 +490,29 @@ namespace LuxeShopZKTecoBridge
 
             lock (SdkLock)
             {
-                bool initialized = false;
                 IntPtr devHandle = IntPtr.Zero;
 
                 try
                 {
-                    int initRet = zkfp2.Init();
+                    int initRet = EnsureSdkInitialized();
                     if (initRet != zkfperrdef.ZKFP_ERR_OK)
                     {
+                        ResetSdk();
                         WriteJson(res, 503, BuildErrorJson(initRet, "ZKTeco SDK Init failed (code " + initRet + ")."));
                         return;
                     }
-                    initialized = true;
 
                     int deviceCount = zkfp2.GetDeviceCount();
+                    if (deviceCount <= 0)
+                    {
+                        ResetSdk();
+                        initRet = EnsureSdkInitialized();
+                        if (initRet == zkfperrdef.ZKFP_ERR_OK)
+                        {
+                            deviceCount = zkfp2.GetDeviceCount();
+                        }
+                    }
+
                     if (deviceCount <= 0)
                     {
                         WriteJson(res, 404, BuildErrorJson(-2, "No ZKTeco USB fingerprint scanner detected. Plug in the reader and try again."));
@@ -315,6 +520,16 @@ namespace LuxeShopZKTecoBridge
                     }
 
                     devHandle = zkfp2.OpenDevice(0);
+                    if (devHandle == IntPtr.Zero)
+                    {
+                        ResetSdk();
+                        initRet = EnsureSdkInitialized();
+                        if (initRet == zkfperrdef.ZKFP_ERR_OK)
+                        {
+                            devHandle = zkfp2.OpenDevice(0);
+                        }
+                    }
+
                     if (devHandle == IntPtr.Zero)
                     {
                         WriteJson(res, 503, BuildErrorJson(-3, "Failed to open ZKTeco USB scanner (close any other fingerprint demo app using it)."));
@@ -366,15 +581,17 @@ namespace LuxeShopZKTecoBridge
 
                     string pngBase64 = EncodeGrayscaleToPngBase64(fpBuffer, width, height);
                     string json = string.Format(
-                        "{{\"ret\":0,\"image_base64\":\"{0}\",\"format\":\"PNG\",\"width\":{1},\"height\":{2},\"bridge\":\"LuxeShopZKTecoBridge\"}}",
+                        "{{\"ret\":0,\"image_base64\":\"{0}\",\"format\":\"PNG\",\"width\":{1},\"height\":{2},\"bridge\":\"LuxeShopZKTecoBridge\",\"version\":\"{3}\"}}",
                         pngBase64,
                         width,
-                        height
+                        height,
+                        BridgeVersion
                     );
                     WriteJson(res, 200, json);
                 }
                 catch (DllNotFoundException)
                 {
+                    ResetSdk();
                     WriteJson(
                         res,
                         503,
@@ -386,6 +603,7 @@ namespace LuxeShopZKTecoBridge
                 }
                 catch (BadImageFormatException)
                 {
+                    ResetSdk();
                     WriteJson(
                         res,
                         503,
@@ -395,15 +613,17 @@ namespace LuxeShopZKTecoBridge
                         )
                     );
                 }
+                catch (Exception ex)
+                {
+                    Log("HandleCapture error: " + ex.Message);
+                    ResetSdk();
+                    WriteJson(res, 500, BuildErrorJson(-103, "Fingerprint capture error: " + ex.Message));
+                }
                 finally
                 {
                     if (devHandle != IntPtr.Zero)
                     {
                         try { zkfp2.CloseDevice(devHandle); } catch { }
-                    }
-                    if (initialized)
-                    {
-                        try { zkfp2.Terminate(); } catch { }
                     }
                 }
             }
@@ -538,12 +758,22 @@ namespace LuxeShopZKTecoBridge
 
         private static void WriteJson(HttpListenerResponse res, int statusCode, string json)
         {
-            byte[] bytes = Encoding.UTF8.GetBytes(json);
-            res.StatusCode = statusCode;
-            res.ContentType = "application/json; charset=utf-8";
-            res.ContentLength64 = bytes.Length;
-            res.OutputStream.Write(bytes, 0, bytes.Length);
-            res.Close();
+            try
+            {
+                byte[] bytes = Encoding.UTF8.GetBytes(json);
+                res.StatusCode = statusCode;
+                res.ContentType = "application/json; charset=utf-8";
+                res.ContentLength64 = bytes.Length;
+                res.OutputStream.Write(bytes, 0, bytes.Length);
+            }
+            catch (Exception ex)
+            {
+                Log("Response write skipped: " + ex.Message);
+            }
+            finally
+            {
+                try { res.Close(); } catch { }
+            }
         }
     }
 }
