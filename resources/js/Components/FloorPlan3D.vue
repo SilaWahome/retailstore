@@ -24,7 +24,7 @@
                         v-for="t in localTables"
                         :key="'fbt-' + t.id"
                         type="button"
-                        @click="$emit('select-table', t)"
+                        @click="editMode ? (selectedTableId = t.id, selectedZoneId = null) : $emit('select-table', t)"
                         class="absolute rounded-lg border-2 border-white/80 text-white text-xs font-extrabold flex flex-col items-center justify-center shadow cursor-pointer"
                         :class="[
                             t.shape === 'round' ? 'rounded-full' : '',
@@ -169,13 +169,30 @@
                 </div>
             </div>
 
+            <div v-if="tableActionNotice" class="p-2.5 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs font-bold">
+                {{ tableActionNotice }}
+            </div>
+            <div v-if="tableActionError" class="p-2.5 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-xs font-bold">
+                {{ tableActionError }}
+            </div>
+
             <!-- Selected Table Inspector -->
             <div v-if="selectedTable" class="pt-3 border-t border-slate-200 space-y-2.5">
-                <div class="flex items-center justify-between">
+                <div class="flex items-center justify-between gap-2">
                     <h4 class="font-extrabold text-sm text-slate-900">Table {{ selectedTable.table_number }}</h4>
-                    <button @click="rotateSelectedTable" class="px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-xs font-bold">
-                        Rotate +45° ({{ selectedTable.rotation_deg }}°)
-                    </button>
+                    <div class="flex items-center gap-1.5">
+                        <button @click="rotateSelectedTable" class="px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-xs font-bold">
+                            Rotate +45° ({{ selectedTable.rotation_deg }}°)
+                        </button>
+                        <button
+                            type="button"
+                            @click="deleteSelectedTable"
+                            :disabled="tableActionBusy"
+                            class="px-2.5 py-1 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 text-xs font-bold disabled:opacity-50"
+                        >
+                            Delete
+                        </button>
+                    </div>
                 </div>
 
                 <!-- Directional Arrow Pad -->
@@ -229,6 +246,30 @@
                 </label>
                 <div class="text-[11px] text-slate-500">
                     Footprint w/ chairs: <strong>{{ tableFootprintSqm(selectedTable).toFixed(1) }} m²</strong> • Pos: ({{ selectedTable.pos_x }}m, {{ selectedTable.pos_z }}m)
+                </div>
+
+                <!-- Transfer Table to Another Area -->
+                <div v-if="otherAreas.length > 0" class="pt-2.5 border-t border-slate-200 space-y-1.5">
+                    <label class="block text-[11px] font-bold text-slate-600">Transfer Table to Another Area</label>
+                    <div class="flex items-center gap-2">
+                        <select
+                            v-model="transferTargetAreaId"
+                            :disabled="tableActionBusy"
+                            class="flex-1 min-w-0 px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white text-xs font-semibold"
+                        >
+                            <option v-for="a in otherAreas" :key="'mv-' + a.id" :value="a.id">
+                                {{ a.name }}
+                            </option>
+                        </select>
+                        <button
+                            type="button"
+                            @click="transferSelectedTable"
+                            :disabled="tableActionBusy || !transferTargetAreaId"
+                            class="px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold shrink-0 disabled:opacity-50"
+                        >
+                            Move Area
+                        </button>
+                    </div>
                 </div>
             </div>
 
@@ -306,6 +347,7 @@ import axios from 'axios';
 
 const props = defineProps({
     area: { type: Object, required: true },
+    areas: { type: Array, default: () => [] },
     canEdit: { type: Boolean, default: false },
 });
 
@@ -340,6 +382,19 @@ const selectedZoneId = ref(null);
 const webglUnsupported = ref(false);
 const selectedTable = computed(() => localTables.value.find(t => t.id === selectedTableId.value) || null);
 const selectedZone = computed(() => localZones.value.find(z => z.id === selectedZoneId.value) || null);
+const otherAreas = computed(() => (props.areas || []).filter(a => a.id !== props.area.id));
+
+const transferTargetAreaId = ref('');
+const tableActionBusy = ref(false);
+const tableActionError = ref('');
+const tableActionNotice = ref('');
+
+watch([selectedTableId, otherAreas], () => {
+    tableActionError.value = '';
+    if (!otherAreas.value.some(a => String(a.id) === String(transferTargetAreaId.value))) {
+        transferTargetAreaId.value = otherAreas.value[0]?.id || '';
+    }
+}, { immediate: true });
 
 const newZone = reactive({ name: 'Main Counter', zone_type: 'counter', width_m: 4.0, depth_m: 1.2 });
 
@@ -866,6 +921,51 @@ const deleteZone = async (zone) => {
     localZones.value = localZones.value.filter(z => z.id !== zone.id);
     selectedZoneId.value = null;
     rebuildScene();
+};
+
+const transferSelectedTable = async () => {
+    const tbl = selectedTable.value;
+    if (!tbl || !transferTargetAreaId.value || tableActionBusy.value) return;
+
+    tableActionError.value = '';
+    tableActionNotice.value = '';
+    tableActionBusy.value = true;
+    try {
+        const { data } = await axios.patch(`/restaurant/tables/${tbl.id}/transfer-area`, {
+            target_area_id: Number(transferTargetAreaId.value),
+        });
+        localTables.value = localTables.value.filter(t => t.id !== tbl.id);
+        selectedTableId.value = null;
+        rebuildScene();
+        tableActionNotice.value = data.message || `Table ${tbl.table_number} moved.`;
+        emit('layout-saved');
+    } catch (err) {
+        tableActionError.value = err.response?.data?.message || 'Failed to move table to another area.';
+    } finally {
+        tableActionBusy.value = false;
+    }
+};
+
+const deleteSelectedTable = async () => {
+    const tbl = selectedTable.value;
+    if (!tbl || tableActionBusy.value) return;
+    if (!window.confirm(`Delete Table ${tbl.table_number} from this area?`)) return;
+
+    tableActionError.value = '';
+    tableActionNotice.value = '';
+    tableActionBusy.value = true;
+    try {
+        const { data } = await axios.delete(`/restaurant/tables/${tbl.id}`);
+        localTables.value = localTables.value.filter(t => t.id !== tbl.id);
+        selectedTableId.value = null;
+        rebuildScene();
+        tableActionNotice.value = data.message || `Table ${tbl.table_number} deleted.`;
+        emit('layout-saved');
+    } catch (err) {
+        tableActionError.value = err.response?.data?.message || 'Failed to delete table.';
+    } finally {
+        tableActionBusy.value = false;
+    }
 };
 
 const saveLayout = async () => {

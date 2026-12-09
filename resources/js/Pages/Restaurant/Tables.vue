@@ -80,6 +80,7 @@
             <FloorPlan3D
                 v-if="currentArea && viewMode === '3d'"
                 :area="currentArea"
+                :areas="areas"
                 :can-edit="isAdminOrManager"
                 @select-table="openTable"
                 @layout-saved="router.reload({ only: ['areas'] })"

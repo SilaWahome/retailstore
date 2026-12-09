@@ -211,6 +211,85 @@ class RestaurantController extends Controller
         return back()->with('success', 'Table added.');
     }
 
+    public function destroyTable(DiningTable $table)
+    {
+        $user = auth()->user();
+        if ($user->role !== 'superadmin' && (int) $table->tenant_id !== (int) $user->tenant_id) {
+            abort(403, 'Unauthorized table action.');
+        }
+
+        $hasActiveOrder = false;
+        if ($table->current_order_id) {
+            $activeOrder = RestaurantOrder::withoutGlobalScopes()->find($table->current_order_id);
+            if ($activeOrder && !in_array($activeOrder->status, ['paid', 'voided'], true)) {
+                $hasActiveOrder = true;
+            }
+        }
+        if (!$hasActiveOrder && $table->status === 'occupied') {
+            $hasActiveOrder = RestaurantOrder::withoutGlobalScopes()
+                ->where('table_id', $table->id)
+                ->whereNotIn('status', ['paid', 'voided'])
+                ->exists();
+        }
+
+        if ($hasActiveOrder) {
+            return response()->json([
+                'message' => "Cannot delete Table {$table->table_number} while it has an active open order. Settle or close the order first.",
+            ], 422);
+        }
+
+        $tableNumber = $table->table_number;
+        $tableId = $table->id;
+        $table->delete();
+
+        return response()->json([
+            'deleted' => true,
+            'table_id' => $tableId,
+            'message' => "Table {$tableNumber} deleted.",
+        ]);
+    }
+
+    public function transferTableArea(Request $request, DiningTable $table)
+    {
+        $user = auth()->user();
+        if ($user->role !== 'superadmin' && (int) $table->tenant_id !== (int) $user->tenant_id) {
+            abort(403, 'Unauthorized table action.');
+        }
+
+        $data = $request->validate([
+            'target_area_id' => 'required|integer|exists:dining_areas,id',
+        ]);
+
+        $targetArea = DiningArea::withCount('tables')
+            ->where('tenant_id', $table->tenant_id)
+            ->findOrFail($data['target_area_id']);
+
+        if ((int) $targetArea->id === (int) $table->area_id) {
+            return response()->json([
+                'message' => "Table {$table->table_number} is already in {$targetArea->name}.",
+            ], 422);
+        }
+
+        $idx = $targetArea->tables_count;
+        $cols = max(1, (int) floor(($targetArea->width_m - 2) / 2.5));
+        $posX = min(2.0 + ($idx % $cols) * 2.5, max(1.5, $targetArea->width_m - 1.5));
+        $posZ = min(2.5 + floor($idx / $cols) * 2.5, max(1.5, $targetArea->length_m - 1.5));
+
+        $table->update([
+            'area_id' => $targetArea->id,
+            'pos_x' => $posX,
+            'pos_z' => $posZ,
+        ]);
+
+        return response()->json([
+            'transferred' => true,
+            'table' => $table->fresh('currentOrder'),
+            'target_area_id' => $targetArea->id,
+            'target_area_name' => $targetArea->name,
+            'message' => "Table {$table->table_number} moved to {$targetArea->name}.",
+        ]);
+    }
+
     public function storeZone(Request $request)
     {
         $data = $request->validate([

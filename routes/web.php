@@ -270,6 +270,8 @@ Route::middleware(['auth', CheckSubscription::class])->group(function () {
         });
 
         Route::middleware('role:admin,manager')->group(function () {
+            Route::delete('/tables/{table}', [RestaurantController::class, 'destroyTable'])->name('tables.destroy');
+            Route::patch('/tables/{table}/transfer-area', [RestaurantController::class, 'transferTableArea'])->name('tables.transfer-area');
             Route::get('/menu-setup', [RestaurantController::class, 'menuSetup'])->name('menu-setup');
             Route::post('/menu-items', [RestaurantController::class, 'storeMenuItem'])->name('menu-items.store');
             Route::post('/menu-items/{menuItem}/image', [RestaurantController::class, 'updateMenuItemImage'])->name('menu-items.image');

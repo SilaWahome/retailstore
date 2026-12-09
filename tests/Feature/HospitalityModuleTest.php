@@ -300,5 +300,134 @@ class HospitalityModuleTest extends TestCase
         $this->assertEquals(33500.0, (float) $saleItem->price);
         $this->assertEquals(33500.0, (float) $saleItem->total);
     }
+
+    public function test_manager_can_transfer_and_delete_table_from_3d_layout_with_open_order_protection(): void
+    {
+        $restaurantPlan = SubscriptionPlan::where('slug', 'restaurant-only')->firstOrFail();
+        $tenant = Tenant::create([
+            'name' => 'Terrace Bistro',
+            'country_code' => 'UG',
+            'business_type' => 'restaurant',
+            'current_plan_id' => $restaurantPlan->id,
+            'subscription_status' => 'active',
+        ]);
+        $otherTenant = Tenant::create([
+            'name' => 'Other Bistro',
+            'country_code' => 'UG',
+            'business_type' => 'restaurant',
+            'current_plan_id' => $restaurantPlan->id,
+            'subscription_status' => 'active',
+        ]);
+
+        $manager = User::create([
+            'tenant_id' => $tenant->id,
+            'name' => 'Floor Manager',
+            'email' => 'manager@terrace.test',
+            'password' => 'password',
+            'role' => 'manager',
+        ]);
+        $cashier = User::create([
+            'tenant_id' => $tenant->id,
+            'name' => 'Desk Cashier',
+            'email' => 'cashier@terrace.test',
+            'password' => 'password',
+            'role' => 'cashier',
+        ]);
+
+        $areaMain = DiningArea::create([
+            'tenant_id' => $tenant->id,
+            'name' => 'Main Hall',
+            'width_m' => 14,
+            'length_m' => 10,
+        ]);
+        $areaTerrace = DiningArea::create([
+            'tenant_id' => $tenant->id,
+            'name' => 'Garden Terrace',
+            'width_m' => 8,
+            'length_m' => 6,
+        ]);
+        $foreignArea = DiningArea::create([
+            'tenant_id' => $otherTenant->id,
+            'name' => 'Foreign Lounge',
+            'width_m' => 10,
+            'length_m' => 10,
+        ]);
+
+        $table = DiningTable::create([
+            'tenant_id' => $tenant->id,
+            'area_id' => $areaMain->id,
+            'table_number' => 'T12',
+            'seating_capacity' => 4,
+            'status' => 'available',
+        ]);
+
+        // Cashier cannot transfer or delete tables
+        $this->actingAs($cashier)
+            ->patchJson("/restaurant/tables/{$table->id}/transfer-area", [
+                'target_area_id' => $areaTerrace->id,
+            ])
+            ->assertStatus(403);
+
+        $this->actingAs($cashier)
+            ->deleteJson("/restaurant/tables/{$table->id}")
+            ->assertStatus(403);
+
+        // Manager cannot transfer table into another tenant's area
+        $this->actingAs($manager)
+            ->patchJson("/restaurant/tables/{$table->id}/transfer-area", [
+                'target_area_id' => $foreignArea->id,
+            ])
+            ->assertStatus(404);
+
+        // Manager transfers table from Main Hall to Garden Terrace
+        $transferRes = $this->actingAs($manager)
+            ->patchJson("/restaurant/tables/{$table->id}/transfer-area", [
+                'target_area_id' => $areaTerrace->id,
+            ])
+            ->assertOk()
+            ->assertJsonPath('transferred', true)
+            ->assertJsonPath('target_area_id', $areaTerrace->id);
+
+        $table->refresh();
+        $this->assertSame($areaTerrace->id, $table->area_id);
+        $this->assertLessThanOrEqual($areaTerrace->width_m, $table->pos_x);
+        $this->assertLessThanOrEqual($areaTerrace->length_m, $table->pos_z);
+
+        // Attach active open order -> delete must be blocked with 422
+        $openOrder = \App\Models\RestaurantOrder::create([
+            'tenant_id' => $tenant->id,
+            'table_id' => $table->id,
+            'server_id' => $manager->id,
+            'served_by_name' => 'Grace',
+            'status' => 'open',
+            'subtotal_ugx' => 10000,
+            'tax_ugx' => 0,
+            'total_amount_ugx' => 10000,
+        ]);
+        $table->update([
+            'status' => 'occupied',
+            'current_order_id' => $openOrder->id,
+        ]);
+
+        $this->actingAs($manager)
+            ->deleteJson("/restaurant/tables/{$table->id}")
+            ->assertStatus(422);
+
+        $this->assertNotNull(DiningTable::find($table->id));
+
+        // Mark order paid & free table -> delete succeeds
+        $openOrder->update(['status' => 'paid']);
+        $table->update([
+            'status' => 'available',
+            'current_order_id' => null,
+        ]);
+
+        $this->actingAs($manager)
+            ->deleteJson("/restaurant/tables/{$table->id}")
+            ->assertOk()
+            ->assertJsonPath('deleted', true);
+
+        $this->assertNull(DiningTable::find($table->id));
+    }
 }
 
