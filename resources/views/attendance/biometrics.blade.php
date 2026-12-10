@@ -25,6 +25,9 @@
         <a href="{{ route('attendance.biometrics.export_attendance', $tenantId ? ['tenant_id' => $tenantId] : []) }}" class="btn-secondary" style="text-decoration: none; font-size: 0.82rem; font-weight: 600;">
             Export Attendance CSV
         </a>
+        <a href="{{ route('attendance.biometrics.export_attendance_pdf', $tenantId ? ['tenant_id' => $tenantId] : []) }}" class="btn-secondary" style="text-decoration: none; font-size: 0.82rem; font-weight: 700; border-color: rgba(239, 68, 68, 0.35); color: #ef4444;">
+            Export Attendance PDF
+        </a>
         <a href="{{ route('attendance.biometrics.export_scans', $tenantId ? ['tenant_id' => $tenantId] : []) }}" class="btn-secondary" style="text-decoration: none; font-size: 0.82rem; font-weight: 600;">
             Export QR Scans CSV
         </a>
@@ -359,8 +362,19 @@
 
 {{-- 5. Daily Attendance & Hours in Office --}}
 <div class="glass-panel" style="margin-bottom: 2rem; overflow: hidden;">
-    <div class="panel-body" style="border-bottom: 1px solid var(--card-border);">
-        <h2 style="font-size: 1.15rem; font-weight: 700;">Daily Clock-In, Shift Start &amp; Hours in Office</h2>
+    <div class="panel-body" style="border-bottom: 1px solid var(--card-border); display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 0.75rem;">
+        <h2 style="font-size: 1.15rem; font-weight: 700; margin: 0;">Daily Clock-In, Shift Start &amp; Hours in Office</h2>
+        <form method="GET" action="{{ route('attendance.biometrics.export_attendance_pdf') }}" style="display: flex; gap: 0.45rem; align-items: center; flex-wrap: wrap;">
+            @if($tenantId)
+                <input type="hidden" name="tenant_id" value="{{ $tenantId }}">
+            @endif
+            <input type="date" name="date_from" class="form-input" title="From Date" style="padding: 0.35rem 0.55rem; font-size: 0.78rem; width: auto;">
+            <span style="font-size: 0.75rem; color: var(--text-muted);">to</span>
+            <input type="date" name="date_to" class="form-input" title="To Date" style="padding: 0.35rem 0.55rem; font-size: 0.78rem; width: auto;">
+            <button type="submit" class="btn-secondary" style="font-size: 0.78rem; font-weight: 700; padding: 0.38rem 0.75rem; cursor: pointer;">
+                Download PDF
+            </button>
+        </form>
     </div>
     <div class="custom-table-container" style="overflow-x: auto;">
         <table class="custom-table">

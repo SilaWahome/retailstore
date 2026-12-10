@@ -9,6 +9,7 @@ use App\Models\FingerprintTemplate;
 use App\Models\Tenant;
 use App\Models\User;
 use App\Services\AfisService;
+use App\Support\AttendancePdfBuilder;
 use Carbon\Carbon;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Storage;
@@ -635,6 +636,101 @@ class BiometricAttendanceController extends Controller
 
             fclose($out);
         }, $filename, ['Content-Type' => 'text/csv']);
+    }
+
+    public function exportAttendancePdf(Request $request)
+    {
+        $authUser = auth()->user();
+        if (!in_array($authUser->role, ['superadmin', 'admin', 'manager', 'accountant'], true)) {
+            abort(403);
+        }
+
+        $tenantId = $authUser->role === 'superadmin' ? $request->input('tenant_id') : $authUser->tenant_id;
+        Attendance::autoCloseOpenShifts($tenantId ? (int) $tenantId : null);
+
+        $query = Attendance::withoutGlobalScopes()
+            ->with(['user', 'branch', 'fingerprintTemplate'])
+            ->orderByDesc('date')
+            ->orderByDesc('updated_at');
+
+        if ($tenantId) {
+            $query->where('tenant_id', $tenantId);
+        }
+
+        $periodLabel = 'All Recorded Dates';
+        if ($request->filled('date_from') || $request->filled('date_to')) {
+            $from = $request->filled('date_from') ? Carbon::parse($request->input('date_from'))->toDateString() : null;
+            $to = $request->filled('date_to') ? Carbon::parse($request->input('date_to'))->toDateString() : null;
+            if ($from && $to && $from > $to) {
+                [$from, $to] = [$to, $from];
+            }
+            if ($from) {
+                $query->where('date', '>=', $from);
+            }
+            if ($to) {
+                $query->where('date', '<=', $to);
+            }
+            $periodLabel = ($from ?? 'Start') . ' to ' . ($to ?? 'Today');
+        } elseif ($request->filled('day')) {
+            $day = Carbon::parse($request->input('day'))->toDateString();
+            $query->where('date', $day);
+            $periodLabel = 'Date: ' . $day;
+        } elseif ($request->filled('month')) {
+            $parts = explode('-', (string) $request->input('month'));
+            if (count($parts) === 2) {
+                $monthStart = Carbon::create((int) $parts[0], (int) $parts[1], 1)->startOfMonth();
+                $monthEnd = $monthStart->copy()->endOfMonth();
+                $query->whereBetween('date', [$monthStart->toDateString(), $monthEnd->toDateString()]);
+                $periodLabel = $monthStart->format('F Y');
+            }
+        } elseif ($request->filled('period') && $request->input('period') !== 'all') {
+            $period = (string) $request->input('period');
+            if ($period === 'daily') {
+                $today = Carbon::today()->toDateString();
+                $query->where('date', $today);
+                $periodLabel = 'Daily (' . $today . ')';
+            } elseif ($period === 'weekly') {
+                $start = Carbon::now()->startOfWeek()->toDateString();
+                $end = Carbon::now()->endOfWeek()->toDateString();
+                $query->whereBetween('date', [$start, $end]);
+                $periodLabel = "Weekly ({$start} to {$end})";
+            } elseif ($period === 'monthly') {
+                $start = Carbon::now()->startOfMonth()->toDateString();
+                $end = Carbon::now()->endOfMonth()->toDateString();
+                $query->whereBetween('date', [$start, $end]);
+                $periodLabel = Carbon::now()->format('F Y');
+            }
+        }
+
+        if ($request->filled('branch_id')) {
+            $query->where('branch_id', (int) $request->input('branch_id'));
+        }
+        if ($request->filled('seller_id')) {
+            $query->where('user_id', (int) $request->input('seller_id'));
+        }
+
+        $rows = $query->get();
+        $tenant = $tenantId ? Tenant::find($tenantId) : null;
+
+        $pdfBytes = AttendancePdfBuilder::build($rows, [
+            'business_name' => $tenant?->name ?? 'All Businesses (Superadmin)',
+            'location' => $tenant?->location ?? '',
+            'phone' => $tenant?->phone ?? '',
+            'office_hours' => Attendance::officeHoursLabel(),
+            'period_label' => $periodLabel,
+            'generated_at' => Carbon::now()->format('D, d M Y h:i A') . ' EAT',
+            'prepared_by' => $authUser->name,
+        ]);
+
+        $filename = 'attendance-sheet-' . now()->format('Y-m-d') . '.pdf';
+        $disposition = $request->boolean('inline') ? 'inline' : 'attachment';
+
+        return response($pdfBytes, 200, [
+            'Content-Type' => 'application/pdf',
+            'Content-Disposition' => "{$disposition}; filename=\"{$filename}\"",
+            'X-Content-Type-Options' => 'nosniff',
+            'Cache-Control' => 'private, no-store, max-age=0',
+        ]);
     }
 
     public function exportScanLogsCsv(Request $request)

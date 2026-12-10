@@ -212,6 +212,7 @@ Route::middleware(['auth', CheckSubscription::class])->group(function () {
     Route::post('/attendance/biometrics/fingerprint-clock-in', [BiometricAttendanceController::class, 'fingerprintClockIn'])->name('attendance.biometrics.clock_in');
     Route::post('/attendance/biometrics/branches/{branch}/geofence', [BiometricAttendanceController::class, 'updateBranchGeofence'])->name('attendance.biometrics.geofence');
     Route::get('/attendance/biometrics/export-attendance', [BiometricAttendanceController::class, 'exportAttendanceCsv'])->name('attendance.biometrics.export_attendance');
+    Route::get('/attendance/biometrics/export-attendance-pdf', [BiometricAttendanceController::class, 'exportAttendancePdf'])->name('attendance.biometrics.export_attendance_pdf');
     Route::get('/attendance/biometrics/export-scans', [BiometricAttendanceController::class, 'exportScanLogsCsv'])->name('attendance.biometrics.export_scans');
     Route::post('/attendance/qr-scan', [BiometricAttendanceController::class, 'qrScan'])->name('attendance.qr_scan');
 

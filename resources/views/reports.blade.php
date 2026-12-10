@@ -576,9 +576,14 @@
 
         <!-- 7. Attendance Report -->
         <div id="attendance_report" class="report-pane" style="display: none;">
-            <div style="border-bottom: 1px solid var(--card-border); padding-bottom: 0.75rem; margin-bottom: 1rem;">
-                <h2 style="font-size: 1.25rem; font-weight: 700; color: var(--text-main);">Staff Attendance Logs</h2>
-                <p style="color: var(--text-muted); font-size: 0.85rem; margin-top: 0.25rem;">Daily check-in / check-out records and tardiness status tracking.</p>
+            <div style="border-bottom: 1px solid var(--card-border); padding-bottom: 0.75rem; margin-bottom: 1rem; display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 0.75rem;">
+                <div>
+                    <h2 style="font-size: 1.25rem; font-weight: 700; color: var(--text-main);">Staff Attendance Logs</h2>
+                    <p style="color: var(--text-muted); font-size: 0.85rem; margin-top: 0.25rem;">Daily check-in / check-out records and tardiness status tracking.</p>
+                </div>
+                <a href="{{ route('attendance.biometrics.export_attendance_pdf', array_filter(request()->only(['month', 'day', 'period', 'seller_id']))) }}" class="btn-secondary" style="text-decoration: none; font-size: 0.82rem; font-weight: 700; border-color: rgba(239, 68, 68, 0.35); color: #ef4444;">
+                    Export Attendance PDF
+                </a>
             </div>
             <div class="custom-table-container">
                 <table class="custom-table" style="font-size: 0.85rem;">
