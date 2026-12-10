@@ -311,7 +311,7 @@
                                 :key="'fired-' + line.id"
                                 class="flex justify-between items-start text-sm bg-slate-50 p-2.5 rounded-xl border border-slate-100"
                             >
-                                <div>
+                                <div class="flex-1 pr-2">
                                     <div class="font-semibold text-slate-800">
                                         <span class="text-xs font-extrabold text-slate-400 mr-1">{{ idx + 1 }}.</span>
                                         {{ line.quantity }}x {{ line.item_name }}
@@ -332,6 +332,17 @@
                                     </div>
                                     <div v-if="line.special_notes" class="text-xs text-rose-600 font-semibold">
                                         Note: {{ line.special_notes }}
+                                    </div>
+                                    <div v-if="canModifyActiveOrder" class="flex items-center gap-1.5 mt-2 flex-wrap">
+                                        <button type="button" @click="adjustFiredItemQty(line, -1)" :disabled="isSubmitting" class="w-7 h-7 rounded-lg bg-white border border-slate-300 text-xs font-extrabold hover:bg-slate-100 disabled:opacity-50">-</button>
+                                        <span class="text-xs font-bold px-1">{{ line.quantity }}</span>
+                                        <button type="button" @click="adjustFiredItemQty(line, 1)" :disabled="isSubmitting" class="w-7 h-7 rounded-lg bg-white border border-slate-300 text-xs font-extrabold hover:bg-slate-100 disabled:opacity-50">+</button>
+                                        <button type="button" @click="openSwapItemModal('fired', line)" :disabled="isSubmitting" class="px-2 h-7 rounded-lg bg-sky-50 border border-sky-200 text-sky-800 text-[11px] font-bold hover:bg-sky-100 disabled:opacity-50">
+                                            Change Item
+                                        </button>
+                                        <button type="button" @click="removeFiredItem(line)" :disabled="isSubmitting" class="px-2 h-7 rounded-lg bg-rose-50 border border-rose-200 text-rose-700 text-[11px] font-bold hover:bg-rose-100 disabled:opacity-50">
+                                            Remove
+                                        </button>
                                     </div>
                                 </div>
                                 <div class="font-bold text-slate-900 whitespace-nowrap">
@@ -363,12 +374,18 @@
                                     <div v-if="line.special_notes" class="text-xs text-rose-600 font-semibold">
                                         Note: {{ line.special_notes }}
                                     </div>
-                                    <div class="flex items-center gap-2 mt-2 flex-wrap">
+                                    <div class="flex items-center gap-1.5 mt-2 flex-wrap">
                                         <button @click="decrementPending(idx)" class="w-8 h-8 rounded-lg bg-white border border-slate-300 text-sm font-extrabold active:scale-95 touch-manipulation">-</button>
                                         <span class="text-xs font-bold">Seat {{ line.seat_number }}</span>
                                         <button @click="line.quantity++" class="w-8 h-8 rounded-lg bg-white border border-slate-300 text-sm font-extrabold active:scale-95 touch-manipulation">+</button>
                                         <button @click="editPendingItem(idx)" type="button" class="px-2.5 h-8 rounded-lg bg-amber-50 border border-amber-300 text-amber-800 text-[11px] font-bold hover:bg-amber-100">
-                                            Edit / Add-ons
+                                            Add-ons
+                                        </button>
+                                        <button @click="openSwapItemModal('pending', idx)" type="button" class="px-2.5 h-8 rounded-lg bg-sky-50 border border-sky-200 text-sky-800 text-[11px] font-bold hover:bg-sky-100">
+                                            Change Item
+                                        </button>
+                                        <button @click="removePendingItem(idx)" type="button" class="px-2.5 h-8 rounded-lg bg-rose-50 border border-rose-200 text-rose-700 text-[11px] font-bold hover:bg-rose-100">
+                                            Remove
                                         </button>
                                     </div>
                                 </div>
@@ -895,6 +912,42 @@
             </div>
         </div>
 
+        <!-- CHANGE / SWAP ITEM MODAL -->
+        <div v-if="showSwapItemModal" class="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4">
+            <form @submit.prevent="confirmSwapItem" class="bg-white rounded-2xl max-w-md w-full p-5 shadow-xl space-y-4">
+                <div class="flex items-center justify-between">
+                    <h3 class="font-extrabold text-lg text-slate-900">Change Order Item</h3>
+                    <button type="button" @click="showSwapItemModal = false" class="text-slate-400 hover:text-slate-700 font-bold text-lg">&times;</button>
+                </div>
+                <div>
+                    <label class="block text-xs font-bold text-slate-600 mb-1">Select Replacement Product / Menu Item *</label>
+                    <input v-model="swapSearchQuery" type="text" placeholder="Filter items by name..." class="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs mb-2" />
+                    <select v-model="swapTargetMenuItemId" required class="w-full px-3 py-2.5 rounded-xl border border-slate-200 text-sm bg-white">
+                        <option v-for="mi in filteredSwapMenuItems" :key="mi.id" :value="mi.id">
+                            {{ mi.name }} — {{ formatUgx(mi.price_ugx) }}
+                        </option>
+                    </select>
+                </div>
+                <div class="grid grid-cols-2 gap-3">
+                    <div>
+                        <label class="block text-xs font-bold text-slate-600 mb-1">Quantity *</label>
+                        <input v-model.number="swapQuantity" type="number" min="1" max="100" required class="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm" />
+                    </div>
+                    <div>
+                        <label class="block text-xs font-bold text-slate-600 mb-1">Notes</label>
+                        <input v-model="swapNotes" type="text" maxlength="255" placeholder="Optional..." class="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm" />
+                    </div>
+                </div>
+                <p v-if="swapError" class="text-xs font-bold text-rose-600">{{ swapError }}</p>
+                <div class="flex justify-end gap-2 pt-1">
+                    <button type="button" @click="showSwapItemModal = false" class="px-4 py-2 rounded-xl border border-slate-200 text-sm font-semibold text-slate-700">Cancel</button>
+                    <button type="submit" :disabled="isSubmitting" class="px-5 py-2 rounded-xl bg-slate-900 text-white text-sm font-bold hover:bg-slate-800 disabled:opacity-50">
+                        {{ isSubmitting ? 'Saving...' : 'Save Item Change' }}
+                    </button>
+                </div>
+            </form>
+        </div>
+
         <!-- ADD AREA MODAL -->
         <div v-if="showAreaModal" class="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4">
             <form @submit.prevent="createArea" class="bg-white rounded-2xl max-w-md w-full p-5 shadow-xl space-y-4">
@@ -1405,6 +1458,139 @@ const addPendingItem = (item, modifiers, seatNumber, notes, qty = 1) => {
 const decrementPending = (idx) => {
     if (pendingCart.value[idx].quantity > 1) pendingCart.value[idx].quantity--;
     else pendingCart.value.splice(idx, 1);
+};
+
+const removePendingItem = (idx) => {
+    pendingCart.value.splice(idx, 1);
+};
+
+const canModifyActiveOrder = computed(() => {
+    if (!activeOrder.value) return false;
+    return !['paid', 'posted_to_room', 'cancelled'].includes(activeOrder.value.status)
+        && !['paid', 'posted_to_room'].includes(activeOrder.value.payment_status);
+});
+
+const showSwapItemModal = ref(false);
+const swapMode = ref('pending');
+const swapTargetRef = ref(null);
+const swapTargetMenuItemId = ref('');
+const swapQuantity = ref(1);
+const swapNotes = ref('');
+const swapSearchQuery = ref('');
+const swapError = ref('');
+
+const filteredSwapMenuItems = computed(() => {
+    const q = (swapSearchQuery.value || '').trim().toLowerCase();
+    const list = props.menuItems || [];
+    if (!q) return list;
+    return list.filter(m => (m.name || '').toLowerCase().includes(q));
+});
+
+const openSwapItemModal = (mode, target) => {
+    swapMode.value = mode;
+    swapTargetRef.value = target;
+    swapSearchQuery.value = '';
+    swapError.value = '';
+
+    if (mode === 'pending') {
+        const line = pendingCart.value[target];
+        if (!line) return;
+        swapTargetMenuItemId.value = line.menu_item_id;
+        swapQuantity.value = line.quantity;
+        swapNotes.value = line.special_notes || '';
+    } else {
+        swapTargetMenuItemId.value = target.menu_item_id || '';
+        swapQuantity.value = Number(target.quantity || 1);
+        swapNotes.value = target.special_notes || '';
+    }
+    showSwapItemModal.value = true;
+};
+
+const confirmSwapItem = async () => {
+    const picked = (props.menuItems || []).find(m => Number(m.id) === Number(swapTargetMenuItemId.value));
+    if (!picked) {
+        swapError.value = 'Please choose a valid product.';
+        return;
+    }
+
+    const qty = Math.max(1, parseInt(swapQuantity.value || 1, 10));
+    if (swapMode.value === 'pending') {
+        const idx = swapTargetRef.value;
+        const line = pendingCart.value[idx];
+        if (line) {
+            const changedProduct = Number(line.menu_item_id) !== Number(picked.id);
+            pendingCart.value[idx] = {
+                ...line,
+                menu_item_id: picked.id,
+                name: picked.name,
+                unit_price: Number(picked.price_ugx),
+                modifiers: changedProduct ? [] : line.modifiers,
+                modifiers_total: changedProduct ? 0 : line.modifiers_total,
+                quantity: qty,
+                special_notes: swapNotes.value || '',
+            };
+        }
+        showSwapItemModal.value = false;
+        return;
+    }
+
+    const firedLine = swapTargetRef.value;
+    if (!activeOrder.value || !firedLine) return;
+
+    isSubmitting.value = true;
+    swapError.value = '';
+    try {
+        const { data } = await axios.patch(`/restaurant/orders/${activeOrder.value.id}/items/${firedLine.id}`, {
+            menu_item_id: picked.id,
+            quantity: qty,
+            special_notes: swapNotes.value || null,
+        });
+        activeOrder.value = data.order;
+        showSwapItemModal.value = false;
+        router.reload({ only: ['areas'] });
+    } catch (err) {
+        swapError.value = err.response?.data?.message || 'Unable to change item.';
+    } finally {
+        isSubmitting.value = false;
+    }
+};
+
+const adjustFiredItemQty = async (line, delta) => {
+    if (!activeOrder.value || isSubmitting.value) return;
+    const nextQty = Number(line.quantity || 1) + delta;
+    if (nextQty <= 0) {
+        await removeFiredItem(line);
+        return;
+    }
+
+    isSubmitting.value = true;
+    try {
+        const { data } = await axios.patch(`/restaurant/orders/${activeOrder.value.id}/items/${line.id}`, {
+            menu_item_id: line.menu_item_id,
+            quantity: nextQty,
+            special_notes: line.special_notes || null,
+        });
+        activeOrder.value = data.order;
+        router.reload({ only: ['areas'] });
+    } finally {
+        isSubmitting.value = false;
+    }
+};
+
+const removeFiredItem = async (line) => {
+    if (!activeOrder.value || isSubmitting.value) return;
+    isSubmitting.value = true;
+    try {
+        const { data } = await axios.delete(`/restaurant/orders/${activeOrder.value.id}/items/${line.id}`);
+        activeOrder.value = data.order || null;
+        if (data.order_closed && activeTable.value) {
+            activeTable.value.status = 'available';
+            activeTable.value.current_order_id = null;
+        }
+        router.reload({ only: ['areas'] });
+    } finally {
+        isSubmitting.value = false;
+    }
 };
 
 const lineTotal = (line) => (line.unit_price + line.modifiers_total) * line.quantity;

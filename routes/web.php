@@ -292,6 +292,8 @@ Route::middleware(['auth', CheckSubscription::class])->group(function () {
             Route::post('/tables', [RestaurantController::class, 'storeTable'])->name('tables.store');
             Route::patch('/tables/{table}/status', [RestaurantController::class, 'updateTableStatus'])->name('tables.status');
             Route::post('/orders/fire', [RestaurantController::class, 'fireOrder'])->name('orders.fire');
+            Route::patch('/orders/{order}/items/{item}', [RestaurantController::class, 'updateOrderItem'])->name('orders.items.update');
+            Route::delete('/orders/{order}/items/{item}', [RestaurantController::class, 'removeOrderItem'])->name('orders.items.remove');
             Route::post('/orders/{order}/print-bill', [RestaurantController::class, 'printBill'])->name('orders.print-bill');
             Route::post('/orders/{order}/settle', [RestaurantController::class, 'settleOrder'])->name('orders.settle');
         });

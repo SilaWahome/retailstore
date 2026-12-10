@@ -584,6 +584,181 @@ class RestaurantController extends Controller
         return response()->json($result);
     }
 
+    public function updateOrderItem(Request $request, RestaurantOrder $order, RestaurantOrderItem $item)
+    {
+        $data = $request->validate([
+            'menu_item_id' => 'nullable|exists:menu_items,id',
+            'quantity' => 'required|integer|min:1|max:100',
+            'special_notes' => 'nullable|string|max:255',
+        ]);
+
+        $user = auth()->user();
+        $tenant = $user->tenant;
+        $taxRate = (float) ($tenant->tax_rate ?? 0);
+        $useBom = $tenant && $tenant->canAccess('recipe_bom');
+
+        $updatedOrder = DB::transaction(function () use ($data, $order, $item, $tenant, $taxRate, $useBom) {
+            $lockedOrder = RestaurantOrder::with('table')
+                ->where('id', $order->id)
+                ->lockForUpdate()
+                ->firstOrFail();
+
+            if ((int) $item->order_id !== (int) $lockedOrder->id || (int) $lockedOrder->tenant_id !== (int) $tenant->id) {
+                abort(404);
+            }
+
+            if (
+                in_array($lockedOrder->status, ['paid', 'posted_to_room', 'cancelled'], true)
+                || in_array($lockedOrder->payment_status, ['paid', 'posted_to_room'], true)
+            ) {
+                throw \Illuminate\Validation\ValidationException::withMessages([
+                    'order' => 'Settled, room-charged, or cancelled orders cannot be modified.',
+                ]);
+            }
+
+            $lockedItem = RestaurantOrderItem::where('id', $item->id)->lockForUpdate()->firstOrFail();
+            $targetMenuItemId = !empty($data['menu_item_id']) ? (int) $data['menu_item_id'] : (int) $lockedItem->menu_item_id;
+            $newMenuItem = MenuItem::with(['recipes.ingredient'])
+                ->where('tenant_id', $lockedOrder->tenant_id)
+                ->findOrFail($targetMenuItemId);
+
+            $oldQty = (int) $lockedItem->quantity;
+            $newQty = (int) $data['quantity'];
+
+            if ($useBom) {
+                $oldMenuItem = $lockedItem->menu_item_id
+                    ? MenuItem::with(['recipes.ingredient'])->find($lockedItem->menu_item_id)
+                    : null;
+
+                if ($oldMenuItem && $oldMenuItem->recipes->isNotEmpty()) {
+                    foreach ($oldMenuItem->recipes as $recipe) {
+                        if ($recipe->ingredient) {
+                            $recipe->ingredient->increment('stock_qty', (float) $recipe->quantity_required * $oldQty);
+                        }
+                    }
+                }
+
+                if ($newMenuItem->recipes->isNotEmpty()) {
+                    foreach ($newMenuItem->recipes as $recipe) {
+                        if ($recipe->ingredient) {
+                            $recipe->ingredient->decrement('stock_qty', (float) $recipe->quantity_required * $newQty);
+                        }
+                    }
+                }
+            }
+
+            $lockedItem->update([
+                'menu_item_id' => $newMenuItem->id,
+                'item_name' => $newMenuItem->name,
+                'unit_price' => $newMenuItem->price_ugx,
+                'quantity' => $newQty,
+                'special_notes' => $data['special_notes'] ?? $lockedItem->special_notes,
+            ]);
+
+            KitchenTicketItem::where('order_item_id', $lockedItem->id)->update([
+                'menu_item_id' => $newMenuItem->id,
+                'item_name' => $newMenuItem->name,
+                'quantity' => $newQty,
+                'special_notes' => $lockedItem->special_notes,
+            ]);
+
+            $lockedOrder->load('items');
+            $lockedOrder->recalculateTotals($taxRate);
+
+            return $lockedOrder->fresh(['items', 'table', 'server']);
+        });
+
+        return response()->json([
+            'order' => $updatedOrder,
+        ]);
+    }
+
+    public function removeOrderItem(RestaurantOrder $order, RestaurantOrderItem $item)
+    {
+        $user = auth()->user();
+        $tenant = $user->tenant;
+        $taxRate = (float) ($tenant->tax_rate ?? 0);
+        $useBom = $tenant && $tenant->canAccess('recipe_bom');
+
+        $result = DB::transaction(function () use ($order, $item, $tenant, $taxRate, $useBom) {
+            $lockedOrder = RestaurantOrder::with('table')
+                ->where('id', $order->id)
+                ->lockForUpdate()
+                ->firstOrFail();
+
+            if ((int) $item->order_id !== (int) $lockedOrder->id || (int) $lockedOrder->tenant_id !== (int) $tenant->id) {
+                abort(404);
+            }
+
+            if (
+                in_array($lockedOrder->status, ['paid', 'posted_to_room', 'cancelled'], true)
+                || in_array($lockedOrder->payment_status, ['paid', 'posted_to_room'], true)
+            ) {
+                throw \Illuminate\Validation\ValidationException::withMessages([
+                    'order' => 'Settled, room-charged, or cancelled orders cannot be modified.',
+                ]);
+            }
+
+            $lockedItem = RestaurantOrderItem::where('id', $item->id)->lockForUpdate()->firstOrFail();
+
+            if ($useBom && $lockedItem->menu_item_id) {
+                $oldMenuItem = MenuItem::with(['recipes.ingredient'])->find($lockedItem->menu_item_id);
+                if ($oldMenuItem && $oldMenuItem->recipes->isNotEmpty()) {
+                    foreach ($oldMenuItem->recipes as $recipe) {
+                        if ($recipe->ingredient) {
+                            $recipe->ingredient->increment('stock_qty', (float) $recipe->quantity_required * (int) $lockedItem->quantity);
+                        }
+                    }
+                }
+            }
+
+            $ticketIds = KitchenTicketItem::where('order_item_id', $lockedItem->id)
+                ->pluck('ticket_id')
+                ->unique()
+                ->values();
+
+            KitchenTicketItem::where('order_item_id', $lockedItem->id)->delete();
+            $lockedItem->delete();
+
+            foreach ($ticketIds as $ticketId) {
+                $remainingCount = KitchenTicketItem::where('ticket_id', $ticketId)->count();
+                if ($remainingCount === 0) {
+                    KitchenTicket::where('id', $ticketId)->delete();
+                }
+            }
+
+            $lockedOrder->load('items');
+            if ($lockedOrder->items->isEmpty()) {
+                $lockedOrder->recalculateTotals($taxRate);
+                $lockedOrder->update([
+                    'status' => 'cancelled',
+                    'closed_at' => now(),
+                ]);
+
+                if ($lockedOrder->table && (int) $lockedOrder->table->current_order_id === (int) $lockedOrder->id) {
+                    $lockedOrder->table->update([
+                        'status' => 'available',
+                        'current_order_id' => null,
+                    ]);
+                }
+
+                return [
+                    'order' => null,
+                    'order_closed' => true,
+                ];
+            }
+
+            $lockedOrder->recalculateTotals($taxRate);
+
+            return [
+                'order' => $lockedOrder->fresh(['items', 'table', 'server']),
+                'order_closed' => false,
+            ];
+        });
+
+        return response()->json($result);
+    }
+
     public function printBill(RestaurantOrder $order)
     {
         if ($order->status === 'open') {
