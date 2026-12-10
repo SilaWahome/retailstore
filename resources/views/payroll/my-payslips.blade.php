@@ -63,7 +63,15 @@
                     </tr>
                 @empty
                     <tr>
-                        <td colspan="8" style="text-align: center; color: var(--text-muted); padding: 2rem;">No approved payslips available yet.</td>
+                        <td colspan="8" style="text-align: center; color: var(--text-muted); padding: 2rem;">
+                            <div>No approved personal payslips available for your user account yet.</div>
+                            @if(!empty($canViewPayrollConsole))
+                                <div style="font-size: 0.8rem; margin-top: 0.5rem;">
+                                    This page shows only <strong>your own</strong> pay stubs. To view or print staff pay stubs (or add a Payroll Profile for yourself), open
+                                    <a href="{{ route('payroll.index') }}" style="color: var(--primary); font-weight: 700; text-decoration: underline;">Payroll &rarr; Payroll Runs History</a>.
+                                </div>
+                            @endif
+                        </td>
                     </tr>
                 @endforelse
             </tbody>

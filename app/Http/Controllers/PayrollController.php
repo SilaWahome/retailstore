@@ -914,15 +914,19 @@ class PayrollController extends Controller
         $payslips = PayrollRunItem::with(['payrollRun'])
             ->where('tenant_id', $user->tenant_id)
             ->where('user_id', $user->id)
-            ->whereHas('payrollRun', fn ($q) => $q->whereIn('status', ['approved', 'journaled']))
+            ->whereHas('payrollRun', function ($q) {
+                $q->whereIn('status', ['approved', 'journaled'])
+                    ->orWhereNotNull('paid_at');
+            })
             ->orderByDesc('id')
             ->get();
 
         $ytdGross = (float) $payslips->filter(fn ($p) => $p->payrollRun?->pay_date?->year === now()->year)->sum('gross_pay');
         $ytdTax = (float) $payslips->filter(fn ($p) => $p->payrollRun?->pay_date?->year === now()->year)->sum('income_tax');
         $ytdNet = (float) $payslips->filter(fn ($p) => $p->payrollRun?->pay_date?->year === now()->year)->sum('net_pay');
+        $canViewPayrollConsole = $this->canPayrollViewer($user);
 
-        return view('payroll.my-payslips', compact('payslips', 'ytdGross', 'ytdTax', 'ytdNet'));
+        return view('payroll.my-payslips', compact('payslips', 'ytdGross', 'ytdTax', 'ytdNet', 'canViewPayrollConsole'));
     }
 
     public function showPayslip(PayrollRunItem $item)

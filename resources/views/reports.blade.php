@@ -48,6 +48,45 @@
         border-bottom: 1px solid var(--card-border);
         font-size: 0.95rem;
     }
+    .report-pane .custom-table-container {
+        max-height: 62vh;
+        overflow-y: auto;
+        overflow-x: auto;
+        border: 1px solid var(--card-border);
+        border-radius: var(--radius-sm);
+    }
+    .report-pane .custom-table thead th {
+        position: sticky;
+        top: 0;
+        z-index: 2;
+        background: var(--card-bg, #0f172a);
+        backdrop-filter: blur(8px);
+    }
+    .report-pager-bar {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        flex-wrap: wrap;
+        gap: 0.75rem;
+        margin: 0.65rem 0;
+        font-size: 0.82rem;
+        color: var(--text-muted);
+    }
+    .report-pager-controls {
+        display: flex;
+        align-items: center;
+        gap: 0.45rem;
+        flex-wrap: wrap;
+    }
+    .report-pager-select {
+        padding: 0.3rem 0.55rem;
+        font-size: 0.8rem;
+        border-radius: 6px;
+        border: 1px solid var(--card-border);
+        background: var(--select-bg, rgba(15, 23, 42, 0.75));
+        color: var(--text-main);
+        cursor: pointer;
+    }
 </style>
 
 <div class="page-header">
@@ -948,7 +987,131 @@
         }
     }
 
+    function initReportTablePagination() {
+        const storageKey = 'report_rows_per_page';
+        const allowedSizes = ['25', '50', '100', '250', 'all'];
+        let savedSize = localStorage.getItem(storageKey) || '50';
+        if (!allowedSizes.includes(savedSize)) savedSize = '50';
+
+        document.querySelectorAll('.report-pane .custom-table-container').forEach(container => {
+            const table = container.querySelector('table.custom-table');
+            const tbody = table ? table.querySelector('tbody') : null;
+            if (!tbody) return;
+
+            const rows = Array.from(tbody.querySelectorAll('tr')).filter(tr => {
+                const td = tr.querySelector('td[colspan]');
+                return !td;
+            });
+
+            if (rows.length === 0) return;
+
+            let perPage = savedSize;
+            let currentPage = 1;
+
+            const bar = document.createElement('div');
+            bar.className = 'report-pager-bar';
+
+            const infoEl = document.createElement('div');
+            const controlsEl = document.createElement('div');
+            controlsEl.className = 'report-pager-controls';
+
+            const sizeLabel = document.createElement('label');
+            sizeLabel.textContent = 'Rows per page:';
+            const sizeSelect = document.createElement('select');
+            sizeSelect.className = 'report-pager-select';
+            [
+                ['25', '25'],
+                ['50', '50'],
+                ['100', '100'],
+                ['250', '250'],
+                ['all', 'All (' + rows.length + ')'],
+            ].forEach(([val, text]) => {
+                const opt = document.createElement('option');
+                opt.value = val;
+                opt.textContent = text;
+                if (val === perPage) opt.selected = true;
+                sizeSelect.appendChild(opt);
+            });
+
+            const prevBtn = document.createElement('button');
+            prevBtn.type = 'button';
+            prevBtn.className = 'btn-secondary';
+            prevBtn.textContent = '← Prev';
+            prevBtn.style.cssText = 'padding: 0.28rem 0.65rem; font-size: 0.78rem; cursor: pointer;';
+
+            const pageIndicator = document.createElement('span');
+            pageIndicator.style.cssText = 'font-weight: 600; color: var(--text-main); min-width: 85px; text-align: center;';
+
+            const nextBtn = document.createElement('button');
+            nextBtn.type = 'button';
+            nextBtn.className = 'btn-secondary';
+            nextBtn.textContent = 'Next →';
+            nextBtn.style.cssText = 'padding: 0.28rem 0.65rem; font-size: 0.78rem; cursor: pointer;';
+
+            const renderPage = () => {
+                const total = rows.length;
+                const limit = perPage === 'all' ? total : Math.max(1, parseInt(perPage, 10) || 50);
+                const totalPages = Math.max(1, Math.ceil(total / limit));
+                if (currentPage > totalPages) currentPage = totalPages;
+                if (currentPage < 1) currentPage = 1;
+
+                const startIdx = (currentPage - 1) * limit;
+                const endIdx = Math.min(total, startIdx + limit);
+
+                rows.forEach((tr, idx) => {
+                    tr.style.display = (idx >= startIdx && idx < endIdx) ? '' : 'none';
+                });
+
+                infoEl.textContent = `Showing ${startIdx + 1}–${endIdx} of ${total} entries`;
+                pageIndicator.textContent = `Page ${currentPage} of ${totalPages}`;
+                prevBtn.disabled = currentPage <= 1;
+                nextBtn.disabled = currentPage >= totalPages;
+                prevBtn.style.opacity = prevBtn.disabled ? '0.45' : '1';
+                nextBtn.style.opacity = nextBtn.disabled ? '0.45' : '1';
+            };
+
+            sizeSelect.addEventListener('change', () => {
+                perPage = sizeSelect.value;
+                localStorage.setItem(storageKey, perPage);
+                currentPage = 1;
+                container.scrollTop = 0;
+                renderPage();
+            });
+
+            prevBtn.addEventListener('click', () => {
+                if (currentPage > 1) {
+                    currentPage--;
+                    container.scrollTop = 0;
+                    renderPage();
+                }
+            });
+
+            nextBtn.addEventListener('click', () => {
+                const limit = perPage === 'all' ? rows.length : Math.max(1, parseInt(perPage, 10) || 50);
+                const totalPages = Math.max(1, Math.ceil(rows.length / limit));
+                if (currentPage < totalPages) {
+                    currentPage++;
+                    container.scrollTop = 0;
+                    renderPage();
+                }
+            });
+
+            controlsEl.appendChild(sizeLabel);
+            controlsEl.appendChild(sizeSelect);
+            controlsEl.appendChild(prevBtn);
+            controlsEl.appendChild(pageIndicator);
+            controlsEl.appendChild(nextBtn);
+
+            bar.appendChild(infoEl);
+            bar.appendChild(controlsEl);
+            container.parentNode.insertBefore(bar, container);
+
+            renderPage();
+        });
+    }
+
     document.addEventListener('DOMContentLoaded', () => {
+        initReportTablePagination();
         // Set initial active report type from URL parameter or default to sales_report
         const urlParams = new URLSearchParams(window.location.search);
         const activeType = urlParams.get('report_type') || 'sales_report';
