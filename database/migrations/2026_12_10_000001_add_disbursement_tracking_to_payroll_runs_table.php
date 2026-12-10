@@ -14,7 +14,7 @@ return new class extends Migration
                     $table->timestamp('paid_at')->nullable()->after('approved_at');
                 }
                 if (!Schema::hasColumn('payroll_runs', 'paid_by')) {
-                    $table->foreignId('paid_by')->nullable()->after('paid_at')->constrained('users')->nullOnDelete();
+                    $table->unsignedBigInteger('paid_by')->nullable()->after('paid_at')->index();
                 }
                 if (!Schema::hasColumn('payroll_runs', 'statutory_paid_at')) {
                     $table->timestamp('statutory_paid_at')->nullable()->after('paid_by');
@@ -30,9 +30,6 @@ return new class extends Migration
     {
         if (Schema::hasTable('payroll_runs')) {
             Schema::table('payroll_runs', function (Blueprint $table) {
-                if (Schema::hasColumn('payroll_runs', 'paid_by')) {
-                    $table->dropForeign(['paid_by']);
-                }
                 foreach (['payment_reference', 'statutory_paid_at', 'paid_by', 'paid_at'] as $col) {
                     if (Schema::hasColumn('payroll_runs', $col)) {
                         $table->dropColumn($col);
