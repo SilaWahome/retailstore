@@ -866,7 +866,7 @@ class PayrollController extends Controller
         $user = auth()->user();
         $this->ensureSameTenant($item->tenant_id);
 
-        $item->load(['payrollRun.tenant', 'user']);
+        $item->load(['payrollRun.tenant', 'payrollRun.branch', 'user.branch']);
         $isOwner = $item->user_id === $user->id && $item->payrollRun?->isLocked();
         $isAuthorizedViewer = $this->canPayrollViewer($user);
 
