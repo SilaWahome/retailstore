@@ -18,6 +18,16 @@
             @if($run->isLocked())
                 &bull; <strong style="color: #10b981;">Locked Snapshot</strong>
             @endif
+            @if($run->isPaid())
+                &bull; <strong style="color: #10b981;">Salaries Paid ({{ $run->paid_at->format('Y-m-d') }})</strong>
+            @elseif($run->isLocked())
+                &bull; <strong style="color: #f59e0b;">Salaries Payable</strong>
+            @endif
+            @if($run->isStatutoryPaid())
+                &bull; <strong style="color: #10b981;">PAYE/NSSF Remitted</strong>
+            @elseif($run->isLocked() && $run->statutoryLiabilityTotal() > 0)
+                &bull; <strong style="color: #ef4444;">Statutory Payable</strong>
+            @endif
         </p>
     </div>
     <div style="display: flex; gap: 0.5rem; flex-wrap: wrap;">
@@ -46,6 +56,28 @@
                   style="margin: 0;">
                 @csrf
                 <button type="submit" class="btn-primary" style="cursor: pointer;">Post Disbursement Journal</button>
+            </form>
+        @endif
+        @if($canApproveOrConfigure && $run->isLocked() && !$run->isPaid())
+            <form action="{{ route('payroll.runs.mark_paid', $run) }}" method="POST"
+                  data-confirm-title="Mark Salaries Paid / Disbursed?"
+                  data-confirm="Confirm that net salaries ({{ $run->currency_code }} {{ number_format($run->total_net, 2) }}) have been disbursed to staff. This deducts from Cash on Hand and clears Salaries Payable on the Balance Sheet."
+                  data-confirm-ok="Yes, Mark Salaries Paid"
+                  data-confirm-tone="success"
+                  style="margin: 0;">
+                @csrf
+                <button type="submit" class="btn-primary" style="cursor: pointer; background: linear-gradient(135deg, #10b981 0%, #059669 100%);">Mark Salaries Paid</button>
+            </form>
+        @endif
+        @if($canApproveOrConfigure && $run->isLocked() && !$run->isStatutoryPaid() && $run->statutoryLiabilityTotal() > 0)
+            <form action="{{ route('payroll.runs.mark_statutory_paid', $run) }}" method="POST"
+                  data-confirm-title="Mark PAYE / NSSF Remitted?"
+                  data-confirm="Confirm that statutory deductions ({{ $run->currency_code }} {{ number_format($run->statutoryLiabilityTotal(), 2) }}) have been remitted. This deducts from Cash on Hand and clears Payroll Statutory Payable."
+                  data-confirm-ok="Yes, Mark Remitted"
+                  data-confirm-tone="primary"
+                  style="margin: 0;">
+                @csrf
+                <button type="submit" class="btn-secondary" style="cursor: pointer; border-color: rgba(16, 185, 129, 0.4); color: #10b981;">Mark PAYE/NSSF Remitted</button>
             </form>
         @endif
     </div>

@@ -217,6 +217,11 @@
                                 <span class="badge" style="background: {{ $run->status === 'journaled' ? 'rgba(16,185,129,0.16)' : ($run->status === 'approved' ? 'rgba(59,130,246,0.16)' : 'rgba(245,158,11,0.16)') }}; color: {{ $run->status === 'journaled' ? '#10b981' : ($run->status === 'approved' ? '#3b82f6' : '#d97706') }};">
                                     {{ strtoupper($run->status) }}
                                 </span>
+                                @if($run->isLocked())
+                                    <div style="font-size: 0.7rem; margin-top: 0.25rem; font-weight: 700; color: {{ $run->isPaid() ? '#10b981' : '#f59e0b' }};">
+                                        {{ $run->isPaid() ? 'SALARIES PAID' : 'SALARIES PAYABLE' }}
+                                    </div>
+                                @endif
                             </td>
                             <td>
                                 <a href="{{ route('payroll.runs.show', $run) }}" class="btn-secondary" style="text-decoration: none; font-size: 0.78rem; padding: 0.35rem 0.7rem;">

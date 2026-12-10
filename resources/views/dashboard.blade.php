@@ -17,11 +17,14 @@
         </div>
     </div>
 
-    <!-- Expenses -->
+    <!-- Expenses (incl. Approved Payroll) -->
     <div class="glass-panel panel-body" style="border-left: 5px solid var(--accent-coral); display: flex; align-items: center; justify-content: space-between;">
         <div>
-            <p style="color: var(--text-muted); font-size: 0.85rem; font-weight: 500; margin-bottom: 0.25rem;">Total Store Expenses</p>
+            <p style="color: var(--text-muted); font-size: 0.85rem; font-weight: 500; margin-bottom: 0.25rem;">Total Operating Expenses (Incl. Salaries)</p>
             <h2 style="font-size: 1.6rem; font-weight: 800; color: var(--text-main);">{{ $baseCurrency->symbol }}{{ number_format($totalExpenses, 2) }}</h2>
+            @if(($payrollExpenseAmount ?? 0) > 0)
+                <span style="font-size: 0.75rem; color: var(--text-muted);">Payroll/Salaries: {{ $baseCurrency->symbol }}{{ number_format($payrollExpenseAmount, 2) }}</span>
+            @endif
         </div>
     </div>
 
@@ -51,6 +54,14 @@
             <h2 style="font-size: 1.6rem; font-weight: 800; color: {{ $netProfit >= 0 ? 'var(--accent-emerald)' : 'var(--accent-coral)' }};">
                 {{ $baseCurrency->symbol }}{{ number_format($netProfit, 2) }}
             </h2>
+            @if(($salariesPayableAmount ?? 0) > 0 || ($payrollStatutoryPayableAmount ?? 0) > 0)
+                <span style="font-size: 0.74rem; color: var(--accent-amber);">
+                    Unpaid Salaries: {{ $baseCurrency->symbol }}{{ number_format($salariesPayableAmount ?? 0, 2) }}
+                    @if(($payrollStatutoryPayableAmount ?? 0) > 0)
+                        &bull; PAYE/NSSF Payable: {{ $baseCurrency->symbol }}{{ number_format($payrollStatutoryPayableAmount ?? 0, 2) }}
+                    @endif
+                </span>
+            @endif
         </div>
     </div>
 </div>

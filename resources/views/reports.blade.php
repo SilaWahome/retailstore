@@ -818,8 +818,12 @@
                     <div style="font-size: 0.85rem; font-weight: 700; text-transform: uppercase; color: var(--accent-amber); margin-top: 1rem;">Profit & Loss Account Portion</div>
 
                     <div class="p-and-l-row">
-                        <span style="color: var(--text-muted); padding-left: 1rem;">Less: Store Operating Expenses</span>
-                        <span style="color: #fca5a5; font-weight: 500;">-{{ $baseCurrency->symbol }}{{ number_format($tplaReport['total_operating_expenses'], 2) }}</span>
+                        <span style="color: var(--text-muted); padding-left: 1rem;">Less: Store Non-Salary Operating Expenses</span>
+                        <span style="color: #fca5a5; font-weight: 500;">-{{ $baseCurrency->symbol }}{{ number_format($tplaReport['store_non_salary_expenses'] ?? $tplaReport['total_operating_expenses'], 2) }}</span>
+                    </div>
+                    <div class="p-and-l-row">
+                        <span style="color: var(--text-muted); padding-left: 1rem;">Less: Salaries, Wages &amp; Employer Payroll Expense</span>
+                        <span style="color: #fca5a5; font-weight: 500;">-{{ $baseCurrency->symbol }}{{ number_format($tplaReport['payroll_salaries_expense'] ?? 0, 2) }}</span>
                     </div>
                     <div class="p-and-l-row" style="border-bottom: 1px solid var(--card-border);">
                         <span style="font-weight: 600; color: var(--text-main);">NET OPERATING PROFIT BEFORE TAX</span>
@@ -884,6 +888,14 @@
                     <div class="p-and-l-row">
                         <span>Sales Tax Payable (Government Liability)</span>
                         <strong style="color: #fca5a5;">{{ $baseCurrency->symbol }}{{ number_format($formalBalanceSheet['tax_payable_government'], 2) }}</strong>
+                    </div>
+                    <div class="p-and-l-row">
+                        <span>Salaries &amp; Wages Payable (Unpaid Payroll Runs)</span>
+                        <strong style="color: #fca5a5;">{{ $baseCurrency->symbol }}{{ number_format($formalBalanceSheet['salaries_payable'] ?? 0, 2) }}</strong>
+                    </div>
+                    <div class="p-and-l-row">
+                        <span>Payroll Statutory Payables (PAYE / NSSF / SHIF / AHL)</span>
+                        <strong style="color: #fca5a5;">{{ $baseCurrency->symbol }}{{ number_format($formalBalanceSheet['payroll_statutory_payable'] ?? 0, 2) }}</strong>
                     </div>
                     <div class="p-and-l-row" style="border-bottom: 1px solid var(--card-border);">
                         <span style="font-weight: 600;">Total Liabilities</span>

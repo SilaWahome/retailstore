@@ -35,6 +35,10 @@ class PayrollRun extends Model
         'created_by',
         'approved_by',
         'approved_at',
+        'paid_at',
+        'paid_by',
+        'statutory_paid_at',
+        'payment_reference',
         'notes',
     ];
 
@@ -54,11 +58,36 @@ class PayrollRun extends Model
         'total_net' => 'float',
         'journal_posted_at' => 'datetime',
         'approved_at' => 'datetime',
+        'paid_at' => 'datetime',
+        'statutory_paid_at' => 'datetime',
     ];
 
     public function isLocked(): bool
     {
         return in_array($this->status, ['approved', 'journaled'], true);
+    }
+
+    public function isPaid(): bool
+    {
+        return $this->paid_at !== null;
+    }
+
+    public function isStatutoryPaid(): bool
+    {
+        return $this->statutory_paid_at !== null;
+    }
+
+    public function statutoryLiabilityTotal(): float
+    {
+        return round(
+            (float) $this->total_tax
+            + (float) $this->total_social_security_employee
+            + (float) $this->total_social_security_employer
+            + (float) $this->total_shif
+            + (float) $this->total_housing_levy_employee
+            + (float) $this->total_housing_levy_employer,
+            2
+        );
     }
 
     public function tenant()

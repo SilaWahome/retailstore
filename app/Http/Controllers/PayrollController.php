@@ -597,6 +597,70 @@ class PayrollController extends Controller
             ->with('success', "Balanced Disbursement Journal posted for {$run->run_number} (no live disbursement executed).");
     }
 
+    public function markPaid(Request $request, PayrollRun $run)
+    {
+        $user = auth()->user();
+        $this->authorizeApproveOrConfigure($user);
+        $this->ensureSameTenant($run->tenant_id);
+
+        if (!$run->isLocked()) {
+            return back()->withErrors(['error' => 'Approve and lock this pay run before marking salaries as paid.']);
+        }
+
+        $data = $request->validate([
+            'payment_reference' => 'nullable|string|max:120',
+            'include_statutory' => 'nullable|boolean',
+        ]);
+
+        $updates = [
+            'paid_at' => $run->paid_at ?? now(),
+            'paid_by' => $run->paid_by ?? $user->id,
+        ];
+
+        $ref = trim((string) ($data['payment_reference'] ?? ''));
+        if ($ref !== '') {
+            $updates['payment_reference'] = $ref;
+        }
+        if ($request->boolean('include_statutory')) {
+            $updates['statutory_paid_at'] = $run->statutory_paid_at ?? now();
+        }
+
+        $run->update($updates);
+
+        $this->audit($run->tenant_id, $run->id, 'run_marked_paid', [
+            'run_number' => $run->run_number,
+            'total_net' => $run->total_net,
+            'include_statutory' => $request->boolean('include_statutory'),
+            'payment_reference' => $run->payment_reference,
+        ], $request);
+
+        return redirect()->route('payroll.runs.show', $run)
+            ->with('success', "Salaries for {$run->run_number} marked as paid/disbursed. Cash on Hand and Salaries Payable updated.");
+    }
+
+    public function markStatutoryPaid(Request $request, PayrollRun $run)
+    {
+        $user = auth()->user();
+        $this->authorizeApproveOrConfigure($user);
+        $this->ensureSameTenant($run->tenant_id);
+
+        if (!$run->isLocked()) {
+            return back()->withErrors(['error' => 'Approve and lock this pay run before marking statutory taxes remitted.']);
+        }
+
+        $run->update([
+            'statutory_paid_at' => $run->statutory_paid_at ?? now(),
+        ]);
+
+        $this->audit($run->tenant_id, $run->id, 'run_statutory_marked_paid', [
+            'run_number' => $run->run_number,
+            'statutory_total' => $run->statutoryLiabilityTotal(),
+        ], $request);
+
+        return redirect()->route('payroll.runs.show', $run)
+            ->with('success', "Statutory payroll payables (PAYE/NSSF) for {$run->run_number} marked as remitted.");
+    }
+
     public function exportJournalCsv(PayrollRun $run)
     {
         $user = auth()->user();

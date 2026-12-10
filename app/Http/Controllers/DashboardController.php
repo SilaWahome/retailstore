@@ -12,6 +12,7 @@ use App\Models\Currency;
 use App\Models\Branch;
 use App\Models\EmployeePayrollProfile;
 use App\Models\InventoryLog;
+use App\Support\FinancialAccounting;
 use App\Support\ServerAttribution;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -51,7 +52,12 @@ class DashboardController extends Controller
         }
         $totalCogs = (float) $cogsQuery->sum(DB::raw('sale_items.quantity * products.cost'));
             
-        $totalExpenses = (float) (clone $expensesQuery)->sum('amount');
+        $expCombined = FinancialAccounting::combinedOperatingExpenses($tenantId, null, null, $activeBranchId);
+        $payrollTotals = FinancialAccounting::payrollTotals($tenantId, null, null, $activeBranchId);
+        $totalExpenses = $expCombined['total_operating_expenses'];
+        $payrollExpenseAmount = $expCombined['effective_payroll_expense'];
+        $salariesPayableAmount = $payrollTotals['salaries_payable'];
+        $payrollStatutoryPayableAmount = $payrollTotals['statutory_payable'];
         $netProfit = $totalSales - $totalCogs - $totalExpenses;
 
         // 1.5 Debt Summaries
@@ -124,6 +130,9 @@ class DashboardController extends Controller
             'totalSales',
             'totalCogs',
             'totalExpenses',
+            'payrollExpenseAmount',
+            'salariesPayableAmount',
+            'payrollStatutoryPayableAmount',
             'netProfit',
             'totalOutstandingDebts',
             'debtorsCount',
@@ -599,56 +608,30 @@ class DashboardController extends Controller
         $baseCurrency = Currency::activeForTenant();
 
         // 11. Trading, Profit & Loss Account (TPLA)
+        $expCombined = FinancialAccounting::combinedOperatingExpenses($tenantId, $startDate, $endDate);
         $grossSalesRevenue = (float) $sales->sum('subtotal');
         $cogsTotal = (float) $inventorySales->sum('total_cost');
         $grossProfit = $grossSalesRevenue - $cogsTotal;
-        $totalOperatingExpenses = (float) $expenses->sum('amount');
+        $totalOperatingExpenses = $expCombined['total_operating_expenses'];
         $taxCollectedTotal = (float) $sales->sum('tax');
         $netProfitBeforeTax = $grossProfit - $totalOperatingExpenses;
         $netProfitAfterTax = $netProfitBeforeTax - $taxCollectedTotal;
 
         $tplaReport = [
-            'has_activity' => ($sales->isNotEmpty() || $expenses->isNotEmpty() || $cogsTotal > 0),
+            'has_activity' => ($sales->isNotEmpty() || $expenses->isNotEmpty() || $cogsTotal > 0 || $expCombined['effective_payroll_expense'] > 0),
             'gross_sales_revenue' => $grossSalesRevenue,
             'cogs_total' => $cogsTotal,
             'gross_profit' => $grossProfit,
+            'store_non_salary_expenses' => $expCombined['non_salary_expenses'],
+            'payroll_salaries_expense' => $expCombined['effective_payroll_expense'],
             'total_operating_expenses' => $totalOperatingExpenses,
             'tax_collected_total' => $taxCollectedTotal,
             'net_profit_before_tax' => $netProfitBeforeTax,
             'net_profit_after_tax' => $netProfitAfterTax,
         ];
 
-        // 12. Balance Sheet Statement
-        $totalSalesCashPaid = (float) Sale::sum('amount_paid');
-        $totalExpensesOutflow = (float) Expense::sum('amount');
-        $totalVendorPOPaid = (float) PurchaseOrder::sum('amount_paid');
-        $cashOnHand = max(0, $totalSalesCashPaid - $totalExpensesOutflow - $totalVendorPOPaid);
-
-        $customerDebtsReceivable = (float) Sale::where(function($q) {
-                $q->where('payment_status', 'unpaid')->orWhere('payment_method', 'debt');
-            })->selectRaw('SUM(total - amount_paid) as tot_debt')->value('tot_debt') ?: 0.00;
-
-        $inventoryValuationCost = (float) Product::selectRaw('SUM(quantity * cost) as tot_cost')->value('tot_cost') ?: 0.00;
-        $totalCurrentAssets = $cashOnHand + $customerDebtsReceivable + $inventoryValuationCost;
-
-        $accountsPayableSuppliers = (float) PurchaseOrder::selectRaw('SUM(total_cost - amount_paid) as tot_ap')->value('tot_ap') ?: 0.00;
-        $taxPayableGovernment = (float) Sale::sum('tax');
-        $totalCurrentLiabilities = $accountsPayableSuppliers + $taxPayableGovernment;
-
-        $ownersEquityRetainedEarnings = $totalCurrentAssets - $totalCurrentLiabilities;
-        $totalLiabilitiesAndEquity = $totalCurrentLiabilities + $ownersEquityRetainedEarnings;
-
-        $formalBalanceSheet = [
-            'cash_on_hand' => $cashOnHand,
-            'customer_debts_receivable' => $customerDebtsReceivable,
-            'inventory_valuation_cost' => $inventoryValuationCost,
-            'total_current_assets' => $totalCurrentAssets,
-            'accounts_payable_suppliers' => $accountsPayableSuppliers,
-            'tax_payable_government' => $taxPayableGovernment,
-            'total_current_liabilities' => $totalCurrentLiabilities,
-            'owners_equity' => $ownersEquityRetainedEarnings,
-            'total_liabilities_and_equity' => $totalLiabilitiesAndEquity,
-        ];
+        // 12. Corporate Balance Sheet Statement (includes Salaries Payable & Payroll Statutory Payables)
+        $formalBalanceSheet = FinancialAccounting::balanceSheet($tenantId);
 
         return view('reports', compact(
             'baseCurrency', 'reportItems', 'sellers', 'serverNames', 'categories', 'sales', 'expenses', 
@@ -665,11 +648,7 @@ class DashboardController extends Controller
         $baseCurrency = Currency::activeForTenant($tenantId);
         $shopName = $tenant?->name ?: 'Retail Store';
 
-        $cashOnHand = (float) Sale::sum('total') - (float) Expense::sum('amount');
-        $inventoryAssetValue = (float) Product::sum(DB::raw('quantity * cost'));
-        $totalAssets = $cashOnHand + $inventoryAssetValue;
-        $supplierLiabilities = (float) PurchaseOrder::where('status', 'pending')->sum('total_cost');
-        $ownerEquity = $totalAssets - $supplierLiabilities;
+        $bs = FinancialAccounting::balanceSheet($tenantId);
 
         $filename = preg_replace('/[^A-Za-z0-9_\-]/', '_', $shopName) . "_Balance_Sheet_" . date('Ymd_His') . ".csv";
 
@@ -681,7 +660,7 @@ class DashboardController extends Controller
             "Expires"             => "0"
         ];
 
-        $callback = function() use ($shopName, $baseCurrency, $cashOnHand, $inventoryAssetValue, $totalAssets, $supplierLiabilities, $ownerEquity) {
+        $callback = function() use ($shopName, $baseCurrency, $bs) {
             $file = fopen('php://output', 'w');
             
             fputcsv($file, [$shopName . ' - Balance Sheet']);
@@ -689,15 +668,20 @@ class DashboardController extends Controller
             fputcsv($file, []);
             
             fputcsv($file, ['ASSETS', 'Amount (' . $baseCurrency->code . ')']);
-            fputcsv($file, ['Cash on Hand (Sales minus Expenses)', number_format($cashOnHand, 2)]);
-            fputcsv($file, ['Inventory Valuation (Products cost in warehouse)', number_format($inventoryAssetValue, 2)]);
-            fputcsv($file, ['TOTAL ASSETS', number_format($totalAssets, 2)]);
+            fputcsv($file, ['Cash on Hand (Sales minus Expenses & Disbursed Payroll)', number_format($bs['cash_on_hand'], 2)]);
+            fputcsv($file, ['Customer Accounts Receivable (Debts)', number_format($bs['customer_debts_receivable'], 2)]);
+            fputcsv($file, ['Inventory Valuation (Products cost in warehouse)', number_format($bs['inventory_valuation_cost'], 2)]);
+            fputcsv($file, ['TOTAL ASSETS', number_format($bs['total_current_assets'], 2)]);
             fputcsv($file, []);
 
-            fputcsv($file, ['LIABILITIES & OWNER\'S EQUITY', 'Amount (USD)']);
-            fputcsv($file, ['Supplier Liabilities (Pending Purchase Orders)', number_format($supplierLiabilities, 2)]);
-            fputcsv($file, ['Owner\'s Equity (Net Worth / Assets minus Liabilities)', number_format($ownerEquity, 2)]);
-            fputcsv($file, ['TOTAL LIABILITIES & EQUITY', number_format($totalAssets, 2)]);
+            fputcsv($file, ['LIABILITIES & OWNER\'S EQUITY', 'Amount (' . $baseCurrency->code . ')']);
+            fputcsv($file, ['Supplier Liabilities (Pending Purchase Orders)', number_format($bs['accounts_payable_suppliers'], 2)]);
+            fputcsv($file, ['Sales Tax Payable (Government Liability)', number_format($bs['tax_payable_government'], 2)]);
+            fputcsv($file, ['Salaries & Wages Payable (Unpaid Approved Runs)', number_format($bs['salaries_payable'], 2)]);
+            fputcsv($file, ['Payroll Statutory Payables (PAYE / NSSF / SHIF / AHL)', number_format($bs['payroll_statutory_payable'], 2)]);
+            fputcsv($file, ['Total Current Liabilities', number_format($bs['total_current_liabilities'], 2)]);
+            fputcsv($file, ['Owner\'s Equity (Net Worth / Assets minus Liabilities)', number_format($bs['owners_equity'], 2)]);
+            fputcsv($file, ['TOTAL LIABILITIES & EQUITY', number_format($bs['total_liabilities_and_equity'], 2)]);
             
             fclose($file);
         };
@@ -1026,6 +1010,7 @@ class DashboardController extends Controller
                     ]);
                 }
             } elseif ($reportType === 'tpla_report') {
+                $expCombined = FinancialAccounting::combinedOperatingExpenses($tenantId, $startDate, $endDate);
                 $grossSales = (float) Sale::when($startDate && $endDate, fn($q) => $q->whereBetween('created_at', [$startDate, $endDate]))->sum('subtotal');
                 $cogsVal = (float) SaleItem::join('sales', 'sale_items.sale_id', '=', 'sales.id')
                     ->join('products', 'sale_items.product_id', '=', 'products.id')
@@ -1034,7 +1019,7 @@ class DashboardController extends Controller
                     ->when($startDate && $endDate, fn($q) => $q->whereBetween('sales.created_at', [$startDate, $endDate]))
                     ->sum(DB::raw('sale_items.quantity * products.cost'));
                 $grossProfit = $grossSales - $cogsVal;
-                $operatingExpenses = (float) Expense::when($startDate && $endDate, fn($q) => $q->whereBetween('expense_date', [$startDate, $endDate]))->sum('amount');
+                $operatingExpenses = $expCombined['total_operating_expenses'];
                 $taxCollected = (float) Sale::when($startDate && $endDate, fn($q) => $q->whereBetween('created_at', [$startDate, $endDate]))->sum('tax');
                 $netBeforeTax = $grossProfit - $operatingExpenses;
                 $netAfterTax = $netBeforeTax - $taxCollected;
@@ -1052,43 +1037,32 @@ class DashboardController extends Controller
                 fputcsv($file, ['Gross Sales Revenue (Subtotal)', $hasActivity ? number_format($grossSales, 2) : '']);
                 fputcsv($file, ['Less: Cost of Goods Sold (COGS)', $hasActivity ? '-' . number_format($cogsVal, 2) : '']);
                 fputcsv($file, ['GROSS TRADING PROFIT', $hasActivity ? number_format($grossProfit, 2) : '']);
-                fputcsv($file, ['Less: Store Operating Expenses', $hasActivity ? '-' . number_format($operatingExpenses, 2) : '']);
+                fputcsv($file, ['Less: Store Non-Salary Operating Expenses', $hasActivity ? '-' . number_format($expCombined['non_salary_expenses'], 2) : '']);
+                fputcsv($file, ['Less: Salaries, Wages & Employer Payroll Expense', $hasActivity ? '-' . number_format($expCombined['effective_payroll_expense'], 2) : '']);
+                fputcsv($file, ['Total Operating Expenses', $hasActivity ? '-' . number_format($operatingExpenses, 2) : '']);
                 fputcsv($file, ['NET OPERATING PROFIT BEFORE TAX', $hasActivity ? number_format($netBeforeTax, 2) : '']);
                 fputcsv($file, ['Less: Sales Tax Collected / Liability', $hasActivity ? '-' . number_format($taxCollected, 2) : '']);
                 fputcsv($file, ['NET PROFIT AFTER TAX (RETAINED)', $hasActivity ? number_format($netAfterTax, 2) : '']);
             } elseif ($reportType === 'balance_sheet_report' || $reportType === 'balance_sheet') {
-                $totalSalesCashPaid = (float) Sale::sum('amount_paid');
-                $totalExpensesOutflow = (float) Expense::sum('amount');
-                $totalVendorPOPaid = (float) PurchaseOrder::sum('amount_paid');
-                $cashOnHand = max(0, $totalSalesCashPaid - $totalExpensesOutflow - $totalVendorPOPaid);
-
-                $customerDebts = (float) Sale::where(function($q) {
-                        $q->where('payment_status', 'unpaid')->orWhere('payment_method', 'debt');
-                    })->selectRaw('SUM(total - amount_paid) as tot_debt')->value('tot_debt') ?: 0.00;
-
-                $invValuation = (float) Product::selectRaw('SUM(quantity * cost) as tot_cost')->value('tot_cost') ?: 0.00;
-                $totalAssets = $cashOnHand + $customerDebts + $invValuation;
-
-                $supplierPayable = (float) PurchaseOrder::selectRaw('SUM(total_cost - amount_paid) as tot_ap')->value('tot_ap') ?: 0.00;
-                $taxPayable = (float) Sale::sum('tax');
-                $totalLiabilities = $supplierPayable + $taxPayable;
-                $ownersEquity = $totalAssets - $totalLiabilities;
+                $bs = FinancialAccounting::balanceSheet($tenantId);
 
                 fputcsv($file, ['Corporate Balance Sheet Statement']);
                 fputcsv($file, ['Generated At', date('Y-m-d H:i:s')]);
                 fputcsv($file, []);
                 fputcsv($file, ['CURRENT ASSETS', 'AMOUNT']);
-                fputcsv($file, ['Cash & Cash Equivalents', number_format($cashOnHand, 2)]);
-                fputcsv($file, ['Customer Accounts Receivable (Debts)', number_format($customerDebts, 2)]);
-                fputcsv($file, ['Inventory Asset Valuation (Warehouse)', number_format($invValuation, 2)]);
-                fputcsv($file, ['TOTAL CURRENT ASSETS', number_format($totalAssets, 2)]);
+                fputcsv($file, ['Cash & Cash Equivalents', number_format($bs['cash_on_hand'], 2)]);
+                fputcsv($file, ['Customer Accounts Receivable (Debts)', number_format($bs['customer_debts_receivable'], 2)]);
+                fputcsv($file, ['Inventory Asset Valuation (Warehouse)', number_format($bs['inventory_valuation_cost'], 2)]);
+                fputcsv($file, ['TOTAL CURRENT ASSETS', number_format($bs['total_current_assets'], 2)]);
                 fputcsv($file, []);
                 fputcsv($file, ['LIABILITIES & OWNER EQUITY', 'AMOUNT']);
-                fputcsv($file, ['Accounts Payable (Supplier POs)', number_format($supplierPayable, 2)]);
-                fputcsv($file, ['Sales Tax Payable (Government Liability)', number_format($taxPayable, 2)]);
-                fputcsv($file, ['Total Liabilities', number_format($totalLiabilities, 2)]);
-                fputcsv($file, ['Owner Equity & Retained Capital', number_format($ownersEquity, 2)]);
-                fputcsv($file, ['TOTAL LIABILITIES & EQUITY', number_format($totalAssets, 2)]);
+                fputcsv($file, ['Accounts Payable (Supplier POs)', number_format($bs['accounts_payable_suppliers'], 2)]);
+                fputcsv($file, ['Sales Tax Payable (Government Liability)', number_format($bs['tax_payable_government'], 2)]);
+                fputcsv($file, ['Salaries & Wages Payable (Unpaid Payroll Runs)', number_format($bs['salaries_payable'], 2)]);
+                fputcsv($file, ['Payroll Statutory Payables (PAYE / NSSF / SHIF / AHL)', number_format($bs['payroll_statutory_payable'], 2)]);
+                fputcsv($file, ['Total Liabilities', number_format($bs['total_current_liabilities'], 2)]);
+                fputcsv($file, ['Owner Equity & Retained Capital', number_format($bs['owners_equity'], 2)]);
+                fputcsv($file, ['TOTAL LIABILITIES & EQUITY', number_format($bs['total_liabilities_and_equity'], 2)]);
             }
 
             fclose($file);

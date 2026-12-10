@@ -253,6 +253,8 @@ Route::middleware(['auth', CheckSubscription::class])->group(function () {
     Route::post('/payroll/runs/{run}/items/{item}', [PayrollController::class, 'updateRunItem'])->name('payroll.runs.items.update');
     Route::post('/payroll/runs/{run}/approve', [PayrollController::class, 'approveRun'])->name('payroll.runs.approve');
     Route::post('/payroll/runs/{run}/journal', [PayrollController::class, 'postJournal'])->name('payroll.runs.journal');
+    Route::post('/payroll/runs/{run}/mark-paid', [PayrollController::class, 'markPaid'])->name('payroll.runs.mark_paid');
+    Route::post('/payroll/runs/{run}/mark-statutory-paid', [PayrollController::class, 'markStatutoryPaid'])->name('payroll.runs.mark_statutory_paid');
     Route::get('/payroll/runs/{run}/export-journal', [PayrollController::class, 'exportJournalCsv'])->name('payroll.runs.export_journal');
     Route::get('/payroll/runs/{run}/export-tax', [PayrollController::class, 'exportTaxCsv'])->name('payroll.runs.export_tax');
     Route::get('/payroll/runs/{run}/export-payroll', [PayrollController::class, 'exportPayrollCsv'])->name('payroll.runs.export_payroll');
