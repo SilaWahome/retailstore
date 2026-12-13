@@ -18,7 +18,7 @@ return new class extends Migration
                 $table->date('advance_date');
                 $table->string('payment_method', 40)->default('cash');
                 $table->string('reference', 120)->nullable();
-                $table->string('reason', 255);
+                $table->string('reason', 255)->nullable();
                 $table->string('status', 20)->default('pending'); // pending, recovered, cancelled
                 $table->unsignedBigInteger('payroll_run_id')->nullable()->index();
                 $table->timestamp('recovered_at')->nullable();

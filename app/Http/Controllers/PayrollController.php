@@ -264,7 +264,7 @@ class PayrollController extends Controller
             'advance_date' => $data['advance_date'],
             'payment_method' => $data['payment_method'],
             'reference' => $data['reference'] ?? null,
-            'reason' => $data['reason'] ?? null,
+            'reason' => $data['reason'] ?? '',
             'status' => 'pending',
             'issued_by' => $user->id,
         ]);

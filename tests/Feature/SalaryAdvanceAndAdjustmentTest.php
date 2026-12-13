@@ -205,6 +205,20 @@ class SalaryAdvanceAndAdjustmentTest extends TestCase
 
         $this->assertSame('cancelled', $cancelledAdv->fresh()->status);
 
+        // Issue & cancel an advance with no reason provided (null/omitted)
+        $this->actingAs($admin)->post(route('payroll.advances.store'), [
+            'user_id' => $staff->id,
+            'branch_id' => $branch->id,
+            'amount' => 25000,
+            'advance_date' => now()->toDateString(),
+            'payment_method' => 'cash',
+            'reference' => 'ADV-NO-REASON',
+        ])->assertRedirect(route('payroll.index', ['tab' => 'advances']));
+
+        $noReasonAdv = SalaryAdvance::where('reference', 'ADV-NO-REASON')->firstOrFail();
+        $this->actingAs($admin)->post(route('payroll.advances.cancel', $noReasonAdv))
+            ->assertRedirect(route('payroll.index', ['tab' => 'advances']));
+
         // Creating a pay run auto-pulls only the pending 150,000 advance
         $this->actingAs($admin)->post(route('payroll.runs.store'), [
             'period_start' => now()->startOfMonth()->toDateString(),
