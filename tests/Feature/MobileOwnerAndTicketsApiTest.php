@@ -57,6 +57,14 @@ class MobileOwnerAndTicketsApiTest extends TestCase
             'password' => 'secret123',
         ]);
 
+        $manager = User::factory()->create([
+            'tenant_id' => $tenant->id,
+            'branch_id' => $branch->id,
+            'role' => 'manager',
+            'name' => 'Operations Manager',
+            'password' => 'secret123',
+        ]);
+
         EmployeePayrollProfile::create([
             'tenant_id' => $tenant->id,
             'user_id' => $waitress->id,
@@ -130,7 +138,14 @@ class MobileOwnerAndTicketsApiTest extends TestCase
         $waitressLogin->assertJsonCount(1, 'attendance_logs');
         $this->assertNull($waitressLogin->json('owner_summary'));
 
-        // 2. Hotel Owner login sees full owner_summary (sales, expenses, staff logs, balance sheet)
+        // 2. Manager is NOT the owner and must NOT see owner_summary
+        $managerLogin = $this->postJson('/api/mobile/login', [
+            'email' => $manager->email,
+            'password' => 'secret123',
+        ])->assertOk();
+        $this->assertNull($managerLogin->json('owner_summary'));
+
+        // 3. Hotel Owner (admin) login sees full owner_summary (sales, expenses, staff logs, balance sheet)
         $ownerLogin = $this->postJson('/api/mobile/login', [
             'email' => $owner->email,
             'password' => 'secret123',

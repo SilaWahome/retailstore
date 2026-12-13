@@ -383,7 +383,7 @@ class MobileAttendanceApiController extends Controller
         }
 
         $ownerSummary = null;
-        if ($tenantId && in_array($user->role, ['superadmin', 'admin', 'manager', 'accountant'], true)) {
+        if ($tenantId && in_array($user->role, ['superadmin', 'admin'], true)) {
             $activeSalesBase = Sale::withoutGlobalScopes()
                 ->where('tenant_id', $tenantId)
                 ->whereNull('deleted_at')
