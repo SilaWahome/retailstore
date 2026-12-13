@@ -662,7 +662,7 @@
         <div id="payroll_report" class="report-pane" style="display: none;">
             <div style="border-bottom: 1px solid var(--card-border); padding-bottom: 0.75rem; margin-bottom: 1rem;">
                 <h2 style="font-size: 1.25rem; font-weight: 700; color: var(--text-main);">Staff Payroll & Commission Report</h2>
-                <p style="color: var(--text-muted); font-size: 0.85rem; margin-top: 0.25rem;">Base salaries, 2% sales commissions, tardiness penalty deductions, and net payouts.</p>
+                <p style="color: var(--text-muted); font-size: 0.85rem; margin-top: 0.25rem;">Base salaries, configured sales commissions (default 0%), tardiness penalty deductions, and net payouts.</p>
             </div>
             <div class="custom-table-container">
                 <table class="custom-table" style="font-size: 0.85rem;">
@@ -672,7 +672,7 @@
                             <th>Role</th>
                             <th>Base Salary</th>
                             <th>Sales Volume</th>
-                            <th>Commission (2%)</th>
+                            <th>Commission</th>
                             <th>Late Deductions</th>
                             <th>Net Payout</th>
                         </tr>
@@ -684,7 +684,7 @@
                                 <td><span class="badge badge-received">{{ strtoupper($pay->role) }}</span></td>
                                 <td>{{ $baseCurrency->symbol }}{{ number_format($pay->base_salary, 2) }}</td>
                                 <td>{{ $baseCurrency->symbol }}{{ number_format($pay->sales_volume, 2) }} ({{ $pay->sales_count }} sales)</td>
-                                <td style="color: var(--accent-emerald); font-weight: 600;">+{{ $baseCurrency->symbol }}{{ number_format($pay->commission, 2) }} <span style="font-size: 0.72rem; opacity: 0.8;">({{ number_format($pay->commission_rate ?? 2, 1) }}%)</span></td>
+                                <td style="color: var(--accent-emerald); font-weight: 600;">+{{ $baseCurrency->symbol }}{{ number_format($pay->commission, 2) }} <span style="font-size: 0.72rem; opacity: 0.8;">({{ number_format($pay->commission_rate ?? 0, 1) }}%)</span></td>
                                 <td style="color: #fca5a5;">-{{ $baseCurrency->symbol }}{{ number_format($pay->deductions, 2) }} ({{ $pay->late_count }} late)</td>
                                 <td style="font-weight: 800; color: var(--primary-hover); font-size: 0.95rem;">{{ $baseCurrency->symbol }}{{ number_format($pay->net_salary, 2) }}</td>
                             </tr>
@@ -908,6 +908,10 @@
                     <div class="p-and-l-row">
                         <span>Warehouse Inventory Asset Valuation</span>
                         <strong style="color: var(--text-main);">{{ $baseCurrency->symbol }}{{ number_format($formalBalanceSheet['inventory_valuation_cost'], 2) }}</strong>
+                    </div>
+                    <div class="p-and-l-row">
+                        <span>Staff Salary Advances Receivable</span>
+                        <strong style="color: var(--accent-amber);">{{ $baseCurrency->symbol }}{{ number_format($formalBalanceSheet['salary_advances_receivable'] ?? 0, 2) }}</strong>
                     </div>
 
                     <div class="p-and-l-row" style="border-top: 2px solid var(--card-border); margin-top: 1rem; padding-top: 1rem; font-size: 1.1rem; background: rgba(16, 185, 129, 0.05);">

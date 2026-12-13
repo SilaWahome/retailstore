@@ -6,6 +6,7 @@ use App\Models\Expense;
 use App\Models\PayrollRun;
 use App\Models\Product;
 use App\Models\PurchaseOrder;
+use App\Models\SalaryAdvance;
 use App\Models\Sale;
 use Carbon\Carbon;
 
@@ -193,6 +194,7 @@ class FinancialAccounting
      *     cash_on_hand: float,
      *     customer_debts_receivable: float,
      *     inventory_valuation_cost: float,
+     *     salary_advances_receivable: float,
      *     total_current_assets: float,
      *     accounts_payable_suppliers: float,
      *     tax_payable_government: float,
@@ -210,6 +212,7 @@ class FinancialAccounting
                 'cash_on_hand' => 0.0,
                 'customer_debts_receivable' => 0.0,
                 'inventory_valuation_cost' => 0.0,
+                'salary_advances_receivable' => 0.0,
                 'total_current_assets' => 0.0,
                 'accounts_payable_suppliers' => 0.0,
                 'tax_payable_government' => 0.0,
@@ -234,8 +237,18 @@ class FinancialAccounting
         $pay = self::payrollTotals($tenantId);
         $effectiveSalaryCashOutflow = max($exp['manual_salary'], $pay['paid_cash_total']);
 
+        $totalAdvancesIssued = round((float) SalaryAdvance::withoutGlobalScopes()
+            ->where('tenant_id', $tenantId)
+            ->whereIn('status', ['pending', 'recovered'])
+            ->sum('amount'), 2);
+
+        $salaryAdvancesReceivable = round((float) SalaryAdvance::withoutGlobalScopes()
+            ->where('tenant_id', $tenantId)
+            ->where('status', 'pending')
+            ->sum('amount'), 2);
+
         $cashOnHand = max(0.0, round(
-            $totalSalesCashPaid - $exp['non_salary'] - $effectiveSalaryCashOutflow - $totalVendorPOPaid,
+            $totalSalesCashPaid - $exp['non_salary'] - $effectiveSalaryCashOutflow - $totalVendorPOPaid - $totalAdvancesIssued,
             2
         ));
 
@@ -253,7 +266,7 @@ class FinancialAccounting
             ->selectRaw('SUM(quantity * cost) as tot_cost')
             ->value('tot_cost') ?: 0.0), 2);
 
-        $totalCurrentAssets = round($cashOnHand + $customerDebtsReceivable + $inventoryValuationCost, 2);
+        $totalCurrentAssets = round($cashOnHand + $customerDebtsReceivable + $inventoryValuationCost + $salaryAdvancesReceivable, 2);
 
         $accountsPayableSuppliers = round((float) (PurchaseOrder::withoutGlobalScopes()
             ->where('tenant_id', $tenantId)
@@ -280,6 +293,7 @@ class FinancialAccounting
             'cash_on_hand' => $cashOnHand,
             'customer_debts_receivable' => $customerDebtsReceivable,
             'inventory_valuation_cost' => $inventoryValuationCost,
+            'salary_advances_receivable' => $salaryAdvancesReceivable,
             'total_current_assets' => $totalCurrentAssets,
             'accounts_payable_suppliers' => $accountsPayableSuppliers,
             'tax_payable_government' => $taxPayableGovernment,

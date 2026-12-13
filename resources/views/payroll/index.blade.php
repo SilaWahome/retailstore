@@ -28,6 +28,7 @@
 <div style="display: flex; gap: 0.5rem; flex-wrap: wrap; margin-bottom: 1.5rem;">
     <button type="button" class="btn-secondary payroll-tab-btn" data-tab="runs" style="cursor: pointer; font-weight: 700;">Pay Runs ({{ $runs->count() }})</button>
     <button type="button" class="btn-secondary payroll-tab-btn" data-tab="profiles" style="cursor: pointer; font-weight: 700;">Employee Pay Profiles ({{ $profiles->count() }})</button>
+    <button type="button" class="btn-secondary payroll-tab-btn" data-tab="advances" style="cursor: pointer; font-weight: 700;">Salary Advances ({{ $advances->where('status', 'pending')->count() }} Pending)</button>
     <button type="button" class="btn-secondary payroll-tab-btn" data-tab="policy" style="cursor: pointer; font-weight: 700;">Policy &amp; Tax Rules</button>
     <button type="button" class="btn-secondary payroll-tab-btn" data-tab="journals" style="cursor: pointer; font-weight: 700;">Journal Ledger &amp; Audit Log</button>
 </div>
@@ -249,7 +250,7 @@
                 <h2 style="font-size: 1.15rem; font-weight: 700;">Setup / Update Employee Pay Profile</h2>
                 <p style="color: var(--text-muted); font-size: 0.84rem; margin-top: 0.2rem;">Configure pay structure (salaried, hourly, commission, hybrid) and disbursement method.</p>
             </div>
-            <form action="{{ route('payroll.profiles.store') }}" method="POST"
+            <form id="payroll-profile-form" action="{{ route('payroll.profiles.store') }}" method="POST"
                   data-confirm-title="Save Employee Pay Profile?"
                   data-confirm="Save this employee's salary structure and payment details?"
                   data-confirm-ok="Okay, Save"
@@ -358,6 +359,10 @@
                         <small style="color: var(--text-muted); font-size: 0.7rem;">Subtracted after tax (e.g. loan advance).</small>
                     </div>
                 </div>
+                <div class="form-group" style="margin: 0;">
+                    <label class="form-label" for="prof_adjustment_reason" style="font-size: 0.78rem;">Salary Adjustment Reason (Optional)</label>
+                    <input class="form-input" type="text" id="prof_adjustment_reason" name="salary_adjustment_reason" placeholder="e.g. Annual increment, promotion, or role change (logged in audit)">
+                </div>
                 <label style="font-size: 0.84rem; display: inline-flex; gap: 0.45rem; align-items: center;">
                     <input type="checkbox" name="is_active" value="1" checked> Active on Payroll Runs
                 </label>
@@ -379,6 +384,9 @@
                             <th>Base / Rate</th>
                             <th>Method</th>
                             <th>Leave Bal</th>
+                            @if($canConfigureOrApprove)
+                            <th>Action</th>
+                            @endif
                         </tr>
                     </thead>
                     <tbody>
@@ -395,10 +403,162 @@
                                     <span style="color: var(--text-muted);">{{ $prof->paymentDestinationLabel() ?: '-' }}</span>
                                 </td>
                                 <td>{{ number_format($prof->leave_balance_days, 1) }} / {{ number_format($prof->annual_leave_days, 0) }}d</td>
+                                @if($canConfigureOrApprove)
+                                <td>
+                                    <button type="button"
+                                            class="btn-secondary"
+                                            style="padding: 0.25rem 0.55rem; font-size: 0.76rem; cursor: pointer;"
+                                            onclick='fillPayrollProfileForm(@json($prof))'>
+                                        Edit / Adjust
+                                    </button>
+                                </td>
+                                @endif
                             </tr>
                         @empty
                             <tr>
-                                <td colspan="5" style="text-align: center; color: var(--text-muted); padding: 1.5rem;">No employee payroll profiles configured yet.</td>
+                                <td colspan="{{ $canConfigureOrApprove ? 6 : 5 }}" style="text-align: center; color: var(--text-muted); padding: 1.5rem;">No employee payroll profiles configured yet.</td>
+                            </tr>
+                        @endforelse
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+</div>
+
+{{-- TAB 2B: SALARY ADVANCES --}}
+<div id="tab-advances" class="payroll-tab-pane" style="display: none;">
+    <div class="grid-2" style="align-items: start;">
+        @if($canConfigureOrApprove)
+        <div class="glass-panel">
+            <div class="panel-body" style="border-bottom: 1px solid var(--card-border);">
+                <h2 style="font-size: 1.15rem; font-weight: 700;">Issue &amp; Document Salary Advance</h2>
+                <p style="color: var(--text-muted); font-size: 0.84rem; margin-top: 0.2rem;">
+                    Records an advance paid to staff, updates Cash on Hand &amp; Staff Advances Receivable on the Balance Sheet, and auto-deducts it in the next pay run.
+                </p>
+            </div>
+            <form action="{{ route('payroll.advances.store') }}" method="POST"
+                  data-confirm-title="Record Salary Advance?"
+                  data-confirm="Confirm issuing and documenting this salary advance? It will reduce Cash on Hand and be recovered in the next payroll run."
+                  data-confirm-ok="Okay, Record Advance"
+                  data-confirm-tone="primary"
+                  class="panel-body" style="display: flex; flex-direction: column; gap: 0.85rem;">
+                @csrf
+                <div class="grid-2">
+                    <div class="form-group" style="margin: 0;">
+                        <label class="form-label" for="adv_user_id">Staff Member *</label>
+                        <select class="form-input" id="adv_user_id" name="user_id" required>
+                            <option value="">-- Select Staff --</option>
+                            @foreach($staffUsers as $staff)
+                                <option value="{{ $staff->id }}">{{ $staff->name }} ({{ strtoupper($staff->role) }})</option>
+                            @endforeach
+                        </select>
+                    </div>
+                    <div class="form-group" style="margin: 0;">
+                        <label class="form-label" for="adv_branch_id">Branch</label>
+                        <select class="form-input" id="adv_branch_id" name="branch_id">
+                            <option value="">Default Branch</option>
+                            @foreach($branches as $b)
+                                <option value="{{ $b->id }}">{{ $b->name }}</option>
+                            @endforeach
+                        </select>
+                    </div>
+                </div>
+                <div class="grid-2">
+                    <div class="form-group" style="margin: 0;">
+                        <label class="form-label" for="adv_amount">Advance Amount *</label>
+                        <input class="form-input" type="number" step="0.01" min="0.01" id="adv_amount" name="amount" required placeholder="0.00">
+                    </div>
+                    <div class="form-group" style="margin: 0;">
+                        <label class="form-label" for="adv_date">Advance Date *</label>
+                        <input class="form-input" type="date" id="adv_date" name="advance_date" required value="{{ now()->toDateString() }}">
+                    </div>
+                </div>
+                <div class="grid-2">
+                    <div class="form-group" style="margin: 0;">
+                        <label class="form-label" for="adv_method">Disbursement Method *</label>
+                        <select class="form-input" id="adv_method" name="payment_method" required>
+                            <option value="cash">Cash</option>
+                            <option value="mobile_money">Mobile Money</option>
+                            <option value="bank_transfer">Bank Transfer</option>
+                            <option value="cheque">Cheque</option>
+                        </select>
+                    </div>
+                    <div class="form-group" style="margin: 0;">
+                        <label class="form-label" for="adv_reference">Voucher / Txn Reference</label>
+                        <input class="form-input" type="text" id="adv_reference" name="reference" placeholder="Receipt #, MoMo ID, or Cheque #">
+                    </div>
+                </div>
+                <div class="form-group" style="margin: 0;">
+                    <label class="form-label" for="adv_reason">Reason / Documentation Notes</label>
+                    <input class="form-input" type="text" id="adv_reason" name="reason" placeholder="e.g. Medical emergency, school fees, mid-month draw">
+                </div>
+                <button type="submit" class="btn-primary" style="width: auto; align-self: flex-start;">Record Salary Advance</button>
+            </form>
+        </div>
+        @endif
+
+        <div class="glass-panel" style="overflow: hidden;">
+            <div class="panel-body" style="border-bottom: 1px solid var(--card-border);">
+                <h2 style="font-size: 1.15rem; font-weight: 700;">Salary Advances Ledger</h2>
+            </div>
+            <div class="custom-table-container" style="overflow-x: auto;">
+                <table class="custom-table">
+                    <thead>
+                        <tr>
+                            <th>Date</th>
+                            <th>Employee</th>
+                            <th>Method &amp; Ref</th>
+                            <th>Reason</th>
+                            <th>Amount</th>
+                            <th>Status</th>
+                            @if($canConfigureOrApprove)
+                            <th>Action</th>
+                            @endif
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @forelse($advances as $adv)
+                            <tr>
+                                <td>{{ $adv->advance_date?->format('Y-m-d') }}</td>
+                                <td style="font-weight: 700;">{{ $adv->user?->name ?? 'Staff #' . $adv->user_id }}</td>
+                                <td style="font-size: 0.8rem;">
+                                    <strong>{{ strtoupper(str_replace('_', ' ', $adv->payment_method)) }}</strong>
+                                    @if($adv->reference)
+                                        <br><span style="color: var(--text-muted);">{{ $adv->reference }}</span>
+                                    @endif
+                                </td>
+                                <td style="font-size: 0.8rem; color: var(--text-muted);">{{ $adv->reason ?: '-' }}</td>
+                                <td style="font-weight: 700;">{{ number_format($adv->amount, 2) }}</td>
+                                <td>
+                                    @if($adv->status === 'recovered')
+                                        <span class="badge badge-received">RECOVERED {{ $adv->payrollRun ? '(' . $adv->payrollRun->run_number . ')' : '' }}</span>
+                                    @elseif($adv->status === 'cancelled')
+                                        <span class="badge badge-cancelled">CANCELLED</span>
+                                    @else
+                                        <span class="badge" style="background: rgba(245, 158, 11, 0.16); color: var(--accent-amber);">PENDING RECOVERY</span>
+                                    @endif
+                                </td>
+                                @if($canConfigureOrApprove)
+                                <td>
+                                    @if($adv->status === 'pending')
+                                        <form action="{{ route('payroll.advances.cancel', $adv) }}" method="POST" style="display: inline;"
+                                              data-confirm-title="Cancel Salary Advance?"
+                                              data-confirm="Cancel this pending salary advance? It will no longer be deducted from the next pay run."
+                                              data-confirm-ok="Cancel Advance"
+                                              data-confirm-tone="danger">
+                                            @csrf
+                                            <button type="submit" class="btn-secondary" style="padding: 0.25rem 0.5rem; font-size: 0.74rem; color: #fca5a5; cursor: pointer;">Cancel</button>
+                                        </form>
+                                    @else
+                                        <span style="color: var(--text-muted); font-size: 0.78rem;">-</span>
+                                    @endif
+                                </td>
+                                @endif
+                            </tr>
+                        @empty
+                            <tr>
+                                <td colspan="{{ $canConfigureOrApprove ? 7 : 6 }}" style="text-align: center; color: var(--text-muted); padding: 1.5rem;">No salary advances recorded yet.</td>
                             </tr>
                         @endforelse
                     </tbody>
@@ -652,6 +812,39 @@ document.addEventListener('DOMContentLoaded', () => {
     btns.forEach(b => b.addEventListener('click', () => activate(b.dataset.tab)));
     window.activatePayrollTab = activate;
     activate(@json($activeTab));
+
+    window.fillPayrollProfileForm = (prof) => {
+        const form = document.getElementById('payroll-profile-form');
+        if (!form || !prof) return;
+        const setVal = (name, val) => {
+            const el = form.querySelector(`[name="${name}"]`);
+            if (!el) return;
+            if (el.type === 'checkbox') {
+                el.checked = Boolean(val);
+            } else {
+                el.value = val ?? '';
+            }
+        };
+        setVal('user_id', prof.user_id);
+        setVal('branch_id', prof.branch_id ?? '');
+        setVal('pay_type', prof.pay_type || 'salaried');
+        setVal('base_salary', prof.base_salary ?? 0);
+        setVal('hourly_rate', prof.hourly_rate ?? 0);
+        setVal('commission_rate_percent', prof.commission_rate_percent ?? 0);
+        setVal('payment_method', prof.payment_method || 'mobile_money');
+        setVal('mobile_money_provider', prof.mobile_money_provider ?? '');
+        setVal('mobile_money_number', prof.mobile_money_number ?? '');
+        setVal('bank_name', prof.bank_name ?? '');
+        setVal('bank_account_number', prof.bank_account_number ?? '');
+        setVal('tax_id', prof.tax_id ?? '');
+        setVal('annual_leave_days', prof.annual_leave_days ?? 21);
+        setVal('leave_balance_days', prof.leave_balance_days ?? 21);
+        setVal('default_pretax_deduction', prof.default_pretax_deduction ?? 0);
+        setVal('default_posttax_deduction', prof.default_posttax_deduction ?? 0);
+        setVal('is_active', prof.is_active !== false);
+        setVal('salary_adjustment_reason', '');
+        form.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    };
 });
 </script>
 @endsection

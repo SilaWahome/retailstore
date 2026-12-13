@@ -10,6 +10,7 @@ use App\Models\PayrollJournalEntry;
 use App\Models\PayrollPolicy;
 use App\Models\PayrollRun;
 use App\Models\PayrollRunItem;
+use App\Models\SalaryAdvance;
 use App\Models\Sale;
 use App\Models\User;
 use App\Services\PayrollCalculatorService;
@@ -60,6 +61,12 @@ class PayrollController extends Controller
             ->limit(40)
             ->get();
 
+        $advances = SalaryAdvance::where('tenant_id', $tenantId)
+            ->with(['user', 'branch', 'payrollRun', 'issuedByUser'])
+            ->orderByDesc('advance_date')
+            ->orderByDesc('id')
+            ->get();
+
         $canConfigureOrApprove = $this->canApproveOrConfigure($user);
         $jurisdiction = PayrollJurisdiction::get($policy->country_code);
 
@@ -70,6 +77,7 @@ class PayrollController extends Controller
             'staffUsers',
             'profiles',
             'runs',
+            'advances',
             'recentJournals',
             'auditLogs',
             'canConfigureOrApprove'
@@ -182,7 +190,12 @@ class PayrollController extends Controller
             'default_pretax_deduction' => 'required|numeric|min:0',
             'default_posttax_deduction' => 'required|numeric|min:0',
             'is_active' => 'nullable|boolean',
+            'salary_adjustment_reason' => 'nullable|string|max:255',
         ]);
+
+        $previousProfile = EmployeePayrollProfile::where('tenant_id', $tenantId)
+            ->where('user_id', $data['user_id'])
+            ->first();
 
         $profile = EmployeePayrollProfile::updateOrCreate(
             ['tenant_id' => $tenantId, 'user_id' => $data['user_id']],
@@ -210,10 +223,86 @@ class PayrollController extends Controller
             'target_user_id' => $profile->user_id,
             'pay_type' => $profile->pay_type,
             'payment_method' => $profile->payment_method,
+            'previous_base_salary' => $previousProfile ? (float) $previousProfile->base_salary : null,
+            'new_base_salary' => (float) $profile->base_salary,
+            'previous_hourly_rate' => $previousProfile ? (float) $previousProfile->hourly_rate : null,
+            'new_hourly_rate' => (float) $profile->hourly_rate,
+            'salary_adjustment_reason' => $data['salary_adjustment_reason'] ?? null,
         ], $request);
 
         return redirect()->route('payroll.index', ['tab' => 'profiles'])
             ->with('success', 'Employee payroll profile saved.');
+    }
+
+    public function storeAdvance(Request $request)
+    {
+        $user = auth()->user();
+        $this->authorizeApproveOrConfigure($user);
+        $tenantId = $user->tenant_id;
+
+        $data = $request->validate([
+            'user_id' => [
+                'required',
+                Rule::exists('users', 'id')->where(fn ($q) => $q->where('tenant_id', $tenantId)),
+            ],
+            'branch_id' => [
+                'nullable',
+                Rule::exists('branches', 'id')->where(fn ($q) => $q->where('tenant_id', $tenantId)),
+            ],
+            'amount' => 'required|numeric|min:0.01',
+            'advance_date' => 'required|date',
+            'payment_method' => 'required|in:cash,mobile_money,bank_transfer,cheque',
+            'reference' => 'nullable|string|max:100',
+            'reason' => 'nullable|string|max:255',
+        ]);
+
+        $advance = SalaryAdvance::create([
+            'tenant_id' => $tenantId,
+            'user_id' => $data['user_id'],
+            'branch_id' => $data['branch_id'] ?? null,
+            'amount' => round((float) $data['amount'], 2),
+            'advance_date' => $data['advance_date'],
+            'payment_method' => $data['payment_method'],
+            'reference' => $data['reference'] ?? null,
+            'reason' => $data['reason'] ?? null,
+            'status' => 'pending',
+            'issued_by' => $user->id,
+        ]);
+
+        $this->audit($tenantId, null, 'salary_advance_issued', [
+            'advance_id' => $advance->id,
+            'target_user_id' => $advance->user_id,
+            'amount' => (float) $advance->amount,
+            'payment_method' => $advance->payment_method,
+            'reference' => $advance->reference,
+            'reason' => $advance->reason,
+        ], $request);
+
+        return redirect()->route('payroll.index', ['tab' => 'advances'])
+            ->with('success', 'Salary advance recorded and queued for recovery in the next pay run.');
+    }
+
+    public function cancelAdvance(Request $request, SalaryAdvance $advance)
+    {
+        $user = auth()->user();
+        $this->authorizeApproveOrConfigure($user);
+        $this->ensureSameTenant($advance->tenant_id);
+
+        if ($advance->status !== 'pending') {
+            return redirect()->route('payroll.index', ['tab' => 'advances'])
+                ->withErrors(['error' => 'Only pending salary advances can be cancelled.']);
+        }
+
+        $advance->update(['status' => 'cancelled']);
+
+        $this->audit($advance->tenant_id, null, 'salary_advance_cancelled', [
+            'advance_id' => $advance->id,
+            'target_user_id' => $advance->user_id,
+            'amount' => (float) $advance->amount,
+        ], $request);
+
+        return redirect()->route('payroll.index', ['tab' => 'advances'])
+            ->with('success', 'Pending salary advance cancelled.');
     }
 
     public function storeRun(Request $request, PayrollCalculatorService $calculator)
@@ -300,6 +389,11 @@ class PayrollController extends Controller
 
             Attendance::autoCloseOpenShifts((int) $tenantId);
 
+            $pendingAdvancesByUser = SalaryAdvance::where('tenant_id', $tenantId)
+                ->where('status', 'pending')
+                ->get()
+                ->groupBy('user_id');
+
             foreach ($profiles as $profile) {
                 $emp = $profile->user;
                 if (!$emp) {
@@ -340,6 +434,8 @@ class PayrollController extends Controller
 
                 $priorStats = $this->priorYtdAndPreviousItem($tenantId, $emp->id, $payDate->year, $run->id);
 
+                $pendingAdvanceTotal = round((float) ($pendingAdvancesByUser->get($emp->id)?->sum('amount') ?? 0), 2);
+
                 $item = new PayrollRunItem([
                     'tenant_id' => $tenantId,
                     'payroll_run_id' => $run->id,
@@ -366,7 +462,7 @@ class PayrollController extends Controller
                     'attendance_irregularity_deduction' => 0,
                     'early_checkout_deduction' => 0,
                     'task_penalties' => 0,
-                    'salary_advances' => 0,
+                    'salary_advances' => $pendingAdvanceTotal,
                     'statutory_breakdown' => [
                         'attendance' => [
                             'attendances_count' => $attRecords->count(),
@@ -437,7 +533,15 @@ class PayrollController extends Controller
             'early_checkout_deduction' => 'nullable|numeric|min:0',
             'task_penalties' => 'nullable|numeric|min:0',
             'salary_advances' => 'nullable|numeric|min:0',
+            'base_salary' => 'nullable|numeric|min:0',
         ]);
+
+        if (array_key_exists('base_salary', $data) && $data['base_salary'] !== null) {
+            $snapshot = $item->profile_snapshot ?? [];
+            $snapshot['base_salary'] = round((float) $data['base_salary'], 2);
+            $item->profile_snapshot = $snapshot;
+        }
+        unset($data['base_salary']);
 
         foreach ([
             'taxable_allowances',
@@ -555,11 +659,31 @@ class PayrollController extends Controller
                 ->with('success', "Pay run {$run->run_number} is already locked.");
         }
 
-        $run->update([
-            'status' => 'approved',
-            'approved_by' => $user->id,
-            'approved_at' => now(),
-        ]);
+        DB::transaction(function () use ($run, $user) {
+            $run->update([
+                'status' => 'approved',
+                'approved_by' => $user->id,
+                'approved_at' => now(),
+            ]);
+
+            $recoveredUserIds = $run->items()
+                ->where('salary_advances', '>', 0)
+                ->pluck('user_id')
+                ->filter()
+                ->values();
+
+            if ($recoveredUserIds->isNotEmpty()) {
+                SalaryAdvance::where('tenant_id', $run->tenant_id)
+                    ->whereIn('user_id', $recoveredUserIds)
+                    ->where('status', 'pending')
+                    ->where('created_at', '<=', $run->created_at ?? now())
+                    ->update([
+                        'status' => 'recovered',
+                        'payroll_run_id' => $run->id,
+                        'recovered_at' => now(),
+                    ]);
+            }
+        });
 
         $this->audit($run->tenant_id, $run->id, 'run_approved_and_locked', [
             'run_number' => $run->run_number,

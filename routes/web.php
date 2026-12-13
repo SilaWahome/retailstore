@@ -247,6 +247,8 @@ Route::middleware(['auth', CheckSubscription::class])->group(function () {
     Route::get('/payroll', [PayrollController::class, 'index'])->name('payroll.index');
     Route::post('/payroll/policy', [PayrollController::class, 'updatePolicy'])->name('payroll.policy.update');
     Route::post('/payroll/profiles', [PayrollController::class, 'storeProfile'])->name('payroll.profiles.store');
+    Route::post('/payroll/advances', [PayrollController::class, 'storeAdvance'])->name('payroll.advances.store');
+    Route::post('/payroll/advances/{advance}/cancel', [PayrollController::class, 'cancelAdvance'])->name('payroll.advances.cancel');
     Route::post('/payroll/runs', [PayrollController::class, 'storeRun'])->name('payroll.runs.store');
     Route::get('/payroll/runs/{run}', [PayrollController::class, 'showRun'])->name('payroll.runs.show');
     Route::post('/payroll/runs/{run}/rates', [PayrollController::class, 'updateRunRates'])->name('payroll.runs.rates');

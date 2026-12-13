@@ -325,7 +325,7 @@ class ServerAttributionCommissionTest extends TestCase
         $this->assertNotNull($fortunateRow);
         $this->assertSame(1, $fortunateRow->sales_count);
         $this->assertSame(15000.0, (float) $fortunateRow->total_revenue);
-        $this->assertSame(300.0, (float) $fortunateRow->commission_earned);
+        $this->assertSame(0.0, (float) $fortunateRow->commission_earned);
 
         $this->assertNotNull($managerRow);
         $this->assertSame(1, $managerRow->sales_count);
@@ -341,12 +341,12 @@ class ServerAttributionCommissionTest extends TestCase
         $this->assertCount(1, $filteredSales);
         $this->assertSame('Fortunate', $filteredSales->first()->served_by_name);
 
-        // Verify Staff Sales CSV export contains Fortunate and her commission
+        // Verify Staff Sales CSV export contains Fortunate and her default 0% commission
         $csvRes = $this->actingAs($manager)->get(route('reports.export', ['report_type' => 'staff_sales']));
         $csvRes->assertOk();
         $csvBody = $csvRes->streamedContent();
         $this->assertStringContainsString('Fortunate', $csvBody);
         $this->assertStringContainsString('15,000.00', $csvBody);
-        $this->assertStringContainsString('300.00', $csvBody);
+        $this->assertStringContainsString('0.00', $csvBody);
     }
 }

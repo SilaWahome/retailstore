@@ -367,9 +367,9 @@ class MobileAttendanceApiController extends Controller
                 ->where('tenant_id', $tenantId)
                 ->where('user_id', $user->id)
                 ->first();
-            $commRate = ($profile && (float) $profile->commission_rate_percent > 0)
+            $commRate = $profile
                 ? (float) $profile->commission_rate_percent
-                : 2.0;
+                : 0.0;
 
             $ticketsSummary = [
                 'today_count' => $todayCount,

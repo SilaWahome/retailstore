@@ -244,6 +244,10 @@
                                 <form action="{{ route('payroll.runs.items.update', [$run, $item]) }}" method="POST" style="display: grid; grid-template-columns: repeat(3, 82px); gap: 0.35rem; align-items: end;">
                                     @csrf
                                     <div>
+                                        <label style="font-size: 0.68rem;">Base Sal</label>
+                                        <input class="form-input" type="number" step="0.01" min="0" name="base_salary" value="{{ (float) (($item->profile_snapshot ?? [])['base_salary'] ?? 0) }}" style="padding: 0.3rem; font-size: 0.76rem;">
+                                    </div>
+                                    <div>
                                         <label style="font-size: 0.68rem;">Hrs</label>
                                         <input class="form-input" type="number" step="0.5" name="hours_worked" value="{{ $item->hours_worked }}" style="padding: 0.3rem; font-size: 0.76rem;">
                                     </div>

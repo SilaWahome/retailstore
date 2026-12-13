@@ -472,9 +472,9 @@ class DashboardController extends Controller
             $salesTotal = (float) (clone $userSalesQuery)->sum('total');
             $salesCount = (int) (clone $userSalesQuery)->count();
             $profile = $profilesByUserId->get($user->id);
-            $commRate = ($profile && (float) $profile->commission_rate_percent > 0)
+            $commRate = $profile
                 ? (float) $profile->commission_rate_percent
-                : 2.0;
+                : 0.0;
             $commission = round($salesTotal * ($commRate / 100), 2);
 
             $lateQuery = \App\Models\Attendance::where('user_id', $user->id)->where('status', 'late');
@@ -671,6 +671,7 @@ class DashboardController extends Controller
             fputcsv($file, ['Cash on Hand (Sales minus Expenses & Disbursed Payroll)', number_format($bs['cash_on_hand'], 2)]);
             fputcsv($file, ['Customer Accounts Receivable (Debts)', number_format($bs['customer_debts_receivable'], 2)]);
             fputcsv($file, ['Inventory Valuation (Products cost in warehouse)', number_format($bs['inventory_valuation_cost'], 2)]);
+            fputcsv($file, ['Staff Salary Advances Receivable', number_format($bs['salary_advances_receivable'] ?? 0, 2)]);
             fputcsv($file, ['TOTAL ASSETS', number_format($bs['total_current_assets'], 2)]);
             fputcsv($file, []);
 
@@ -1053,6 +1054,7 @@ class DashboardController extends Controller
                 fputcsv($file, ['Cash & Cash Equivalents', number_format($bs['cash_on_hand'], 2)]);
                 fputcsv($file, ['Customer Accounts Receivable (Debts)', number_format($bs['customer_debts_receivable'], 2)]);
                 fputcsv($file, ['Inventory Asset Valuation (Warehouse)', number_format($bs['inventory_valuation_cost'], 2)]);
+                fputcsv($file, ['Staff Salary Advances Receivable', number_format($bs['salary_advances_receivable'] ?? 0, 2)]);
                 fputcsv($file, ['TOTAL CURRENT ASSETS', number_format($bs['total_current_assets'], 2)]);
                 fputcsv($file, []);
                 fputcsv($file, ['LIABILITIES & OWNER EQUITY', 'AMOUNT']);

@@ -288,16 +288,16 @@ class ServerAttribution
                 $displayName = $ownerUser->name;
                 $role = $ownerUser->role;
                 $profile = $profilesByUserId->get($ownerUserId);
-                $commRate = ($profile && (float) $profile->commission_rate_percent > 0)
+                $commRate = $profile
                     ? (float) $profile->commission_rate_percent
-                    : 2.0;
+                    : 0.0;
             } else {
                 $fallbackName = $servedName !== '' ? $servedName : ($sale->user?->name ?? 'Unassigned');
                 $bucketKey = 'name:' . mb_strtolower($fallbackName);
                 $displayName = $fallbackName;
                 $role = 'waitress';
                 $ownerUserId = null;
-                $commRate = 2.0;
+                $commRate = 0.0;
             }
 
             if (!isset($buckets[$bucketKey])) {
