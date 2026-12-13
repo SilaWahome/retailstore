@@ -37,7 +37,8 @@ class FinancialAccounting
             ->where('tenant_id', $tenantId);
 
         if ($start && $end) {
-            $query->whereBetween('expense_date', [$start->toDateString(), $end->toDateString()]);
+            $query->whereDate('expense_date', '>=', $start->toDateString())
+                ->whereDate('expense_date', '<=', $end->toDateString());
         }
 
         if ($branchId !== null && $branchId !== '' && $branchId !== 'all') {

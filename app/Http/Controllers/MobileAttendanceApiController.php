@@ -5,7 +5,13 @@ namespace App\Http\Controllers;
 use App\Models\Attendance;
 use App\Models\AttendanceScanLog;
 use App\Models\Branch;
+use App\Models\Currency;
+use App\Models\EmployeePayrollProfile;
+use App\Models\Expense;
+use App\Models\Sale;
 use App\Models\User;
+use App\Support\FinancialAccounting;
+use App\Support\ServerAttribution;
 use Carbon\Carbon;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Hash;
@@ -284,7 +290,16 @@ class MobileAttendanceApiController extends Controller
 
     private function buildAttendancePayload(User $user): array
     {
-        $today = Carbon::today()->toDateString();
+        $now = Carbon::now();
+        $today = $now->toDateString();
+        $todayStart = $now->copy()->startOfDay();
+        $todayEnd = $now->copy()->endOfDay();
+        $monthStart = $now->copy()->startOfMonth();
+        $monthEnd = $now->copy()->endOfMonth();
+
+        $tenantId = $user->tenant_id ? (int) $user->tenant_id : null;
+        $baseCurrency = $tenantId ? Currency::activeForTenant($tenantId) : null;
+        $currencySymbol = $baseCurrency?->symbol ?: ($baseCurrency?->code ?: 'UGX');
 
         $todayAttendance = Attendance::withoutGlobalScopes()
             ->with('branch')
@@ -295,7 +310,7 @@ class MobileAttendanceApiController extends Controller
         $recentScans = AttendanceScanLog::with('branch')
             ->where('user_id', $user->id)
             ->orderByDesc('created_at')
-            ->limit(10)
+            ->limit(15)
             ->get()
             ->map(fn (AttendanceScanLog $log) => [
                 'id' => $log->id,
@@ -308,6 +323,159 @@ class MobileAttendanceApiController extends Controller
             ])
             ->values()
             ->all();
+
+        $attendanceLogs = Attendance::withoutGlobalScopes()
+            ->with('branch')
+            ->where('user_id', $user->id)
+            ->orderByDesc('date')
+            ->limit(30)
+            ->get()
+            ->map(fn (Attendance $att) => [
+                'id' => $att->id,
+                'date' => $att->date,
+                'branch_name' => $att->branch?->name,
+                'check_in' => $att->check_in,
+                'check_out' => $att->check_out,
+                'hours_worked' => $att->hours_worked !== null ? round((float) $att->hours_worked, 2) : null,
+                'status' => $att->status,
+                'clock_in_method' => $att->clock_in_method,
+            ])
+            ->values()
+            ->all();
+
+        // Personal ticket & commission summary (handles "Served by" attribution)
+        $ticketsSummary = [
+            'today_count' => 0,
+            'today_revenue' => 0.0,
+            'month_count' => 0,
+            'month_revenue' => 0.0,
+            'commission_rate' => 2.0,
+            'month_commission' => 0.0,
+            'currency_symbol' => $currencySymbol,
+        ];
+
+        if ($tenantId) {
+            $todaySalesQ = ServerAttribution::salesQueryForUser($tenantId, $user, $todayStart, $todayEnd);
+            $monthSalesQ = ServerAttribution::salesQueryForUser($tenantId, $user, $monthStart, $monthEnd);
+
+            $todayCount = (int) (clone $todaySalesQ)->count();
+            $todayRevenue = round((float) (clone $todaySalesQ)->sum('total'), 2);
+            $monthCount = (int) (clone $monthSalesQ)->count();
+            $monthRevenue = round((float) (clone $monthSalesQ)->sum('total'), 2);
+
+            $profile = EmployeePayrollProfile::withoutGlobalScopes()
+                ->where('tenant_id', $tenantId)
+                ->where('user_id', $user->id)
+                ->first();
+            $commRate = ($profile && (float) $profile->commission_rate_percent > 0)
+                ? (float) $profile->commission_rate_percent
+                : 2.0;
+
+            $ticketsSummary = [
+                'today_count' => $todayCount,
+                'today_revenue' => $todayRevenue,
+                'month_count' => $monthCount,
+                'month_revenue' => $monthRevenue,
+                'commission_rate' => $commRate,
+                'month_commission' => round($monthRevenue * ($commRate / 100), 2),
+                'currency_symbol' => $currencySymbol,
+            ];
+        }
+
+        $ownerSummary = null;
+        if ($tenantId && in_array($user->role, ['superadmin', 'admin', 'manager', 'accountant'], true)) {
+            $activeSalesBase = Sale::withoutGlobalScopes()
+                ->where('tenant_id', $tenantId)
+                ->whereNull('deleted_at')
+                ->where(function ($q) {
+                    $q->whereNull('payment_status')
+                        ->orWhere('payment_status', '!=', 'cancelled');
+                });
+
+            $dailySalesQ = (clone $activeSalesBase)->whereBetween('created_at', [$todayStart, $todayEnd]);
+            $monthlySalesQ = (clone $activeSalesBase)->whereBetween('created_at', [$monthStart, $monthEnd]);
+
+            $dailyExpCombined = FinancialAccounting::combinedOperatingExpenses($tenantId, $todayStart, $todayEnd);
+            $monthlyExpCombined = FinancialAccounting::combinedOperatingExpenses($tenantId, $monthStart, $monthEnd);
+
+            $recentExpenses = Expense::withoutGlobalScopes()
+                ->where('tenant_id', $tenantId)
+                ->orderByDesc('expense_date')
+                ->orderByDesc('id')
+                ->limit(8)
+                ->get()
+                ->map(fn (Expense $exp) => [
+                    'id' => $exp->id,
+                    'category' => $exp->category,
+                    'description' => $exp->description ?: ucfirst((string) $exp->category),
+                    'amount' => round((float) $exp->amount, 2),
+                    'expense_date' => $exp->expense_date,
+                ])
+                ->values()
+                ->all();
+
+            $todayStaffAttendance = Attendance::withoutGlobalScopes()
+                ->with(['user', 'fingerprintTemplate', 'branch'])
+                ->where('tenant_id', $tenantId)
+                ->where('date', $today)
+                ->orderByDesc('updated_at')
+                ->get()
+                ->map(fn (Attendance $att) => [
+                    'staff_name' => $att->user?->name ?? $att->fingerprintTemplate?->person_name ?? ('Staff #' . $att->user_id),
+                    'branch_name' => $att->branch?->name,
+                    'check_in' => $att->check_in,
+                    'check_out' => $att->check_out,
+                    'hours_worked' => $att->hours_worked !== null ? round((float) $att->hours_worked, 2) : null,
+                    'status' => $att->status,
+                ])
+                ->values()
+                ->all();
+
+            $recentLoginScans = AttendanceScanLog::with(['user', 'branch'])
+                ->where('tenant_id', $tenantId)
+                ->orderByDesc('created_at')
+                ->limit(15)
+                ->get()
+                ->map(fn (AttendanceScanLog $log) => [
+                    'staff_name' => $log->user?->name ?? 'Unknown',
+                    'action' => $log->action,
+                    'branch_name' => $log->branch?->name,
+                    'within_geofence' => $log->within_geofence,
+                    'distance_meters' => $log->distance_meters,
+                    'scanned_at' => $log->created_at?->toDateTimeString(),
+                ])
+                ->values()
+                ->all();
+
+            $staffTicketsMonth = ServerAttribution::staffPerformanceSummary($tenantId, $monthStart, $monthEnd)
+                ->take(10)
+                ->map(fn ($row) => [
+                    'staff_name' => $row->staff_name,
+                    'staff_role' => $row->staff_role,
+                    'tickets_count' => (int) $row->sales_count,
+                    'total_revenue' => round((float) $row->total_revenue, 2),
+                    'commission_earned' => round((float) $row->commission_earned, 2),
+                ])
+                ->values()
+                ->all();
+
+            $bs = FinancialAccounting::balanceSheet($tenantId);
+
+            $ownerSummary = [
+                'currency_symbol' => $currencySymbol,
+                'daily_sales_total' => round((float) (clone $dailySalesQ)->sum('total'), 2),
+                'daily_sales_count' => (int) (clone $dailySalesQ)->count(),
+                'monthly_sales_total' => round((float) (clone $monthlySalesQ)->sum('total'), 2),
+                'monthly_sales_count' => (int) (clone $monthlySalesQ)->count(),
+                'daily_expenses_total' => $dailyExpCombined['total_operating_expenses'],
+                'monthly_expenses_total' => $monthlyExpCombined['total_operating_expenses'],
+                'recent_expenses' => $recentExpenses,
+                'today_staff_attendance' => $todayStaffAttendance,
+                'recent_login_scans' => $recentLoginScans,
+                'staff_tickets_month' => $staffTicketsMonth,
+                'balance_sheet' => $bs,
+            ];
+        }
 
         return [
             'user' => [
@@ -330,6 +498,9 @@ class MobileAttendanceApiController extends Controller
                 'status' => $todayAttendance->status,
             ] : null,
             'recent_scans' => $recentScans,
+            'tickets_summary' => $ticketsSummary,
+            'attendance_logs' => $attendanceLogs,
+            'owner_summary' => $ownerSummary,
         ];
     }
 }
