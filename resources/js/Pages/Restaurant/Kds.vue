@@ -7,7 +7,30 @@
                     <p class="text-sm text-slate-500">Live KOT tickets • Auto-refreshes every 5 seconds</p>
                 </div>
 
-                <div class="flex items-center gap-2">
+                <div class="flex flex-wrap items-center gap-2">
+                    <div class="inline-flex rounded-xl border border-slate-200 bg-white p-0.5">
+                        <button
+                            @click="switchView('active')"
+                            class="px-3 py-1.5 rounded-lg text-xs font-bold transition"
+                            :class="viewMode === 'active' ? 'bg-slate-900 text-white' : 'text-slate-600 hover:bg-slate-100'"
+                        >
+                            Active Queue
+                        </button>
+                        <button
+                            @click="switchView('history')"
+                            class="px-3 py-1.5 rounded-lg text-xs font-bold transition"
+                            :class="viewMode === 'history' ? 'bg-slate-900 text-white' : 'text-slate-600 hover:bg-slate-100'"
+                        >
+                            KOT Audit History
+                        </button>
+                    </div>
+                    <input
+                        v-if="viewMode === 'history'"
+                        v-model="auditDate"
+                        @change="fetchTickets()"
+                        type="date"
+                        class="px-3 py-1.5 rounded-xl border border-slate-200 bg-white text-xs font-semibold text-slate-700"
+                    />
                     <button
                         v-for="st in ['all', 'kitchen', 'bar', 'pastry']"
                         :key="st"
@@ -21,7 +44,7 @@
             </div>
 
             <div v-if="filteredTickets.length === 0" class="bg-white rounded-2xl border border-dashed border-slate-300 p-16 text-center">
-                <p class="text-slate-500 font-semibold">No active kitchen tickets right now.</p>
+                <p class="text-slate-500 font-semibold">{{ viewMode === 'history' ? 'No KOT tickets found for this audit period.' : 'No active kitchen tickets right now.' }}</p>
             </div>
 
             <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
@@ -39,12 +62,17 @@
                                     {{ ticket.table ? `Table ${ticket.table.table_number}` : 'Takeaway' }}
                                 </div>
                                 <div class="text-xs font-semibold opacity-80">
-                                    KOT #{{ ticket.id }} • Served By: {{ ticket.served_by_name || ticket.order?.served_by_name || ticket.server?.name || 'Staff' }}
+                                    KOT #{{ ticket.id }} • {{ formatTicketTime(ticket.created_at) }} • Served By: {{ ticket.served_by_name || ticket.order?.served_by_name || ticket.server?.name || 'Staff' }}
                                 </div>
                             </div>
-                            <span class="text-[11px] font-extrabold uppercase px-2 py-1 rounded-lg bg-white/80 text-slate-800">
-                                {{ ticket.station }}
-                            </span>
+                            <div class="flex items-center gap-1.5">
+                                <span v-if="ticket.status === 'served'" class="text-[10px] font-extrabold uppercase px-2 py-0.5 rounded-lg bg-slate-800 text-white">
+                                    SERVED
+                                </span>
+                                <span class="text-[11px] font-extrabold uppercase px-2 py-1 rounded-lg bg-white/80 text-slate-800">
+                                    {{ ticket.station }}
+                                </span>
+                            </div>
                         </div>
 
                         <!-- Items -->
@@ -100,10 +128,14 @@ import HospitalityLayout from '../../Layouts/HospitalityLayout.vue';
 
 const props = defineProps({
     initialTickets: Array,
+    initialView: { type: String, default: 'active' },
+    initialDate: { type: String, default: '' },
 });
 
 const tickets = ref(props.initialTickets || []);
 const stationFilter = ref('all');
+const viewMode = ref(props.initialView || 'active');
+const auditDate = ref(props.initialDate || '');
 let pollTimer = null;
 
 const filteredTickets = computed(() => {
@@ -112,20 +144,40 @@ const filteredTickets = computed(() => {
 });
 
 const ticketBorderClass = (status) => {
+    if (status === 'served') return 'border-slate-300';
     if (status === 'ready') return 'border-emerald-500';
     if (status === 'in_prep') return 'border-amber-400';
     return 'border-rose-400';
 };
 
 const ticketHeaderClass = (status) => {
+    if (status === 'served') return 'bg-slate-100 text-slate-800 border-slate-200';
     if (status === 'ready') return 'bg-emerald-50 text-emerald-900 border-emerald-200';
     if (status === 'in_prep') return 'bg-amber-50 text-amber-900 border-amber-200';
     return 'bg-rose-50 text-rose-900 border-rose-200';
 };
 
+const formatTicketTime = (iso) => {
+    if (!iso) return '';
+    try {
+        return new Date(iso).toLocaleString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
+    } catch (_) {
+        return iso;
+    }
+};
+
+const switchView = async (mode) => {
+    viewMode.value = mode;
+    await fetchTickets();
+};
+
 const fetchTickets = async () => {
     try {
-        const { data } = await axios.get('/restaurant/kds/tickets');
+        const params = { view: viewMode.value };
+        if (viewMode.value === 'history' && auditDate.value) {
+            params.date = auditDate.value;
+        }
+        const { data } = await axios.get('/restaurant/kds/tickets', { params });
         tickets.value = data.tickets;
     } catch (_) {}
 };

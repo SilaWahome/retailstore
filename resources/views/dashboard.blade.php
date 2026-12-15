@@ -102,12 +102,13 @@
 <!-- Low Stock Alerts -->
 @if($lowStockProducts->isNotEmpty())
 <div class="glass-panel" style="margin-bottom: 2rem; border-color: rgba(239, 68, 68, 0.3); background: rgba(239, 68, 68, 0.02);">
-    <div class="panel-body" style="border-bottom: 1px solid rgba(239, 68, 68, 0.15); display: flex; align-items: center; gap: 0.5rem;">
+    <div class="panel-body" style="border-bottom: 1px solid rgba(239, 68, 68, 0.15); display: flex; align-items: center; justify-content: space-between; gap: 0.5rem;">
         <h2 style="font-size: 1.15rem; font-weight: 700; color: #fca5a5;">Low Stock Alerts</h2>
+        <span style="font-size: 0.78rem; font-weight: 600; color: #fca5a5;">{{ $lowStockProducts->count() }} item(s)</span>
     </div>
-    <div class="custom-table-container">
+    <div class="custom-table-container" style="max-height: 320px; overflow-y: auto;">
         <table class="custom-table">
-            <thead>
+            <thead style="position: sticky; top: 0; background: var(--card-bg, #0f172a); z-index: 1;">
                 <tr>
                     <th>Product</th>
                     <th>Branch</th>

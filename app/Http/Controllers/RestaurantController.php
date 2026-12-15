@@ -856,26 +856,45 @@ class RestaurantController extends Controller
         ]);
     }
 
-    public function kds()
+    public function kds(Request $request)
     {
-        $tickets = KitchenTicket::with(['table', 'server', 'order', 'items'])
-            ->whereIn('status', ['pending', 'in_prep', 'ready'])
-            ->orderBy('created_at')
-            ->get();
+        $view = $request->input('view', 'active') === 'history' ? 'history' : 'active';
+        $date = $request->input('date');
+        $tickets = $this->queryKdsTickets($view, $date);
 
         return Inertia::render('Restaurant/Kds', [
             'initialTickets' => $tickets,
+            'initialView' => $view,
+            'initialDate' => $date,
         ]);
     }
 
-    public function kdsTickets()
+    public function kdsTickets(Request $request)
     {
-        $tickets = KitchenTicket::with(['table', 'server', 'order', 'items'])
-            ->whereIn('status', ['pending', 'in_prep', 'ready'])
-            ->orderBy('created_at')
-            ->get();
+        $view = $request->input('view', 'active') === 'history' ? 'history' : 'active';
+        $date = $request->input('date');
+        $tickets = $this->queryKdsTickets($view, $date);
 
         return response()->json(['tickets' => $tickets]);
+    }
+
+    private function queryKdsTickets(string $view, ?string $date)
+    {
+        $query = KitchenTicket::with(['table', 'server', 'order', 'items']);
+
+        if ($view === 'history') {
+            if ($date) {
+                $query->whereDate('created_at', $date);
+            } else {
+                $query->where('created_at', '>=', now()->subDays(7)->startOfDay());
+            }
+
+            return $query->orderByDesc('created_at')->limit(200)->get();
+        }
+
+        return $query->whereIn('status', ['pending', 'in_prep', 'ready'])
+            ->orderBy('created_at')
+            ->get();
     }
 
     public function updateTicketStatus(Request $request, KitchenTicket $ticket)
