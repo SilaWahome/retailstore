@@ -9,6 +9,15 @@
 
 <!-- Financial Summary Grid -->
 <div class="grid-3" style="margin-bottom: 1.5rem;">
+    <!-- Today's Sales -->
+    <div class="glass-panel panel-body" style="border-left: 5px solid var(--accent-emerald); display: flex; align-items: center; justify-content: space-between;">
+        <div>
+            <p style="color: var(--text-muted); font-size: 0.85rem; font-weight: 500; margin-bottom: 0.25rem;">Today's Sales ({{ now()->format('M d, Y') }})</p>
+            <h2 style="font-size: 1.6rem; font-weight: 800; color: var(--accent-emerald);">{{ $baseCurrency->symbol }}{{ number_format($todaySalesTotal ?? 0, 2) }}</h2>
+            <span style="font-size: 0.75rem; color: var(--text-muted);">{{ $todaySalesCount ?? 0 }} transaction(s) today</span>
+        </div>
+    </div>
+
     <!-- Sales Revenue -->
     <div class="glass-panel panel-body" style="border-left: 5px solid var(--primary); display: flex; align-items: center; justify-content: space-between;">
         <div>
@@ -27,7 +36,9 @@
             @endif
         </div>
     </div>
+</div>
 
+<div class="grid-3" style="margin-bottom: 2rem;">
     <!-- Outstanding Customer Debts -->
     <div class="glass-panel panel-body" style="border-left: 5px solid var(--accent-amber); display: flex; align-items: center; justify-content: space-between;">
         <div>
@@ -36,9 +47,7 @@
             <span style="font-size: 0.75rem; color: var(--text-muted);">{{ $debtorsCount }} unpaid debtor sale(s)</span>
         </div>
     </div>
-</div>
 
-<div class="grid-2" style="margin-bottom: 2rem;">
     <!-- COGS -->
     <div class="glass-panel panel-body" style="border-left: 5px solid #6366f1; display: flex; align-items: center; justify-content: space-between;">
         <div>

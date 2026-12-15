@@ -41,6 +41,9 @@ class DashboardController extends Controller
 
         // 1. Core Financial Summaries (Base Currency)
         $totalSales = (float) (clone $salesQuery)->sum('total');
+        $todaySalesQuery = (clone $salesQuery)->whereBetween('created_at', [now()->startOfDay(), now()->endOfDay()]);
+        $todaySalesTotal = (float) (clone $todaySalesQuery)->sum('total');
+        $todaySalesCount = (int) (clone $todaySalesQuery)->count();
         
         $cogsQuery = DB::table('sale_items')
             ->join('products', 'sale_items.product_id', '=', 'products.id')
@@ -128,6 +131,8 @@ class DashboardController extends Controller
         return view('dashboard', compact(
             'baseCurrency',
             'totalSales',
+            'todaySalesTotal',
+            'todaySalesCount',
             'totalCogs',
             'totalExpenses',
             'payrollExpenseAmount',
