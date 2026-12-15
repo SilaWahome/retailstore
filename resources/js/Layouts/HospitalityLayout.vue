@@ -70,13 +70,22 @@
                             v-if="hasFeature('room_booking')"
                             :href="appUrl('/hotel/rooms')"
                             class="min-h-[44px] flex items-center gap-2.5 px-3 py-2.5 rounded-xl text-sm font-semibold transition active:scale-[0.98] touch-manipulation"
-                            :class="isActive('/hotel') ? 'bg-emerald-600 text-white shadow-sm' : 'text-slate-300 hover:bg-slate-800 hover:text-white'"
+                            :class="isActive('/hotel/rooms') ? 'bg-emerald-600 text-white shadow-sm' : 'text-slate-300 hover:bg-slate-800 hover:text-white'"
                         >
                             <span>🛏️</span>
                             <span>Rooms & Folios</span>
                         </Link>
                         <a
-                            v-else
+                            v-if="hasFeature('room_booking')"
+                            :href="appUrl('/hotel/availability')"
+                            class="min-h-[44px] flex items-center gap-2.5 px-3 py-2.5 rounded-xl text-sm font-semibold transition active:scale-[0.98] touch-manipulation"
+                            :class="isActive('/hotel/availability') ? 'bg-emerald-600 text-white shadow-sm' : 'text-slate-300 hover:bg-slate-800 hover:text-white'"
+                        >
+                            <span>📅</span>
+                            <span>Availability & Rates</span>
+                        </a>
+                        <a
+                            v-if="!hasFeature('room_booking')"
                             :href="appUrl('/support')"
                             class="min-h-[44px] flex items-center justify-between px-3 py-2.5 rounded-xl text-sm font-medium text-slate-400 hover:bg-slate-800 active:scale-[0.98] touch-manipulation"
                             title="Upgrade to Hotel Starter (UGX 170k) to unlock Room Bookings"
@@ -127,6 +136,16 @@
                             <span>📋</span>
                             <span>Menu & BOM Setup</span>
                         </Link>
+
+                        <a
+                            v-if="isAdminOrManager"
+                            :href="appUrl('/restaurant/perishable')"
+                            class="min-h-[44px] flex items-center gap-2.5 px-3 py-2.5 rounded-xl text-sm font-semibold transition active:scale-[0.98] touch-manipulation"
+                            :class="isActive('/restaurant/perishable') ? 'bg-emerald-600 text-white shadow-sm' : 'text-slate-300 hover:bg-slate-800 hover:text-white'"
+                        >
+                            <span>🥩</span>
+                            <span>Perishables, Par & 86</span>
+                        </a>
                     </div>
                 </div>
 

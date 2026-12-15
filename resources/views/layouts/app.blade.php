@@ -86,8 +86,11 @@
                         @if(in_array($authUser->role, ['admin', 'manager', 'receptionist']) && $authTenant->canAccess('room_booking'))
                         <li style="margin-top: 0.35rem;">
                             <div style="font-size: 0.68rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.06em; color: var(--text-muted); padding: 0.35rem 0.75rem;">Hotel & Front Desk</div>
-                            <a href="{{ route('hotel.rooms') }}" class="menu-link {{ request()->routeIs('hotel.*') ? 'active' : '' }}">
+                            <a href="{{ route('hotel.rooms') }}" class="menu-link {{ request()->routeIs('hotel.rooms') ? 'active' : '' }}">
                                 <span class="menu-bullet"></span> Rooms & Guest Folios
+                            </a>
+                            <a href="{{ route('hotel.availability') }}" class="menu-link {{ request()->routeIs('hotel.availability') ? 'active' : '' }}">
+                                <span class="menu-bullet"></span> Availability &amp; Rate Calendar
                             </a>
                         </li>
                         @endif
@@ -114,6 +117,11 @@
                         <li>
                             <a href="{{ route('restaurant.menu-setup') }}" class="menu-link {{ request()->routeIs('restaurant.menu-setup') ? 'active' : '' }}">
                                 <span class="menu-bullet"></span> Menu, Modifiers & BOM
+                            </a>
+                        </li>
+                        <li>
+                            <a href="{{ route('restaurant.perishable.index') }}" class="menu-link {{ request()->routeIs('restaurant.perishable.*') ? 'active' : '' }}">
+                                <span class="menu-bullet"></span> Perishables, Par &amp; 86 Board
                             </a>
                         </li>
                         @endif

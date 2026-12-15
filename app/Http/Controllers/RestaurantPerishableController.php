@@ -8,6 +8,7 @@ use App\Models\Depletion;
 use App\Models\Eightysix;
 use App\Models\Ingredient;
 use App\Models\MenuItem;
+use App\Models\MenuRecipe;
 use App\Models\ParLevel;
 use App\Models\PhysicalCount;
 use App\Models\PhysicalCountLine;
@@ -51,6 +52,10 @@ class RestaurantPerishableController extends Controller
             ->orderByDesc('since')
             ->get();
         $menuItems = MenuItem::where('tenant_id', $tenantId)->orderBy('name')->get();
+        $recipes = MenuRecipe::where('tenant_id', $tenantId)
+            ->with(['menuItem', 'ingredient'])
+            ->orderBy('menu_item_id')
+            ->get();
         $physicalCounts = PhysicalCount::where('tenant_id', $tenantId)
             ->with('lines.ingredient')
             ->orderByDesc('counted_at')
@@ -73,6 +78,7 @@ class RestaurantPerishableController extends Controller
             'wasteLogs',
             'eightysixes',
             'menuItems',
+            'recipes',
             'physicalCounts',
             'depletionSummary'
         );
