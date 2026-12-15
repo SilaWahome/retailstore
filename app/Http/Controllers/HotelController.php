@@ -3,15 +3,24 @@
 namespace App\Http\Controllers;
 
 use App\Models\Booking;
+use App\Models\CancellationPolicy;
 use App\Models\FolioCharge;
 use App\Models\FolioPayment;
 use App\Models\GuestFolio;
+use App\Models\OverbookingBuffer;
+use App\Models\RateCalendar;
+use App\Models\RatePlan;
+use App\Models\ReservationNight;
 use App\Models\RestaurantOrder;
+use App\Models\RevparDailySnapshot;
 use App\Models\Room;
 use App\Models\RoomType;
+use App\Models\WalkLog;
+use App\Services\HotelInventoryService;
 use Carbon\Carbon;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\Rule;
 use Inertia\Inertia;
 
 class HotelController extends Controller
@@ -92,21 +101,47 @@ class HotelController extends Controller
     {
         $request->validate([
             'status' => 'required|in:available,cleaning,maintenance,reserved,occupied',
+            'hk_status' => 'nullable|in:dirty,clean,inspected',
+            'ooo_reason' => 'nullable|string|max:255',
             'housekeeper_note' => 'nullable|string|max:191',
         ]);
 
-        $room->update([
+        $updates = [
             'status' => $request->status,
             'housekeeper_note' => $request->housekeeper_note ?? $room->housekeeper_note,
-        ]);
+        ];
+        if ($request->filled('hk_status')) {
+            $updates['hk_status'] = $request->hk_status;
+        }
+        if ($request->has('ooo_reason')) {
+            $ooo = trim((string) $request->input('ooo_reason'));
+            $updates['ooo_reason'] = $ooo !== '' ? $ooo : null;
+        }
+
+        $room->update($updates);
 
         return response()->json(['room' => $room->fresh('roomType')]);
     }
 
-    public function storeBooking(Request $request)
+    public function storeBooking(Request $request, HotelInventoryService $inventory)
     {
+        $tenantId = (int) auth()->user()->tenant_id;
+
         $data = $request->validate([
-            'room_id' => 'required|exists:rooms,id',
+            'room_id' => [
+                'nullable',
+                'required_without:room_type_id',
+                Rule::exists('rooms', 'id')->where(fn ($q) => $q->where('tenant_id', $tenantId)),
+            ],
+            'room_type_id' => [
+                'nullable',
+                'required_without:room_id',
+                Rule::exists('room_types', 'id')->where(fn ($q) => $q->where('tenant_id', $tenantId)),
+            ],
+            'rate_plan_id' => [
+                'nullable',
+                Rule::exists('rate_plans', 'id')->where(fn ($q) => $q->where('tenant_id', $tenantId)),
+            ],
             'guest_name' => 'required|string|max:150',
             'guest_phone' => 'required|string|max:50',
             'guest_id_number' => 'nullable|string|max:100',
@@ -114,53 +149,210 @@ class HotelController extends Controller
             'check_out_date' => 'required|date|after:check_in_date',
             'nightly_rate_ugx' => 'nullable|numeric|min:0',
             'check_in_now' => 'boolean',
+            'status' => 'nullable|in:held,confirmed,checked_in',
+            'guarantee' => 'nullable|in:card,deposit,direct_bill',
+            'channel' => 'nullable|string|max:50',
             'notes' => 'nullable|string',
         ]);
 
         $checkInNow = (bool) ($data['check_in_now'] ?? false);
+        $booking = $inventory->createBookingWithLock($tenantId, $data);
 
-        DB::transaction(function () use ($data, $checkInNow) {
-            $room = Room::with('roomType')->where('id', $data['room_id'])->lockForUpdate()->firstOrFail();
-            $rate = $data['nightly_rate_ugx'] ?? $room->roomType->base_price_ugx;
+        if ($booking->status === 'checked_in') {
+            $this->initializeFolioForBooking($booking);
+        }
 
-            $hasOverlap = Booking::where('room_id', $room->id)
-                ->whereIn('status', ['confirmed', 'checked_in'])
-                ->where('check_in_date', '<', $data['check_out_date'])
-                ->where('check_out_date', '>', $data['check_in_date'])
-                ->lockForUpdate()
-                ->exists();
+        return back()->with('success', $checkInNow ? 'Guest checked in and folio opened.' : 'Reservation confirmed.');
+    }
 
-            if ($hasOverlap || ($checkInNow && $room->status === 'occupied')) {
-                throw \Illuminate\Validation\ValidationException::withMessages([
-                    'room_id' => 'Room is already occupied or booked for the selected dates.',
-                ]);
-            }
+    public function cancelBooking(Booking $booking)
+    {
+        if (!in_array($booking->status, ['held', 'confirmed'], true)) {
+            return back()->withErrors(['error' => 'Only held or confirmed bookings can be cancelled.']);
+        }
 
-            $booking = Booking::create([
-                'tenant_id' => auth()->user()->tenant_id,
-                'room_id' => $room->id,
-                'guest_name' => $data['guest_name'],
-                'guest_phone' => $data['guest_phone'],
-                'guest_id_number' => $data['guest_id_number'] ?? null,
-                'check_in_date' => $data['check_in_date'],
-                'check_out_date' => $data['check_out_date'],
-                'nightly_rate_ugx' => $rate,
-                'status' => $checkInNow ? 'checked_in' : 'confirmed',
-                'notes' => $data['notes'] ?? null,
-                'checked_in_at' => $checkInNow ? now() : null,
-            ]);
-
-            if ($checkInNow) {
-                $this->initializeFolioForBooking($booking);
-                $room->update(['status' => 'occupied']);
-            } else {
-                if ($room->status === 'available') {
-                    $room->update(['status' => 'reserved']);
-                }
+        DB::transaction(function () use ($booking) {
+            $booking->update(['status' => 'cancelled']);
+            ReservationNight::where('booking_id', $booking->id)->delete();
+            if ($booking->room && $booking->room->status === 'reserved') {
+                $booking->room->update(['status' => 'available']);
             }
         });
 
-        return back()->with('success', $checkInNow ? 'Guest checked in and folio opened.' : 'Reservation confirmed.');
+        return back()->with('success', 'Booking cancelled and room nights released.');
+    }
+
+    public function markNoShow(Booking $booking)
+    {
+        if (!in_array($booking->status, ['held', 'confirmed'], true)) {
+            return back()->withErrors(['error' => 'Only held or confirmed bookings can be marked no-show.']);
+        }
+
+        DB::transaction(function () use ($booking) {
+            $booking->update(['status' => 'no_show']);
+            ReservationNight::where('booking_id', $booking->id)->delete();
+            if ($booking->room && $booking->room->status === 'reserved') {
+                $booking->room->update(['status' => 'available']);
+            }
+        });
+
+        return back()->with('success', 'Booking marked no-show and future nights released.');
+    }
+
+    public function walkGuest(Request $request, Booking $booking)
+    {
+        $user = auth()->user();
+        $data = $request->validate([
+            'relocated_to' => 'required|string|max:180',
+            'cost' => 'required|numeric|min:0',
+            'notes' => 'nullable|string|max:255',
+        ]);
+
+        DB::transaction(function () use ($booking, $user, $data) {
+            $booking->update(['status' => 'walked']);
+            WalkLog::updateOrCreate(
+                ['booking_id' => $booking->id],
+                [
+                    'tenant_id' => $booking->tenant_id,
+                    'relocated_to' => $data['relocated_to'],
+                    'cost' => $data['cost'],
+                    'authorised_by' => $user->name,
+                    'notes' => $data['notes'] ?? null,
+                ]
+            );
+            ReservationNight::where('booking_id', $booking->id)->delete();
+            if ($booking->room && $booking->room->status === 'reserved') {
+                $booking->room->update(['status' => 'available']);
+            }
+        });
+
+        return back()->with('success', 'Guest walk logged and room nights released.');
+    }
+
+    public function availabilityCalendar(Request $request, HotelInventoryService $inventory)
+    {
+        $tenantId = (int) auth()->user()->tenant_id;
+        $start = $request->filled('start') ? Carbon::parse($request->start)->startOfDay() : now()->startOfDay();
+        $end = $request->filled('end') ? Carbon::parse($request->end)->startOfDay() : $start->copy()->addDays(13);
+
+        $matrix = $inventory->availabilityForRange($tenantId, $start, $end);
+        $policies = CancellationPolicy::where('tenant_id', $tenantId)->orderBy('name')->get();
+        $ratePlans = RatePlan::where('tenant_id', $tenantId)->with(['roomType', 'policy'])->orderBy('name')->get();
+        $roomTypes = RoomType::where('tenant_id', $tenantId)->orderBy('name')->get();
+        $buffers = OverbookingBuffer::where('tenant_id', $tenantId)->orderBy('segment')->orderBy('dow')->get();
+        $walkLogs = WalkLog::where('tenant_id', $tenantId)->with('booking')->orderByDesc('id')->limit(20)->get();
+        $revparSnapshots = RevparDailySnapshot::where('tenant_id', $tenantId)
+            ->whereBetween('stay_date', [$start->toDateString(), $end->toDateString()])
+            ->with('roomType')
+            ->orderBy('stay_date')
+            ->get();
+        $divergences = $inventory->diffAvailability($tenantId, $start, $end);
+
+        $payload = compact(
+            'start',
+            'end',
+            'matrix',
+            'policies',
+            'ratePlans',
+            'roomTypes',
+            'buffers',
+            'walkLogs',
+            'revparSnapshots',
+            'divergences'
+        );
+
+        if ($request->wantsJson()) {
+            return response()->json($payload);
+        }
+
+        return view('hotel.availability', $payload);
+    }
+
+    public function storeCancellationPolicy(Request $request)
+    {
+        $tenantId = (int) auth()->user()->tenant_id;
+        $data = $request->validate([
+            'name' => 'required|string|max:120',
+            'deadline_hrs' => 'required|integer|min:0|max:720',
+            'penalty_pct' => 'required|numeric|min:0|max:100',
+        ]);
+
+        CancellationPolicy::create(['tenant_id' => $tenantId, ...$data]);
+
+        return back()->with('success', 'Cancellation policy saved.');
+    }
+
+    public function storeRatePlan(Request $request)
+    {
+        $tenantId = (int) auth()->user()->tenant_id;
+        $data = $request->validate([
+            'room_type_id' => ['required', Rule::exists('room_types', 'id')->where(fn ($q) => $q->where('tenant_id', $tenantId))],
+            'policy_id' => ['required', Rule::exists('cancellation_policies', 'id')->where(fn ($q) => $q->where('tenant_id', $tenantId))],
+            'name' => 'required|string|max:120',
+            'refundable' => 'boolean',
+        ]);
+
+        RatePlan::create([
+            'tenant_id' => $tenantId,
+            'room_type_id' => $data['room_type_id'],
+            'policy_id' => $data['policy_id'],
+            'name' => $data['name'],
+            'refundable' => $request->boolean('refundable', true),
+        ]);
+
+        return back()->with('success', 'Rate plan saved.');
+    }
+
+    public function storeRateCalendar(Request $request)
+    {
+        $tenantId = (int) auth()->user()->tenant_id;
+        $data = $request->validate([
+            'room_type_id' => ['required', Rule::exists('room_types', 'id')->where(fn ($q) => $q->where('tenant_id', $tenantId))],
+            'rate_plan_id' => ['required', Rule::exists('rate_plans', 'id')->where(fn ($q) => $q->where('tenant_id', $tenantId))],
+            'stay_date' => 'required|date',
+            'price' => 'required|numeric|min:0',
+            'min_los' => 'required|integer|min:1|max:365',
+            'max_los' => 'nullable|integer|min:1|max:365',
+            'closed' => 'boolean',
+        ]);
+
+        RateCalendar::updateOrCreate(
+            [
+                'tenant_id' => $tenantId,
+                'room_type_id' => $data['room_type_id'],
+                'stay_date' => Carbon::parse($data['stay_date'])->toDateString(),
+                'rate_plan_id' => $data['rate_plan_id'],
+            ],
+            [
+                'price' => $data['price'],
+                'min_los' => $data['min_los'],
+                'max_los' => $data['max_los'] ?? null,
+                'closed' => $request->boolean('closed', false),
+            ]
+        );
+
+        return back()->with('success', 'Rate calendar fence updated.');
+    }
+
+    public function storeOverbookingBuffer(Request $request)
+    {
+        $tenantId = (int) auth()->user()->tenant_id;
+        $data = $request->validate([
+            'segment' => 'required|string|max:50',
+            'dow' => 'required|integer|min:0|max:6',
+            'buffer_pct' => 'required|numeric|min:0|max:50',
+        ]);
+
+        OverbookingBuffer::updateOrCreate(
+            [
+                'tenant_id' => $tenantId,
+                'segment' => strtolower(trim($data['segment'])),
+                'dow' => $data['dow'],
+            ],
+            ['buffer_pct' => $data['buffer_pct']]
+        );
+
+        return back()->with('success', 'Overbooking buffer saved.');
     }
 
     public function checkIn(Booking $booking)

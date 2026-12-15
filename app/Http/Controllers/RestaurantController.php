@@ -5,9 +5,11 @@ namespace App\Http\Controllers;
 use App\Models\Booking;
 use App\Models\Category;
 use App\Models\Currency;
+use App\Models\Depletion;
 use App\Models\DiningArea;
 use App\Models\DiningTable;
 use App\Models\DiningZone;
+use App\Models\Eightysix;
 use App\Models\Ingredient;
 use App\Models\KitchenTicket;
 use App\Models\KitchenTicketItem;
@@ -468,6 +470,13 @@ class RestaurantController extends Controller
 
             foreach ($request->items as $line) {
                 $menuItem = MenuItem::with(['category', 'recipes.ingredient'])->findOrFail($line['menu_item_id']);
+                $isEightySixed = !$menuItem->is_available
+                    || Eightysix::where('tenant_id', $tenant->id)->where('menu_item_id', $menuItem->id)->exists();
+                if ($isEightySixed) {
+                    throw \Illuminate\Validation\ValidationException::withMessages([
+                        'items' => "{$menuItem->name} is 86'd (out of stock) and cannot be ordered.",
+                    ]);
+                }
                 $rawModifiers = $line['modifiers'] ?? [];
                 $modIds = collect($rawModifiers)->pluck('id')->filter()->values();
                 $dbModifiersById = $modIds->isNotEmpty()
@@ -524,12 +533,24 @@ class RestaurantController extends Controller
                     ];
                 }
 
-                // Deduct BOM recipe ingredients if enabled on plan
-                if ($useBom && $menuItem->recipes->isNotEmpty()) {
+                // Always append observe-only POS depletions; decrement stock_qty when BOM is active
+                if ($menuItem->recipes->isNotEmpty()) {
                     foreach ($menuItem->recipes as $recipe) {
                         if ($recipe->ingredient) {
-                            $deduct = (float) $recipe->quantity_required * (int) $line['quantity'];
-                            $recipe->ingredient->decrement('stock_qty', $deduct);
+                            $yield = max(1, (int) ($recipe->yield_portions ?? 1));
+                            $deduct = round(((float) $recipe->quantity_required / $yield) * (int) $line['quantity'], 3);
+                            Depletion::create([
+                                'tenant_id' => $tenant->id,
+                                'restaurant_order_id' => $order->id,
+                                'restaurant_order_item_id' => $orderItem->id,
+                                'menu_item_id' => $menuItem->id,
+                                'ingredient_id' => $recipe->ingredient->id,
+                                'qty' => $deduct,
+                                'depleted_at' => now(),
+                            ]);
+                            if ($useBom) {
+                                $recipe->ingredient->decrement('stock_qty', $deduct);
+                            }
                         }
                     }
                 }
@@ -1231,6 +1252,8 @@ class RestaurantController extends Controller
             'stock_qty' => 'required|numeric|min:0',
             'low_stock_threshold' => 'nullable|numeric|min:0',
             'cost_per_unit' => 'nullable|numeric|min:0',
+            'shelf_life_hrs' => 'nullable|integer|min:1',
+            'supplier_id' => 'nullable|integer',
         ]);
 
         Ingredient::create([
@@ -1240,6 +1263,8 @@ class RestaurantController extends Controller
             'stock_qty' => $data['stock_qty'],
             'low_stock_threshold' => $data['low_stock_threshold'] ?? 0,
             'cost_per_unit' => $data['cost_per_unit'] ?? 0,
+            'shelf_life_hrs' => $data['shelf_life_hrs'] ?? null,
+            'supplier_id' => $data['supplier_id'] ?? null,
         ]);
 
         return back()->with('success', 'Ingredient added.');
@@ -1251,6 +1276,7 @@ class RestaurantController extends Controller
             'menu_item_id' => 'required|exists:menu_items,id',
             'ingredient_id' => 'required|exists:ingredients,id',
             'quantity_required' => 'required|numeric|min:0.001',
+            'yield_portions' => 'nullable|integer|min:1|max:500',
         ]);
 
         MenuRecipe::updateOrCreate(
@@ -1259,7 +1285,10 @@ class RestaurantController extends Controller
                 'menu_item_id' => $data['menu_item_id'],
                 'ingredient_id' => $data['ingredient_id'],
             ],
-            ['quantity_required' => $data['quantity_required']]
+            [
+                'quantity_required' => $data['quantity_required'],
+                'yield_portions' => $data['yield_portions'] ?? 1,
+            ]
         );
 
         return back()->with('success', 'Recipe BOM ingredient linked.');

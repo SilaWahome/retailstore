@@ -16,6 +16,7 @@ use App\Http\Controllers\UserController;
 use App\Http\Controllers\BranchController;
 use App\Http\Controllers\DisbursementController;
 use App\Http\Controllers\RestaurantController;
+use App\Http\Controllers\RestaurantPerishableController;
 use App\Http\Controllers\HotelController;
 use App\Http\Controllers\SubscriptionBillingController;
 use App\Http\Controllers\BiometricAttendanceController;
@@ -324,6 +325,15 @@ Route::middleware(['auth', CheckSubscription::class])->group(function () {
                 Route::post('/ingredients', [RestaurantController::class, 'storeIngredient'])->name('ingredients.store');
                 Route::post('/recipes', [RestaurantController::class, 'storeRecipe'])->name('recipes.store');
             });
+
+            Route::get('/perishable', [RestaurantPerishableController::class, 'index'])->name('perishable.index');
+            Route::post('/perishable/suppliers', [RestaurantPerishableController::class, 'storeSupplier'])->name('perishable.suppliers.store');
+            Route::post('/perishable/par-levels', [RestaurantPerishableController::class, 'storeParLevel'])->name('perishable.par-levels.store');
+            Route::post('/perishable/deliveries', [RestaurantPerishableController::class, 'storeDelivery'])->name('perishable.deliveries.store');
+            Route::post('/perishable/requisitions', [RestaurantPerishableController::class, 'storeRequisition'])->name('perishable.requisitions.store');
+            Route::post('/perishable/waste', [RestaurantPerishableController::class, 'storeWasteLog'])->name('perishable.waste.store');
+            Route::post('/perishable/physical-counts', [RestaurantPerishableController::class, 'storePhysicalCount'])->name('perishable.physical-counts.store');
+            Route::post('/perishable/eightysix/{menuItem}', [RestaurantPerishableController::class, 'toggleEightysix'])->name('perishable.eightysix.toggle');
         });
     });
 
@@ -331,12 +341,20 @@ Route::middleware(['auth', CheckSubscription::class])->group(function () {
     Route::prefix('hotel')->name('hotel.')->middleware('feature:room_booking')->group(function () {
         Route::middleware('role:admin,manager,receptionist')->group(function () {
             Route::get('/rooms', [HotelController::class, 'rooms'])->name('rooms');
+            Route::get('/availability', [HotelController::class, 'availabilityCalendar'])->name('availability');
             Route::post('/room-types', [HotelController::class, 'storeRoomType'])->name('room-types.store');
             Route::post('/rooms', [HotelController::class, 'storeRoom'])->name('rooms.store');
             Route::patch('/rooms/{room}/status', [HotelController::class, 'updateRoomStatus'])->name('rooms.status');
+            Route::post('/cancellation-policies', [HotelController::class, 'storeCancellationPolicy'])->name('cancellation-policies.store');
+            Route::post('/rate-plans', [HotelController::class, 'storeRatePlan'])->name('rate-plans.store');
+            Route::post('/rate-calendar', [HotelController::class, 'storeRateCalendar'])->name('rate-calendar.store');
+            Route::post('/overbooking-buffers', [HotelController::class, 'storeOverbookingBuffer'])->name('overbooking-buffers.store');
             Route::post('/bookings', [HotelController::class, 'storeBooking'])->name('bookings.store');
             Route::post('/bookings/{booking}/check-in', [HotelController::class, 'checkIn'])->name('bookings.check-in');
             Route::post('/bookings/{booking}/check-out', [HotelController::class, 'checkOut'])->name('bookings.check-out');
+            Route::post('/bookings/{booking}/cancel', [HotelController::class, 'cancelBooking'])->name('bookings.cancel');
+            Route::post('/bookings/{booking}/no-show', [HotelController::class, 'markNoShow'])->name('bookings.no-show');
+            Route::post('/bookings/{booking}/walk', [HotelController::class, 'walkGuest'])->name('bookings.walk');
 
             Route::middleware('feature:guest_folio')->group(function () {
                 Route::get('/bookings/{booking}/folio', [HotelController::class, 'showFolio'])->name('bookings.folio');

@@ -14,10 +14,12 @@ class MenuRecipe extends Model
         'menu_item_id',
         'ingredient_id',
         'quantity_required',
+        'yield_portions',
     ];
 
     protected $casts = [
         'quantity_required' => 'decimal:3',
+        'yield_portions' => 'integer',
     ];
 
     public function menuItem()

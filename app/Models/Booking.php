@@ -12,6 +12,8 @@ class Booking extends Model
     protected $fillable = [
         'tenant_id',
         'room_id',
+        'room_type_id',
+        'rate_plan_id',
         'guest_name',
         'guest_phone',
         'guest_id_number',
@@ -19,6 +21,8 @@ class Booking extends Model
         'check_out_date',
         'nightly_rate_ugx',
         'status',
+        'guarantee',
+        'channel',
         'notes',
         'checked_in_at',
         'checked_out_at',
@@ -35,6 +39,26 @@ class Booking extends Model
     public function room()
     {
         return $this->belongsTo(Room::class, 'room_id');
+    }
+
+    public function roomType()
+    {
+        return $this->belongsTo(RoomType::class, 'room_type_id');
+    }
+
+    public function ratePlan()
+    {
+        return $this->belongsTo(RatePlan::class, 'rate_plan_id');
+    }
+
+    public function nights()
+    {
+        return $this->hasMany(ReservationNight::class, 'booking_id');
+    }
+
+    public function walkLog()
+    {
+        return $this->hasOne(WalkLog::class, 'booking_id');
     }
 
     public function folio()

@@ -15,6 +15,8 @@ class Room extends Model
         'room_number',
         'floor',
         'status',
+        'hk_status',
+        'ooo_reason',
         'housekeeper_note',
     ];
 

@@ -26,5 +26,10 @@ class RoomType extends Model
     {
         return $this->hasMany(Room::class, 'room_type_id');
     }
+
+    public function ratePlans()
+    {
+        return $this->hasMany(RatePlan::class, 'room_type_id');
+    }
 }
 

@@ -1,0 +1,318 @@
+<?php
+
+namespace App\Http\Controllers;
+
+use App\Models\Delivery;
+use App\Models\DeliveryLine;
+use App\Models\Depletion;
+use App\Models\Eightysix;
+use App\Models\Ingredient;
+use App\Models\MenuItem;
+use App\Models\ParLevel;
+use App\Models\PhysicalCount;
+use App\Models\PhysicalCountLine;
+use App\Models\Requisition;
+use App\Models\RequisitionLine;
+use App\Models\Supplier;
+use App\Models\WasteLog;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\Rule;
+
+class RestaurantPerishableController extends Controller
+{
+    public function index(Request $request)
+    {
+        $tenantId = auth()->user()->tenant_id;
+
+        $suppliers = Supplier::where('tenant_id', $tenantId)->orderBy('name')->get();
+        $ingredients = Ingredient::where('tenant_id', $tenantId)
+            ->with(['supplier', 'parLevels'])
+            ->orderBy('name')
+            ->get();
+        $parLevels = ParLevel::where('tenant_id', $tenantId)->with('ingredient')->get();
+        $deliveries = Delivery::where('tenant_id', $tenantId)
+            ->with(['supplier', 'lines.ingredient'])
+            ->orderByDesc('received_at')
+            ->limit(25)
+            ->get();
+        $requisitions = Requisition::where('tenant_id', $tenantId)
+            ->with('lines.ingredient')
+            ->orderByDesc('issued_at')
+            ->limit(25)
+            ->get();
+        $wasteLogs = WasteLog::where('tenant_id', $tenantId)
+            ->with('ingredient')
+            ->orderByDesc('logged_at')
+            ->limit(30)
+            ->get();
+        $eightysixes = Eightysix::where('tenant_id', $tenantId)
+            ->with('menuItem')
+            ->orderByDesc('since')
+            ->get();
+        $menuItems = MenuItem::where('tenant_id', $tenantId)->orderBy('name')->get();
+        $physicalCounts = PhysicalCount::where('tenant_id', $tenantId)
+            ->with('lines.ingredient')
+            ->orderByDesc('counted_at')
+            ->limit(15)
+            ->get();
+
+        $depletionSummary = Depletion::where('tenant_id', $tenantId)
+            ->where('depleted_at', '>=', now()->subDays(7))
+            ->selectRaw('ingredient_id, SUM(qty) as total_depleted, COUNT(*) as line_count')
+            ->groupBy('ingredient_id')
+            ->get()
+            ->keyBy('ingredient_id');
+
+        $payload = compact(
+            'suppliers',
+            'ingredients',
+            'parLevels',
+            'deliveries',
+            'requisitions',
+            'wasteLogs',
+            'eightysixes',
+            'menuItems',
+            'physicalCounts',
+            'depletionSummary'
+        );
+
+        if ($request->wantsJson()) {
+            return response()->json($payload);
+        }
+
+        return view('restaurant.perishable', $payload);
+    }
+
+    public function storeSupplier(Request $request)
+    {
+        $tenantId = auth()->user()->tenant_id;
+        $data = $request->validate([
+            'name' => 'required|string|max:150',
+            'lead_time_hrs' => 'required|integer|min:1|max:720',
+            'phone' => 'nullable|string|max:50',
+            'email' => 'nullable|email|max:120',
+        ]);
+
+        Supplier::create(['tenant_id' => $tenantId, ...$data]);
+
+        return back()->with('success', 'Supplier saved.');
+    }
+
+    public function storeParLevel(Request $request)
+    {
+        $tenantId = auth()->user()->tenant_id;
+        $data = $request->validate([
+            'ingredient_id' => ['required', Rule::exists('ingredients', 'id')->where(fn ($q) => $q->where('tenant_id', $tenantId))],
+            'outlet' => 'required|in:kitchen,bar,pastry',
+            'qty' => 'required|numeric|min:0.001',
+            'safety_pct' => 'required|numeric|min:0|max:200',
+        ]);
+
+        ParLevel::updateOrCreate(
+            [
+                'tenant_id' => $tenantId,
+                'ingredient_id' => $data['ingredient_id'],
+                'outlet' => $data['outlet'],
+            ],
+            [
+                'qty' => $data['qty'],
+                'safety_pct' => $data['safety_pct'],
+            ]
+        );
+
+        return back()->with('success', 'Par level updated.');
+    }
+
+    public function storeDelivery(Request $request)
+    {
+        $user = auth()->user();
+        $tenantId = $user->tenant_id;
+
+        $data = $request->validate([
+            'supplier_id' => ['required', Rule::exists('suppliers', 'id')->where(fn ($q) => $q->where('tenant_id', $tenantId))],
+            'notes' => 'nullable|string|max:255',
+            'lines' => 'required|array|min:1',
+            'lines.*.ingredient_id' => ['required', Rule::exists('ingredients', 'id')->where(fn ($q) => $q->where('tenant_id', $tenantId))],
+            'lines.*.qty' => 'required|numeric|min:0.001',
+            'lines.*.temp_c' => 'nullable|numeric|min:-50|max:120',
+            'lines.*.use_by' => 'nullable|date',
+            'lines.*.accepted' => 'nullable|boolean',
+        ]);
+
+        DB::transaction(function () use ($tenantId, $user, $data) {
+            $receivedAt = now();
+            $delivery = Delivery::create([
+                'tenant_id' => $tenantId,
+                'supplier_id' => $data['supplier_id'],
+                'received_at' => $receivedAt,
+                'received_by' => $user->name,
+                'notes' => $data['notes'] ?? null,
+            ]);
+
+            foreach ($data['lines'] as $line) {
+                $ingredient = Ingredient::where('tenant_id', $tenantId)->findOrFail($line['ingredient_id']);
+                $accepted = array_key_exists('accepted', $line) ? (bool) $line['accepted'] : true;
+                $useBy = $line['use_by'] ?? ($ingredient->shelf_life_hrs
+                    ? $receivedAt->copy()->addHours((int) $ingredient->shelf_life_hrs)->toDateString()
+                    : null);
+
+                DeliveryLine::create([
+                    'tenant_id' => $tenantId,
+                    'delivery_id' => $delivery->id,
+                    'ingredient_id' => $ingredient->id,
+                    'qty' => $line['qty'],
+                    'temp_c' => $line['temp_c'] ?? null,
+                    'use_by' => $useBy,
+                    'accepted' => $accepted,
+                ]);
+
+                if ($accepted) {
+                    $ingredient->increment('stock_qty', (float) $line['qty']);
+                }
+            }
+        });
+
+        return back()->with('success', 'Delivery recorded and use-by dates stamped.');
+    }
+
+    public function storeRequisition(Request $request)
+    {
+        $user = auth()->user();
+        $tenantId = $user->tenant_id;
+
+        $data = $request->validate([
+            'outlet' => 'required|in:kitchen,bar,pastry',
+            'notes' => 'nullable|string|max:255',
+            'lines' => 'required|array|min:1',
+            'lines.*.ingredient_id' => ['required', Rule::exists('ingredients', 'id')->where(fn ($q) => $q->where('tenant_id', $tenantId))],
+            'lines.*.qty' => 'required|numeric|min:0.001',
+        ]);
+
+        DB::transaction(function () use ($tenantId, $user, $data) {
+            $req = Requisition::create([
+                'tenant_id' => $tenantId,
+                'outlet' => $data['outlet'],
+                'issued_by' => $user->name,
+                'issued_at' => now(),
+                'notes' => $data['notes'] ?? null,
+            ]);
+
+            foreach ($data['lines'] as $line) {
+                RequisitionLine::create([
+                    'tenant_id' => $tenantId,
+                    'requisition_id' => $req->id,
+                    'ingredient_id' => $line['ingredient_id'],
+                    'qty' => $line['qty'],
+                ]);
+            }
+        });
+
+        return back()->with('success', 'Storeroom requisition logged.');
+    }
+
+    public function storeWasteLog(Request $request)
+    {
+        $user = auth()->user();
+        $tenantId = $user->tenant_id;
+
+        $data = $request->validate([
+            'ingredient_id' => ['required', Rule::exists('ingredients', 'id')->where(fn ($q) => $q->where('tenant_id', $tenantId))],
+            'qty' => 'required|numeric|min:0.001',
+            'reason' => 'required|in:spoilage,trim,overproduction,return',
+            'notes' => 'nullable|string|max:255',
+        ]);
+
+        DB::transaction(function () use ($tenantId, $user, $data) {
+            WasteLog::create([
+                'tenant_id' => $tenantId,
+                'ingredient_id' => $data['ingredient_id'],
+                'qty' => $data['qty'],
+                'reason' => $data['reason'],
+                'logged_by' => $user->name,
+                'logged_at' => now(),
+                'notes' => $data['notes'] ?? null,
+            ]);
+
+            Ingredient::where('tenant_id', $tenantId)
+                ->where('id', $data['ingredient_id'])
+                ->decrement('stock_qty', (float) $data['qty']);
+        });
+
+        return back()->with('success', 'Waste log recorded.');
+    }
+
+    public function storePhysicalCount(Request $request)
+    {
+        $user = auth()->user();
+        $tenantId = $user->tenant_id;
+
+        $data = $request->validate([
+            'notes' => 'nullable|string|max:255',
+            'reconcile_stock' => 'nullable|boolean',
+            'lines' => 'required|array|min:1',
+            'lines.*.ingredient_id' => ['required', Rule::exists('ingredients', 'id')->where(fn ($q) => $q->where('tenant_id', $tenantId))],
+            'lines.*.qty' => 'required|numeric|min:0',
+        ]);
+
+        $reconcile = (bool) ($data['reconcile_stock'] ?? false);
+
+        DB::transaction(function () use ($tenantId, $user, $data, $reconcile) {
+            $count = PhysicalCount::create([
+                'tenant_id' => $tenantId,
+                'counted_at' => now(),
+                'counted_by' => $user->name,
+                'notes' => $data['notes'] ?? null,
+            ]);
+
+            foreach ($data['lines'] as $line) {
+                PhysicalCountLine::create([
+                    'tenant_id' => $tenantId,
+                    'physical_count_id' => $count->id,
+                    'ingredient_id' => $line['ingredient_id'],
+                    'qty' => $line['qty'],
+                ]);
+
+                if ($reconcile) {
+                    Ingredient::where('tenant_id', $tenantId)
+                        ->where('id', $line['ingredient_id'])
+                        ->update(['stock_qty' => $line['qty']]);
+                }
+            }
+        });
+
+        return back()->with('success', 'Physical count saved.');
+    }
+
+    public function toggleEightysix(Request $request, MenuItem $menuItem)
+    {
+        $user = auth()->user();
+        $tenantId = $user->tenant_id;
+
+        if ((int) $menuItem->tenant_id !== (int) $tenantId) {
+            abort(403);
+        }
+
+        $existing = Eightysix::where('tenant_id', $tenantId)
+            ->where('menu_item_id', $menuItem->id)
+            ->first();
+
+        if ($existing) {
+            $existing->delete();
+            $menuItem->update(['is_available' => true]);
+            $msg = "{$menuItem->name} restored to menu (un-86'd).";
+        } else {
+            Eightysix::create([
+                'tenant_id' => $tenantId,
+                'menu_item_id' => $menuItem->id,
+                'since' => now(),
+                'by_user' => $user->name,
+                'reason' => $request->input('reason'),
+            ]);
+            $menuItem->update(['is_available' => false]);
+            $msg = "{$menuItem->name} marked 86'd (unavailable on POS).";
+        }
+
+        return back()->with('success', $msg);
+    }
+}

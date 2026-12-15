@@ -16,12 +16,25 @@ class Ingredient extends Model
         'stock_qty',
         'low_stock_threshold',
         'cost_per_unit',
+        'shelf_life_hrs',
+        'supplier_id',
     ];
 
     protected $casts = [
         'stock_qty' => 'decimal:3',
         'low_stock_threshold' => 'decimal:3',
         'cost_per_unit' => 'decimal:2',
+        'shelf_life_hrs' => 'integer',
     ];
+
+    public function supplier()
+    {
+        return $this->belongsTo(Supplier::class);
+    }
+
+    public function parLevels()
+    {
+        return $this->hasMany(ParLevel::class);
+    }
 }
 
