@@ -219,4 +219,41 @@ class SettingController extends Controller
 
         return redirect()->route('settings.index')->with('success', "Switched to {$plan->name} (Basic Retail POS).");
     }
+
+    public function updateRolePermissions(Request $request)
+    {
+        $tenant = auth()->user()->tenant;
+
+        $data = $request->validate([
+            'manager_view_financial_statements' => 'nullable|boolean',
+            'manager_view_payroll' => 'nullable|boolean',
+            'manager_manage_users' => 'nullable|boolean',
+            'manager_manage_inventory' => 'nullable|boolean',
+            'manager_delete_sales_expenses' => 'nullable|boolean',
+            'manager_view_operational_reports' => 'nullable|boolean',
+            'cashier_edit_paid_receipts' => 'nullable|boolean',
+            'cashier_apply_discounts' => 'nullable|boolean',
+            'cashier_max_discount_pct' => 'nullable|numeric|min:0|max:100',
+        ]);
+
+        $tenant->update([
+            'role_permissions' => [
+                'manager' => [
+                    'view_financial_statements' => $request->boolean('manager_view_financial_statements'),
+                    'view_payroll' => $request->boolean('manager_view_payroll'),
+                    'manage_users' => $request->boolean('manager_manage_users'),
+                    'manage_inventory' => $request->boolean('manager_manage_inventory'),
+                    'delete_sales_expenses' => $request->boolean('manager_delete_sales_expenses'),
+                    'view_operational_reports' => $request->boolean('manager_view_operational_reports'),
+                ],
+                'cashier' => [
+                    'edit_paid_receipts' => $request->boolean('cashier_edit_paid_receipts'),
+                    'apply_discounts' => $request->boolean('cashier_apply_discounts'),
+                    'max_discount_pct' => round((float) ($data['cashier_max_discount_pct'] ?? 0), 2),
+                ],
+            ],
+        ]);
+
+        return redirect()->route('settings.index')->with('success', 'Role permissions updated.');
+    }
 }

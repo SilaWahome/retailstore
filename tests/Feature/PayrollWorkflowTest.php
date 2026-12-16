@@ -125,8 +125,8 @@ class PayrollWorkflowTest extends TestCase
             'payment_status' => 'paid',
         ]);
 
-        // 4. Manager creates draft pay run
-        $this->actingAs($manager)
+        // 4. Admin creates draft pay run (manager is restricted from payroll by default)
+        $this->actingAs($admin)
             ->post(route('payroll.runs.store'), [
                 'period_start' => now()->startOfMonth()->toDateString(),
                 'period_end' => now()->endOfMonth()->toDateString(),

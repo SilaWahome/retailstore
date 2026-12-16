@@ -1099,7 +1099,13 @@ class PayrollController extends Controller
 
     private function canPayrollViewer(User $user): bool
     {
-        return in_array($user->role, ['admin', 'manager', 'accountant'], true);
+        if (in_array($user->role, ['admin', 'accountant'], true)) {
+            return true;
+        }
+        if ($user->role === 'manager') {
+            return $user->tenant?->roleCan('manager', 'view_payroll') ?? false;
+        }
+        return false;
     }
 
     private function canApproveOrConfigure(User $user): bool

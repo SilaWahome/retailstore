@@ -648,6 +648,10 @@ class DashboardController extends Controller
 
     public function exportBalanceSheet(Request $request)
     {
+        if (!\Illuminate\Support\Facades\Gate::allows('view-financials')) {
+            abort(403, 'Only owners or accountants can export the Balance Sheet.');
+        }
+
         $tenant = auth()->user()->tenant;
         $tenantId = auth()->user()->tenant_id;
         $baseCurrency = Currency::activeForTenant($tenantId);
@@ -698,6 +702,17 @@ class DashboardController extends Controller
     public function exportCSV(Request $request)
     {
         $reportType = $request->query('report_type', 'sales_report');
+
+        if (in_array($reportType, ['tpla', 'balance_sheet'], true) && !\Illuminate\Support\Facades\Gate::allows('view-financials')) {
+            abort(403, 'Only owners or accountants can export financial statements.');
+        }
+        if ($reportType === 'payroll') {
+            $u = auth()->user();
+            $canPay = in_array($u->role, ['admin', 'accountant'], true) || ($u->role === 'manager' && ($u->tenant?->roleCan('manager', 'view_payroll') ?? false));
+            if (!$canPay) {
+                abort(403, 'You do not have permission to export payroll.');
+            }
+        }
 
         $startDate = null;
         $endDate = null;

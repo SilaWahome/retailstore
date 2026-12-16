@@ -40,8 +40,11 @@ class POSController extends Controller
         $editingSaleData = null;
 
         if ($request->filled('edit_sale')) {
-            if (!in_array(auth()->user()->role, ['admin', 'manager'], true)) {
-                abort(403, 'Only administrators or managers can edit sales.');
+            $actor = auth()->user();
+            $canEditSale = in_array($actor->role, ['admin', 'manager'], true)
+                || ($actor->role === 'cashier' && ($tenant?->roleCan('cashier', 'edit_paid_receipts') ?? false));
+            if (!$canEditSale) {
+                abort(403, 'Only administrators, managers, or authorized cashiers can edit paid sales.');
             }
 
             $editingSale = Sale::where('tenant_id', $tenantId)
@@ -157,12 +160,16 @@ class POSController extends Controller
         }
 
         $isEditing = $request->filled('editing_sale_id');
+        $actor = auth()->user();
+        $actorTenant = $actor->tenant;
+        $canEditSale = in_array($actor->role, ['admin', 'manager'], true)
+            || ($actor->role === 'cashier' && ($actorTenant?->roleCan('cashier', 'edit_paid_receipts') ?? false));
 
-        if ($isEditing && !in_array(auth()->user()->role, ['admin', 'manager'], true)) {
+        if ($isEditing && !$canEditSale) {
             if ($request->ajax() || $request->wantsJson() || $request->header('X-Requested-With') === 'XMLHttpRequest') {
-                return response()->json(['success' => false, 'error' => 'Only administrators or managers can edit sales.'], 403);
+                return response()->json(['success' => false, 'error' => 'Only administrators, managers, or authorized cashiers can edit paid sales.'], 403);
             }
-            return back()->withErrors(['error' => 'Only administrators or managers can edit sales.']);
+            return back()->withErrors(['error' => 'Only administrators, managers, or authorized cashiers can edit paid sales.']);
         }
 
         $cart = json_decode($request->cart, true);
@@ -257,6 +264,17 @@ class POSController extends Controller
 
             // 2. Calculate discounts/tax in Base Currency
             $discountBase = (float)$request->discount;
+
+            if ($discountBase > 0 && $actor->role === 'cashier') {
+                if (!($actorTenant?->roleCan('cashier', 'apply_discounts') ?? false)) {
+                    throw new \Exception('Cashiers are not permitted to apply discounts. Ask a manager or owner.');
+                }
+                $maxDiscPct = $actorTenant?->maxCashierDiscountPct() ?? 0.0;
+                $actualDiscPct = $subtotalBase > 0 ? (($discountBase / $subtotalBase) * 100) : 100.0;
+                if ($maxDiscPct > 0 && $actualDiscPct > $maxDiscPct) {
+                    throw new \Exception("Cashier discount cannot exceed {$maxDiscPct}%.");
+                }
+            }
             
             // Tax calculation
             $taxRate = (float)$request->tax_rate; // e.g. 5 for 5%

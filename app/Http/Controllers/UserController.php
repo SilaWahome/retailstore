@@ -174,30 +174,40 @@ class UserController extends Controller
         $tenantId = (int) $user->tenant_id;
         $user->load(['branch', 'tenant']);
 
+        $canViewSalaryDetails = in_array($actor->role, ['admin', 'accountant', 'superadmin'], true)
+            || (int) $actor->id === (int) $user->id
+            || ($actor->role === 'manager' && ($actor->tenant?->roleCan('manager', 'view_payroll') ?? false));
+
         $baseCurrency = Currency::activeForTenant($tenantId);
 
-        $profile = EmployeePayrollProfile::withoutGlobalScopes()
-            ->where('tenant_id', $tenantId)
-            ->where('user_id', $user->id)
-            ->with('branch')
-            ->first();
+        $profile = $canViewSalaryDetails
+            ? EmployeePayrollProfile::withoutGlobalScopes()
+                ->where('tenant_id', $tenantId)
+                ->where('user_id', $user->id)
+                ->with('branch')
+                ->first()
+            : null;
 
-        $advances = SalaryAdvance::withoutGlobalScopes()
-            ->where('tenant_id', $tenantId)
-            ->where('user_id', $user->id)
-            ->with('payrollRun')
-            ->orderByDesc('advance_date')
-            ->orderByDesc('id')
-            ->limit(25)
-            ->get();
+        $advances = $canViewSalaryDetails
+            ? SalaryAdvance::withoutGlobalScopes()
+                ->where('tenant_id', $tenantId)
+                ->where('user_id', $user->id)
+                ->with('payrollRun')
+                ->orderByDesc('advance_date')
+                ->orderByDesc('id')
+                ->limit(25)
+                ->get()
+            : collect();
 
-        $payStubs = PayrollRunItem::withoutGlobalScopes()
-            ->where('tenant_id', $tenantId)
-            ->where('user_id', $user->id)
-            ->with('payrollRun')
-            ->orderByDesc('id')
-            ->limit(15)
-            ->get();
+        $payStubs = $canViewSalaryDetails
+            ? PayrollRunItem::withoutGlobalScopes()
+                ->where('tenant_id', $tenantId)
+                ->where('user_id', $user->id)
+                ->with('payrollRun')
+                ->orderByDesc('id')
+                ->limit(15)
+                ->get()
+            : collect();
 
         $todayStart = now()->startOfDay();
         $todayEnd = now()->endOfDay();
@@ -243,6 +253,7 @@ class UserController extends Controller
 
         return view('users.show', compact(
             'user',
+            'canViewSalaryDetails',
             'baseCurrency',
             'profile',
             'advances',

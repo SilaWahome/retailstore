@@ -281,5 +281,65 @@
             </form>
         </div>
     </div>
+
+    {{-- Role Access & Permissions (Owner / Admin Only) --}}
+    @php $rolePerms = $tenant->rolePermissions(); @endphp
+    <div class="glass-panel" style="margin-top: 2rem;">
+        <div class="panel-body" style="border-bottom: 1px solid var(--card-border);">
+            <h2 style="font-size: 1.15rem; font-weight: 700;">Role Access &amp; Permissions (Manager &amp; Cashier)</h2>
+            <p style="color: var(--text-muted); font-size: 0.85rem; margin-top: 0.25rem;">
+                Control what your Operations Manager and Cashiers can view or modify. Owner (Admin) always retains full access.
+            </p>
+        </div>
+        <form action="{{ route('settings.role-permissions.update') }}" method="POST" class="panel-body" style="display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 1.5rem;">
+            @csrf
+            <div style="display: flex; flex-direction: column; gap: 0.65rem;">
+                <h3 style="font-size: 0.95rem; font-weight: 700; color: var(--primary);">Manager Role</h3>
+                <label style="display: flex; align-items: center; gap: 0.5rem; font-size: 0.85rem;">
+                    <input type="checkbox" name="manager_view_operational_reports" value="1" {{ ($rolePerms['manager']['view_operational_reports'] ?? true) ? 'checked' : '' }}>
+                    View operational reports (Sales, Staff Tickets, Inventory, Attendance)
+                </label>
+                <label style="display: flex; align-items: center; gap: 0.5rem; font-size: 0.85rem;">
+                    <input type="checkbox" name="manager_manage_inventory" value="1" {{ ($rolePerms['manager']['manage_inventory'] ?? true) ? 'checked' : '' }}>
+                    Manage inventory, purchase orders &amp; perishables
+                </label>
+                <label style="display: flex; align-items: center; gap: 0.5rem; font-size: 0.85rem;">
+                    <input type="checkbox" name="manager_manage_users" value="1" {{ ($rolePerms['manager']['manage_users'] ?? true) ? 'checked' : '' }}>
+                    Create &amp; manage non-admin staff accounts
+                </label>
+                <label style="display: flex; align-items: center; gap: 0.5rem; font-size: 0.85rem;">
+                    <input type="checkbox" name="manager_view_financial_statements" value="1" {{ ($rolePerms['manager']['view_financial_statements'] ?? false) ? 'checked' : '' }}>
+                    View Balance Sheet, Net Profit (TPLA) &amp; Owner's Equity
+                </label>
+                <label style="display: flex; align-items: center; gap: 0.5rem; font-size: 0.85rem;">
+                    <input type="checkbox" name="manager_view_payroll" value="1" {{ ($rolePerms['manager']['view_payroll'] ?? false) ? 'checked' : '' }}>
+                    View Payroll &amp; staff salaries
+                </label>
+                <label style="display: flex; align-items: center; gap: 0.5rem; font-size: 0.85rem;">
+                    <input type="checkbox" name="manager_delete_sales_expenses" value="1" {{ ($rolePerms['manager']['delete_sales_expenses'] ?? false) ? 'checked' : '' }}>
+                    Delete paid sales or expenses
+                </label>
+            </div>
+
+            <div style="display: flex; flex-direction: column; gap: 0.65rem;">
+                <h3 style="font-size: 0.95rem; font-weight: 700; color: var(--accent-emerald);">Cashier Role</h3>
+                <label style="display: flex; align-items: center; gap: 0.5rem; font-size: 0.85rem;">
+                    <input type="checkbox" name="cashier_edit_paid_receipts" value="1" {{ ($rolePerms['cashier']['edit_paid_receipts'] ?? false) ? 'checked' : '' }}>
+                    Allow editing already-paid receipts
+                </label>
+                <label style="display: flex; align-items: center; gap: 0.5rem; font-size: 0.85rem;">
+                    <input type="checkbox" name="cashier_apply_discounts" value="1" {{ ($rolePerms['cashier']['apply_discounts'] ?? false) ? 'checked' : '' }}>
+                    Allow applying POS discounts
+                </label>
+                <div class="form-group" style="margin: 0.25rem 0 0 0; max-width: 220px;">
+                    <label class="form-label" style="font-size: 0.8rem;">Max Cashier Discount % (0 = no cap if enabled)</label>
+                    <input class="form-input" type="number" step="0.5" min="0" max="100" name="cashier_max_discount_pct" value="{{ $rolePerms['cashier']['max_discount_pct'] ?? 0 }}">
+                </div>
+                <div style="margin-top: 0.5rem;">
+                    <button type="submit" class="btn-primary">Save Role Permissions</button>
+                </div>
+            </div>
+        </form>
+    </div>
 </div>
 @endsection

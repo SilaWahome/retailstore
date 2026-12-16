@@ -30,6 +30,7 @@
     $lateCount = $attendances->where('status', 'late')->count();
 @endphp
 <div class="grid-4" style="display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 1rem; margin-bottom: 1.5rem;">
+    @if($canViewSalaryDetails ?? false)
     <div class="glass-panel panel-body" style="border-left: 4px solid var(--primary);">
         <p style="font-size: 0.78rem; color: var(--text-muted); margin-bottom: 0.25rem;">Base Salary / Pay Type</p>
         <h3 style="font-size: 1.35rem; font-weight: 800;">
@@ -39,6 +40,7 @@
             {{ $profile ? strtoupper($profile->pay_type) . ' • Comm ' . number_format((float) $profile->commission_rate_percent, 1) . '%' : 'No payroll profile yet' }}
         </span>
     </div>
+    @endif
 
     <div class="glass-panel panel-body" style="border-left: 4px solid var(--accent-emerald);">
         <p style="font-size: 0.78rem; color: var(--text-muted); margin-bottom: 0.25rem;">Tickets &amp; Sales (This Month)</p>
@@ -50,6 +52,7 @@
         </span>
     </div>
 
+    @if($canViewSalaryDetails ?? false)
     <div class="glass-panel panel-body" style="border-left: 4px solid var(--accent-amber);">
         <p style="font-size: 0.78rem; color: var(--text-muted); margin-bottom: 0.25rem;">Pending Salary Advances</p>
         <h3 style="font-size: 1.35rem; font-weight: 800; color: var(--accent-amber);">
@@ -59,6 +62,7 @@
             {{ $advances->where('status', 'pending')->count() }} pending recovery
         </span>
     </div>
+    @endif
 
     <div class="glass-panel panel-body" style="border-left: 4px solid #38bdf8;">
         <p style="font-size: 0.78rem; color: var(--text-muted); margin-bottom: 0.25rem;">Entry &amp; Biometric Status</p>
@@ -71,6 +75,7 @@
     </div>
 </div>
 
+@if($canViewSalaryDetails ?? false)
 {{-- SALARY & PAYROLL DETAILS --}}
 <div class="grid-2" style="margin-bottom: 1.5rem; align-items: start;">
     <div class="glass-panel">
@@ -162,6 +167,7 @@
         </table>
     </div>
 </div>
+@endif
 
 {{-- TICKETS & ENTRY RECORDS --}}
 <div class="grid-2" style="align-items: start;">

@@ -195,12 +195,14 @@
         <button type="button" id="menu-profit_loss" class="report-menu-item" onclick="switchReport('profit_loss')">
             Profit & Loss Report
         </button>
+        @can('view-financials')
         <button type="button" id="menu-tpla_report" class="report-menu-item" onclick="switchReport('tpla_report')">
             Trading, Profit & Loss (TPLA)
         </button>
         <button type="button" id="menu-balance_sheet_report" class="report-menu-item" onclick="switchReport('balance_sheet_report')">
             Balance Sheet Statement
         </button>
+        @endcan
         <button type="button" id="menu-expense_report" class="report-menu-item" onclick="switchReport('expense_report')">
             Expense Report
         </button>

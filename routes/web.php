@@ -144,7 +144,9 @@ Route::middleware(['auth', CheckSubscription::class])->group(function () {
     Route::middleware('can:view-reports')->group(function () {
         Route::get('/reports', [DashboardController::class, 'reports'])->name('reports.index');
         Route::get('/reports/export', [DashboardController::class, 'exportCSV'])->name('reports.export');
-        Route::get('/reports/balance-sheet/export', [DashboardController::class, 'exportBalanceSheet'])->name('reports.export-balance-sheet');
+        Route::get('/reports/balance-sheet/export', [DashboardController::class, 'exportBalanceSheet'])
+            ->middleware('can:view-financials')
+            ->name('reports.export-balance-sheet');
 
         // Purchase Orders (XPOs)
         Route::get('/purchase-orders', [PurchaseOrderController::class, 'index'])->name('purchase_orders.index');
@@ -201,7 +203,7 @@ Route::middleware(['auth', CheckSubscription::class])->group(function () {
     // Daily Expenses
     Route::get('/expenses', [ExpenseController::class, 'index'])->name('expenses.index');
     Route::post('/expenses', [ExpenseController::class, 'store'])->name('expenses.store');
-    Route::delete('/expenses/{expense}', [ExpenseController::class, 'destroy'])->middleware('can:view-reports')->name('expenses.destroy');
+    Route::delete('/expenses/{expense}', [ExpenseController::class, 'destroy'])->middleware('can:delete-financial-records')->name('expenses.destroy');
 
     // Branch Switcher (Auth users)
     Route::match(['get', 'post'], '/switch-branch', [BranchController::class, 'switchBranch'])->name('branches.switch');
@@ -231,6 +233,7 @@ Route::middleware(['auth', CheckSubscription::class])->group(function () {
 
         Route::get('/settings', [SettingController::class, 'index'])->name('settings.index');
         Route::post('/settings', [SettingController::class, 'update'])->name('settings.update');
+        Route::post('/settings/role-permissions', [SettingController::class, 'updateRolePermissions'])->name('settings.role-permissions.update');
         Route::post('/settings/business-mode', [SettingController::class, 'switchBusinessMode'])->name('settings.business-mode');
         Route::get('/receipt-simulator', [SettingController::class, 'receiptSimulator'])->name('receipt.simulator');
         Route::match(['get', 'post'], '/settings/currency', [SettingController::class, 'addCurrency'])->name('settings.add-currency');

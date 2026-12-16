@@ -48,6 +48,7 @@
         </div>
     </div>
 
+    @can('view-financials')
     <!-- COGS -->
     <div class="glass-panel panel-body" style="border-left: 5px solid #6366f1; display: flex; align-items: center; justify-content: space-between;">
         <div>
@@ -73,6 +74,7 @@
             @endif
         </div>
     </div>
+    @endcan
 </div>
 
 <!-- Visual Analytics Charts Grid -->

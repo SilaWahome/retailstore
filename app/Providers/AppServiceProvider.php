@@ -32,7 +32,13 @@ class AppServiceProvider extends ServiceProvider
         }
 
         Gate::define('manage-inventory', function (User $user) {
-            return in_array($user->role, ['admin', 'manager']);
+            if ($user->role === 'admin') {
+                return true;
+            }
+            if ($user->role === 'manager') {
+                return $user->tenant?->roleCan('manager', 'manage_inventory') ?? true;
+            }
+            return false;
         });
 
         Gate::define('manage-settings', function (User $user) {
@@ -40,11 +46,43 @@ class AppServiceProvider extends ServiceProvider
         });
 
         Gate::define('manage-users', function (User $user) {
-            return in_array($user->role, ['superadmin', 'admin', 'manager'], true);
+            if (in_array($user->role, ['superadmin', 'admin'], true)) {
+                return true;
+            }
+            if ($user->role === 'manager') {
+                return $user->tenant?->roleCan('manager', 'manage_users') ?? true;
+            }
+            return false;
         });
 
         Gate::define('view-reports', function (User $user) {
-            return in_array($user->role, ['admin', 'manager', 'accountant']);
+            if (in_array($user->role, ['admin', 'accountant'], true)) {
+                return true;
+            }
+            if ($user->role === 'manager') {
+                return $user->tenant?->roleCan('manager', 'view_operational_reports') ?? true;
+            }
+            return false;
+        });
+
+        Gate::define('view-financials', function (User $user) {
+            if (in_array($user->role, ['admin', 'accountant'], true)) {
+                return true;
+            }
+            if ($user->role === 'manager') {
+                return $user->tenant?->roleCan('manager', 'view_financial_statements') ?? false;
+            }
+            return false;
+        });
+
+        Gate::define('delete-financial-records', function (User $user) {
+            if ($user->role === 'admin') {
+                return true;
+            }
+            if ($user->role === 'manager') {
+                return $user->tenant?->roleCan('manager', 'delete_sales_expenses') ?? false;
+            }
+            return false;
         });
 
         Gate::define('manage-saas', function (User $user) {

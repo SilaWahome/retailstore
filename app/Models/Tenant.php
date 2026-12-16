@@ -20,6 +20,7 @@ class Tenant extends Model
         'monthly_fee_ugx',
         'pending_bill_ugx',
         'tax_rate',
+        'role_permissions',
         'subscription_status',
         'subscription_package',
         'subscription_ends_at',
@@ -28,7 +29,54 @@ class Tenant extends Model
     protected $casts = [
         'monthly_fee_ugx' => 'decimal:2',
         'pending_bill_ugx' => 'decimal:2',
+        'role_permissions' => 'array',
     ];
+
+    public const DEFAULT_ROLE_PERMISSIONS = [
+        'manager' => [
+            'view_financial_statements' => false,
+            'view_payroll' => false,
+            'manage_users' => true,
+            'manage_inventory' => true,
+            'delete_sales_expenses' => false,
+            'view_operational_reports' => true,
+        ],
+        'cashier' => [
+            'edit_paid_receipts' => false,
+            'apply_discounts' => false,
+            'max_discount_pct' => 0,
+        ],
+    ];
+
+    public function rolePermissions(): array
+    {
+        $saved = is_array($this->role_permissions) ? $this->role_permissions : [];
+
+        return [
+            'manager' => array_merge(self::DEFAULT_ROLE_PERMISSIONS['manager'], $saved['manager'] ?? []),
+            'cashier' => array_merge(self::DEFAULT_ROLE_PERMISSIONS['cashier'], $saved['cashier'] ?? []),
+        ];
+    }
+
+    public function roleCan(string $role, string $permission): bool
+    {
+        if (in_array($role, ['admin', 'superadmin'], true)) {
+            return true;
+        }
+
+        $perms = $this->rolePermissions();
+        return (bool) ($perms[$role][$permission] ?? false);
+    }
+
+    public function maxCashierDiscountPct(): float
+    {
+        $perms = $this->rolePermissions();
+        if (!($perms['cashier']['apply_discounts'] ?? false)) {
+            return 0.0;
+        }
+
+        return max(0.0, min(100.0, (float) ($perms['cashier']['max_discount_pct'] ?? 0)));
+    }
 
     public function effectiveMonthlyFeeUgx(): float
     {
