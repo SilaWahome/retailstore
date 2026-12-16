@@ -24,6 +24,12 @@ class SaasSetting extends Model
         return $rate > 0 ? $rate : 3700.0;
     }
 
+    public static function annualDiscountPercent(): float
+    {
+        $pct = (float) (static::getValue('annual_discount_percent', '20') ?? 20);
+        return max(0.0, min(80.0, $pct));
+    }
+
     /**
      * @return array<string, float>
      */

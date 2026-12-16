@@ -39,9 +39,10 @@ class AuthController extends Controller
             ->get();
         $modules = SaasModules::allWithPricing();
         $usdExchangeRate = SaasSetting::usdExchangeRateUgx();
+        $annualDiscountPct = SaasSetting::annualDiscountPercent();
         $countries = PayrollJurisdiction::all();
 
-        return view('auth.register', compact('plans', 'modules', 'usdExchangeRate', 'countries'));
+        return view('auth.register', compact('plans', 'modules', 'usdExchangeRate', 'annualDiscountPct', 'countries'));
     }
 
     public function register(Request $request)
@@ -64,6 +65,7 @@ class AuthController extends Controller
             'plan_id' => 'nullable|required_without:modules|exists:subscription_plans,id',
             'modules' => 'nullable|required_without:plan_id|array|min:1',
             'modules.*' => ['string', Rule::in($validModuleKeys)],
+            'billing_cycle' => 'nullable|in:monthly,annual',
             'country_code' => ['required', Rule::in(PayrollJurisdiction::codes())],
             'name' => 'required|string|max:191',
             'email' => 'required|string|email|max:191|unique:users',
@@ -73,10 +75,12 @@ class AuthController extends Controller
         ]);
 
         $selectedModules = array_values(array_unique((array) ($request->input('modules') ?? [])));
+        $billingCycle = $request->input('billing_cycle', 'monthly') === 'annual' ? 'annual' : 'monthly';
         $businessType = $request->input('business_type');
         $plan = null;
         $totalUsd = 0.0;
         $totalUgx = 0.0;
+        $pendingBillUgx = 0.0;
 
         if (!empty($selectedModules)) {
             if (in_array('hotel', $selectedModules, true)) {
@@ -100,6 +104,12 @@ class AuthController extends Controller
             }
             $totalUsd = round($totalUsd, 2);
             $totalUgx = round($totalUsd * $rate, 2);
+
+            if ($billingCycle === 'annual') {
+                $discountPct = SaasSetting::annualDiscountPercent();
+                $annualUsd = round(($totalUsd * 12) * (1 - ($discountPct / 100)), 2);
+                $pendingBillUgx = round($annualUsd * $rate, 2);
+            }
         } else {
             $plan = SubscriptionPlan::findOrFail($request->plan_id);
             if ($businessType && $plan->business_type !== $businessType) {
@@ -125,9 +135,11 @@ class AuthController extends Controller
                 'current_plan_id' => $plan?->id,
                 'monthly_fee_usd' => $totalUsd,
                 'monthly_fee_ugx' => $totalUgx,
+                'pending_bill_ugx' => $pendingBillUgx,
                 'selected_modules' => !empty($selectedModules) ? $selectedModules : null,
+                'billing_cycle' => $billingCycle,
                 'subscription_status' => 'trial',
-                'subscription_package' => !empty($selectedModules) ? 'modular' : ($plan?->slug ?? 'retail-basic'),
+                'subscription_package' => !empty($selectedModules) ? ($billingCycle === 'annual' ? 'modular-annual' : 'modular') : ($plan?->slug ?? 'retail-basic'),
                 'subscription_ends_at' => Carbon::now()->addDays(14),
             ]);
 

@@ -20,6 +20,7 @@ class Tenant extends Model
         'monthly_fee_ugx',
         'monthly_fee_usd',
         'selected_modules',
+        'billing_cycle',
         'pending_bill_ugx',
         'tax_rate',
         'opening_time',

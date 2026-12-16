@@ -188,9 +188,18 @@
 
             {{-- Modular Paywall Selector --}}
             <div class="modules-section">
-                <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 0.4rem;">
-                    <strong style="font-size: 0.9rem;">Select Modules to Unlock (USD / Month)</strong>
-                    <span style="font-size: 0.74rem; color: #64748b;">14-day free trial &bull; Retained features match your selection</span>
+                <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 0.5rem;">
+                    <strong style="font-size: 0.9rem;">Select Modules to Unlock (USD)</strong>
+                    <div style="display: inline-flex; background: #e2e8f0; border-radius: 999px; padding: 3px; gap: 3px;">
+                        @php $oldCycle = old('billing_cycle', 'monthly'); @endphp
+                        <input type="hidden" name="billing_cycle" id="billing_cycle_input" value="{{ $oldCycle }}">
+                        <button type="button" id="cycle-monthly-btn" onclick="setBillingCycle('monthly')" style="border: none; border-radius: 999px; padding: 0.3rem 0.75rem; font-size: 0.74rem; font-weight: 700; cursor: pointer; background: {{ $oldCycle === 'monthly' ? '#0f172a' : 'transparent' }}; color: {{ $oldCycle === 'monthly' ? '#fff' : '#475569' }};">
+                            Monthly
+                        </button>
+                        <button type="button" id="cycle-annual-btn" onclick="setBillingCycle('annual')" style="border: none; border-radius: 999px; padding: 0.3rem 0.75rem; font-size: 0.74rem; font-weight: 700; cursor: pointer; background: {{ $oldCycle === 'annual' ? '#0f172a' : 'transparent' }}; color: {{ $oldCycle === 'annual' ? '#fff' : '#475569' }};">
+                            Pay Whole Year (Save {{ number_format($annualDiscountPct ?? 20, 0) }}%)
+                        </button>
+                    </div>
                 </div>
 
                 <div class="modules-grid">
@@ -219,8 +228,11 @@
 
                 <div class="paywall-bar">
                     <div>
-                        <div style="font-size: 0.74rem; color: #94a3b8;">Selected Monthly Plan</div>
-                        <div style="font-size: 1.15rem; font-weight: 800;" id="total-usd-label">$10.00 / month</div>
+                        <div style="font-size: 0.74rem; color: #94a3b8;" id="plan-cycle-label">Selected Monthly Plan</div>
+                        <div style="display: flex; align-items: baseline; gap: 0.5rem; flex-wrap: wrap;">
+                            <div style="font-size: 1.15rem; font-weight: 800;" id="total-usd-label">$10.00 / month</div>
+                            <span id="annual-savings-badge" style="display: none; font-size: 0.72rem; font-weight: 700; background: #10b981; color: #fff; padding: 0.15rem 0.5rem; border-radius: 999px;"></span>
+                        </div>
                     </div>
                     <div style="text-align: right;">
                         <div style="font-size: 0.72rem; color: #94a3b8;">Rate: 1 USD = {{ number_format($usdExchangeRate ?? 3700, 0) }} UGX</div>
@@ -242,9 +254,15 @@
 <script>
 document.addEventListener('DOMContentLoaded', () => {
     const rate = {{ (float) ($usdExchangeRate ?? 3700) }};
+    const annualDiscountPct = {{ (float) ($annualDiscountPct ?? 20) }};
     const checkboxes = document.querySelectorAll('.mod-checkbox');
     const usdLabel = document.getElementById('total-usd-label');
     const ugxLabel = document.getElementById('total-ugx-label');
+    const cycleLabel = document.getElementById('plan-cycle-label');
+    const savingsBadge = document.getElementById('annual-savings-badge');
+    const cycleInput = document.getElementById('billing_cycle_input');
+    const btnMonthly = document.getElementById('cycle-monthly-btn');
+    const btnAnnual = document.getElementById('cycle-annual-btn');
 
     const recalc = () => {
         let totalUsd = 0;
@@ -257,8 +275,34 @@ document.addEventListener('DOMContentLoaded', () => {
                 card?.classList.remove('selected');
             }
         });
-        usdLabel.textContent = `$${totalUsd.toFixed(2)} / month`;
-        ugxLabel.textContent = `UGX ${Math.round(totalUsd * rate).toLocaleString()} / mo`;
+
+        const cycle = cycleInput?.value === 'annual' ? 'annual' : 'monthly';
+        if (cycle === 'annual') {
+            const fullYear = totalUsd * 12;
+            const discounted = fullYear * (1 - (annualDiscountPct / 100));
+            const saved = fullYear - discounted;
+            cycleLabel.textContent = `Whole-Year Deal (${annualDiscountPct}% Off 12 Months)`;
+            usdLabel.innerHTML = `<span style="text-decoration:line-through;opacity:0.6;font-size:0.85rem;margin-right:0.35rem;">$${fullYear.toFixed(2)}</span> $${discounted.toFixed(2)} / year`;
+            ugxLabel.textContent = `UGX ${Math.round(discounted * rate).toLocaleString()} / yr`;
+            savingsBadge.style.display = 'inline-block';
+            savingsBadge.textContent = `Save $${saved.toFixed(2)}!`;
+        } else {
+            cycleLabel.textContent = 'Selected Monthly Plan (14-day free trial)';
+            usdLabel.textContent = `$${totalUsd.toFixed(2)} / month`;
+            ugxLabel.textContent = `UGX ${Math.round(totalUsd * rate).toLocaleString()} / mo`;
+            savingsBadge.style.display = 'none';
+        }
+    };
+
+    window.setBillingCycle = (mode) => {
+        if (cycleInput) cycleInput.value = mode;
+        if (btnMonthly && btnAnnual) {
+            btnMonthly.style.background = mode === 'monthly' ? '#0f172a' : 'transparent';
+            btnMonthly.style.color = mode === 'monthly' ? '#fff' : '#475569';
+            btnAnnual.style.background = mode === 'annual' ? '#0f172a' : 'transparent';
+            btnAnnual.style.color = mode === 'annual' ? '#fff' : '#475569';
+        }
+        recalc();
     };
 
     checkboxes.forEach(cb => cb.addEventListener('change', recalc));

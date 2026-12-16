@@ -56,6 +56,10 @@
             <label class="form-label" style="font-size: 0.78rem;">USD &rarr; UGX Rate *</label>
             <input class="form-input" type="number" step="1" min="100" name="usd_exchange_rate_ugx" value="{{ $usdExchangeRate ?? 3700 }}" required>
         </div>
+        <div>
+            <label class="form-label" style="font-size: 0.78rem;">Annual Deal Discount (%)</label>
+            <input class="form-input" type="number" step="0.5" min="0" max="80" name="annual_discount_percent" value="{{ $annualDiscountPct ?? 20 }}">
+        </div>
         @foreach(($moduleCatalog ?? []) as $mod)
             <div>
                 <label class="form-label" style="font-size: 0.78rem;">{{ $mod['name'] }} (USD/mo)</label>

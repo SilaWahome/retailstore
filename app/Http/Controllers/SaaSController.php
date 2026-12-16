@@ -82,6 +82,7 @@ class SaaSController extends Controller
             ->paginate(15, ['*'], 'iotec_page');
 
         $usdExchangeRate = SaasSetting::usdExchangeRateUgx();
+        $annualDiscountPct = SaasSetting::annualDiscountPercent();
         $moduleCatalog = SaasModules::allWithPricing();
         $packageChangePrompts = SupportTicket::with(['tenant', 'user'])
             ->where('status', 'open')
@@ -91,6 +92,7 @@ class SaaSController extends Controller
 
         return view('saas.analytics', compact(
             'usdExchangeRate',
+            'annualDiscountPct',
             'moduleCatalog',
             'packageChangePrompts',
             'totalTenants',
@@ -253,11 +255,15 @@ class SaaSController extends Controller
     {
         $data = $request->validate([
             'usd_exchange_rate_ugx' => 'required|numeric|min:100|max:1000000',
+            'annual_discount_percent' => 'nullable|numeric|min:0|max:80',
             'module_prices' => 'required|array',
             'module_prices.*' => 'required|numeric|min:0|max:10000',
         ]);
 
         SaasSetting::setValue('usd_exchange_rate_ugx', (string) round((float) $data['usd_exchange_rate_ugx'], 2));
+        if (array_key_exists('annual_discount_percent', $data) && $data['annual_discount_percent'] !== null) {
+            SaasSetting::setValue('annual_discount_percent', (string) round((float) $data['annual_discount_percent'], 1));
+        }
 
         $cleanPrices = [];
         foreach (array_keys(SaasModules::catalog()) as $modKey) {

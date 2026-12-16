@@ -111,7 +111,8 @@ class ModularRegistrationAndSaasPricingTest extends TestCase
             ->assertOk()
             ->assertSee('--accent-1')
             ->assertSee('regBlobGrad')
-            ->assertSee('Select Modules to Unlock (USD / Month)');
+            ->assertSee('Select Modules to Unlock (USD)')
+            ->assertSee('Pay Whole Year');
 
         $superadmin = User::factory()->create(['role' => 'superadmin', 'tenant_id' => null]);
         $this->actingAs($superadmin)->get(route('saas'))
@@ -158,5 +159,39 @@ class ModularRegistrationAndSaasPricingTest extends TestCase
             ->assertSee('Package Change Prompts (1)')
             ->assertSee('Locked Package Store')
             ->assertSee($hotelPlan->name);
+    }
+
+    public function test_annual_whole_year_deal_applies_saas_discount_on_registration(): void
+    {
+        $superadmin = User::factory()->create(['role' => 'superadmin', 'tenant_id' => null]);
+        $this->actingAs($superadmin)->post(route('saas.pricing-settings'), [
+            'usd_exchange_rate_ugx' => 4000,
+            'annual_discount_percent' => 25,
+            'module_prices' => [
+                'core_pos' => 10,
+                'hr_payroll' => 10,
+                'restaurant' => 20,
+                'hotel' => 30,
+            ],
+        ])->assertRedirect();
+
+        auth()->logout();
+
+        // Core POS ($10) + HR ($10) = $20/mo -> 12 months = $240 -> 25% off = $180 -> UGX 720,000
+        $this->post(route('register'), [
+            'shop_name' => 'Annual Deal Store',
+            'country_code' => 'UG',
+            'name' => 'Annual Owner',
+            'email' => 'annual@example.com',
+            'password' => 'secret123',
+            'password_confirmation' => 'secret123',
+            'modules' => ['core_pos', 'hr_payroll'],
+            'billing_cycle' => 'annual',
+        ])->assertRedirect('/');
+
+        $tenant = Tenant::where('name', 'Annual Deal Store')->firstOrFail();
+        $this->assertSame('annual', $tenant->billing_cycle);
+        $this->assertSame(20.0, (float) $tenant->monthly_fee_usd);
+        $this->assertSame(720000.0, (float) $tenant->pending_bill_ugx);
     }
 }
