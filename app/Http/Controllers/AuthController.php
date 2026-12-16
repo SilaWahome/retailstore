@@ -726,4 +726,27 @@ class AuthController extends Controller
             return redirect()->back()->withErrors(['error' => 'You have already checked in and checked out for today.']);
         }
     }
+
+    public function completeOnboarding(Request $request)
+    {
+        $user = auth()->user();
+        if ($user) {
+            $user->forceFill(['onboarding_completed_at' => Carbon::now()])->save();
+        }
+
+        return response()->json([
+            'ok' => true,
+            'completed_at' => $user?->onboarding_completed_at?->toIso8601String(),
+        ]);
+    }
+
+    public function resetOnboarding(Request $request)
+    {
+        $user = auth()->user();
+        if ($user) {
+            $user->forceFill(['onboarding_completed_at' => null])->save();
+        }
+
+        return response()->json(['ok' => true]);
+    }
 }

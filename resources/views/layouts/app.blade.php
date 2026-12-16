@@ -94,10 +94,10 @@
                         @if(in_array($authUser->role, ['admin', 'manager', 'receptionist']) && $authTenant->canAccess('room_booking'))
                         <li style="margin-top: 0.35rem;">
                             <div style="font-size: 0.68rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.06em; color: var(--text-muted); padding: 0.35rem 0.75rem;">Hotel & Front Desk</div>
-                            <a href="{{ route('hotel.rooms') }}" class="menu-link {{ request()->routeIs('hotel.rooms') ? 'active' : '' }}">
+                            <a href="{{ route('hotel.rooms') }}" data-tour="hotel-rooms" class="menu-link {{ request()->routeIs('hotel.rooms') ? 'active' : '' }}">
                                 <span class="menu-bullet"></span> Rooms & Guest Folios
                             </a>
-                            <a href="{{ route('hotel.availability') }}" class="menu-link {{ request()->routeIs('hotel.availability') ? 'active' : '' }}">
+                            <a href="{{ route('hotel.availability') }}" data-tour="hotel-availability" class="menu-link {{ request()->routeIs('hotel.availability') ? 'active' : '' }}">
                                 <span class="menu-bullet"></span> Availability &amp; Rate Calendar
                             </a>
                         </li>
@@ -109,14 +109,14 @@
                         </li>
                         @if(in_array($authUser->role, ['admin', 'manager', 'cashier', 'receptionist']) && $authTenant->canAccess('table_management'))
                         <li>
-                            <a href="{{ route('restaurant.tables') }}" class="menu-link {{ request()->routeIs('restaurant.tables') ? 'active' : '' }}">
+                            <a href="{{ route('restaurant.tables') }}" data-tour="restaurant-tables" class="menu-link {{ request()->routeIs('restaurant.tables') ? 'active' : '' }}">
                                 <span class="menu-bullet"></span> Floor & Table POS
                             </a>
                         </li>
                         @endif
                         @if(in_array($authUser->role, ['admin', 'manager', 'kitchen']) && $authTenant->canAccess('kds_display'))
                         <li>
-                            <a href="{{ route('restaurant.kds') }}" class="menu-link {{ request()->routeIs('restaurant.kds') ? 'active' : '' }}">
+                            <a href="{{ route('restaurant.kds') }}" data-tour="kds" class="menu-link {{ request()->routeIs('restaurant.kds') ? 'active' : '' }}">
                                 <span class="menu-bullet"></span> Kitchen Display (KDS)
                             </a>
                         </li>
@@ -144,7 +144,7 @@
 
                     @if(Auth::check() && in_array(Auth::user()->role, ['admin', 'manager']))
                     <li>
-                        <a href="{{ route('sales') }}" class="menu-link {{ request()->routeIs('sales') ? 'active' : '' }}">
+                        <a href="{{ route('sales') }}" data-tour="sales" class="menu-link {{ request()->routeIs('sales') ? 'active' : '' }}">
                             <span class="menu-bullet"></span> Store Dashboard
                         </a>
                     </li>
@@ -152,7 +152,7 @@
 
                     @if(Auth::check() && Auth::user()->role === 'cashier' && !($authTenant && $authTenant->isRestaurantOrHotel()))
                     <li>
-                        <a href="{{ route('cashier.dashboard') }}" class="menu-link {{ request()->routeIs('cashier.dashboard') ? 'active' : '' }}">
+                        <a href="{{ route('cashier.dashboard') }}" data-tour="cashier-dashboard" class="menu-link {{ request()->routeIs('cashier.dashboard') ? 'active' : '' }}">
                             <span class="menu-bullet"></span> Cashier Dashboard
                         </a>
                     </li>
@@ -160,7 +160,7 @@
 
                     @if(Auth::check() && Auth::user()->role !== 'superadmin' && Auth::user()->role !== 'accountant' && !($authTenant && $authTenant->isRestaurantOrHotel()))
                     <li>
-                        <a href="{{ route('pos') }}" class="menu-link {{ request()->routeIs('pos') ? 'active' : '' }}">
+                        <a href="{{ route('pos') }}" data-tour="pos" class="menu-link {{ request()->routeIs('pos') ? 'active' : '' }}">
                             <span class="menu-bullet"></span> POS Checkout
                         </a>
                     </li>
@@ -168,7 +168,7 @@
 
                     @if(Auth::check() && Auth::user()->role === 'admin')
                     <li>
-                        <a href="{{ route('branches.index') }}" class="menu-link {{ request()->routeIs('branches.*') ? 'active' : '' }}">
+                        <a href="{{ route('branches.index') }}" data-tour="branches" class="menu-link {{ request()->routeIs('branches.*') ? 'active' : '' }}">
                             <span class="menu-bullet"></span> Branch Management
                         </a>
                     </li>
@@ -176,12 +176,12 @@
 
                     @if(Auth::check() && in_array(Auth::user()->role, ['admin', 'manager']))
                     <li>
-                        <a href="{{ route('users.index') }}" class="menu-link {{ request()->routeIs('users.*') ? 'active' : '' }}">
+                        <a href="{{ route('users.index') }}" data-tour="users" class="menu-link {{ request()->routeIs('users.*') ? 'active' : '' }}">
                             <span class="menu-bullet"></span> User & Staff Management
                         </a>
                     </li>
                     <li>
-                        <a href="{{ route('attendance.biometrics.index') }}" class="menu-link {{ request()->routeIs('attendance.biometrics.*') ? 'active' : '' }}">
+                        <a href="{{ route('attendance.biometrics.index') }}" data-tour="biometrics" class="menu-link {{ request()->routeIs('attendance.biometrics.*') ? 'active' : '' }}">
                             <span class="menu-bullet"></span> Biometrics &amp; QR Attendance
                         </a>
                     </li>
@@ -189,7 +189,7 @@
                     
                     @if(Auth::check() && in_array(Auth::user()->role, ['admin', 'manager']))
                     <li>
-                        <a href="{{ route('products.index') }}" class="menu-link {{ request()->routeIs('products.*') ? 'active' : '' }}">
+                        <a href="{{ route('products.index') }}" data-tour="products" class="menu-link {{ request()->routeIs('products.*') ? 'active' : '' }}">
                             <span class="menu-bullet"></span> Products & Inventory
                         </a>
                     </li>
@@ -207,12 +207,12 @@
 
                     @if(Auth::check() && in_array(Auth::user()->role, ['admin', 'manager', 'accountant']))
                     <li>
-                        <a href="{{ route('purchase_orders.index') }}" class="menu-link {{ request()->routeIs('purchase_orders.*') ? 'active' : '' }}">
+                        <a href="{{ route('purchase_orders.index') }}" data-tour="purchase-orders" class="menu-link {{ request()->routeIs('purchase_orders.*') ? 'active' : '' }}">
                             <span class="menu-bullet"></span> Purchase Orders (XPOs)
                         </a>
                     </li>
                     <li>
-                        <a href="{{ route('reports.index') }}" class="menu-link {{ request()->routeIs('reports.*') ? 'active' : '' }}">
+                        <a href="{{ route('reports.index') }}" data-tour="reports" class="menu-link {{ request()->routeIs('reports.*') ? 'active' : '' }}">
                             <span class="menu-bullet"></span> Reports & Exports
                         </a>
                     </li>
@@ -220,7 +220,7 @@
 
                     @if(Auth::check() && Auth::user()->role !== 'superadmin')
                     <li>
-                        <a href="{{ route('quotations.index') }}" class="menu-link {{ request()->routeIs('quotations.*') ? 'active' : '' }}">
+                        <a href="{{ route('quotations.index') }}" data-tour="quotations" class="menu-link {{ request()->routeIs('quotations.*') ? 'active' : '' }}">
                             <span class="menu-bullet"></span> Quotations
                         </a>
                     </li>
@@ -228,12 +228,12 @@
 
                     @if(Auth::check() && in_array(Auth::user()->role, ['admin', 'manager', 'accountant']))
                     <li>
-                        <a href="{{ route('expenses.index') }}" class="menu-link {{ request()->routeIs('expenses.*') ? 'active' : '' }}">
+                        <a href="{{ route('expenses.index') }}" data-tour="expenses" class="menu-link {{ request()->routeIs('expenses.*') ? 'active' : '' }}">
                             <span class="menu-bullet"></span> Daily Expenses
                         </a>
                     </li>
                     <li>
-                        <a href="{{ route('payroll.index') }}" class="menu-link {{ request()->routeIs('payroll.index') || request()->routeIs('payroll.runs.*') ? 'active' : '' }}">
+                        <a href="{{ route('payroll.index') }}" data-tour="payroll" class="menu-link {{ request()->routeIs('payroll.index') || request()->routeIs('payroll.runs.*') ? 'active' : '' }}">
                             <span class="menu-bullet"></span> Payroll &amp; Journals
                         </a>
                     </li>
@@ -241,7 +241,7 @@
 
                     @if(Auth::check() && Auth::user()->role !== 'superadmin')
                     <li>
-                        <a href="{{ route('payroll.my_payslips') }}" class="menu-link {{ request()->routeIs('payroll.my_payslips') || request()->routeIs('payroll.payslip.*') ? 'active' : '' }}">
+                        <a href="{{ route('payroll.my_payslips') }}" data-tour="my-payslips" class="menu-link {{ request()->routeIs('payroll.my_payslips') || request()->routeIs('payroll.payslip.*') ? 'active' : '' }}">
                             <span class="menu-bullet"></span> My Payslips
                         </a>
                     </li>
@@ -249,7 +249,7 @@
 
                     @if(Auth::check() && Auth::user()->role === 'admin')
                     <li>
-                        <a href="{{ route('settings.index') }}" class="menu-link {{ request()->routeIs('settings.*') ? 'active' : '' }}">
+                        <a href="{{ route('settings.index') }}" data-tour="settings" class="menu-link {{ request()->routeIs('settings.*') ? 'active' : '' }}">
                             <span class="menu-bullet"></span> Settings
                         </a>
                     </li>
@@ -276,17 +276,17 @@
                 
                 @if(Auth::check() && Auth::user()->role === 'superadmin')
                 <li>
-                    <a href="{{ route('saas') }}" class="menu-link {{ request()->routeIs('saas') ? 'active' : '' }}">
+                    <a href="{{ route('saas') }}" data-tour="saas" class="menu-link {{ request()->routeIs('saas') ? 'active' : '' }}">
                         <span class="menu-bullet"></span> SaaS Dashboard
                     </a>
                 </li>
                 <li>
-                    <a href="{{ route('users.index') }}" class="menu-link {{ request()->routeIs('users.*') ? 'active' : '' }}">
+                    <a href="{{ route('users.index') }}" data-tour="users" class="menu-link {{ request()->routeIs('users.*') ? 'active' : '' }}">
                         <span class="menu-bullet"></span> User &amp; Staff Management
                     </a>
                 </li>
                 <li>
-                    <a href="{{ route('attendance.biometrics.index') }}" class="menu-link {{ request()->routeIs('attendance.biometrics.*') ? 'active' : '' }}">
+                    <a href="{{ route('attendance.biometrics.index') }}" data-tour="biometrics" class="menu-link {{ request()->routeIs('attendance.biometrics.*') ? 'active' : '' }}">
                         <span class="menu-bullet"></span> Biometrics &amp; QR Attendance
                     </a>
                 </li>
@@ -314,6 +314,7 @@
                 </div>
 
                 @if(Auth::check() && Auth::user()->role !== 'superadmin')
+                    <div data-tour="attendance-checkin">
                     @if(!$attendanceToday)
                         <form action="{{ route('attendance.toggle') }}" method="POST" style="margin-bottom: 0.5rem;">
                             @csrf
@@ -333,6 +334,7 @@
                             Shift Done ({{ substr($attendanceToday->check_in, 0, 5) }} - {{ substr($attendanceToday->check_out, 0, 5) }})
                         </div>
                     @endif
+                    </div>
                 @endif
 
                 <button id="theme-toggle-btn" class="btn-secondary" style="width: 100%; font-size: 0.85rem; padding: 0.55rem; background: rgba(255,255,255,0.04); border-color: var(--card-border); color: var(--text-main); margin-bottom: 0.5rem; display: flex; align-items: center; justify-content: center; gap: 0.5rem; border-radius: var(--radius-sm); font-weight: 600;">
@@ -374,7 +376,7 @@
                 </div>
 
                 @if(Auth::check() && in_array(Auth::user()->role, ['admin', 'manager']))
-                <div class="branch-selector-container">
+                <div class="branch-selector-container" data-tour="branch-switcher">
                     <form action="{{ route('branches.switch') }}" method="POST" style="margin: 0; display: flex; align-items: center; gap: 0.5rem;">
                         @csrf
                         <label for="header_branch_id" style="font-size: 0.85rem; font-weight: 600; color: var(--text-muted); display: flex; align-items: center; gap: 0.35rem; white-space: nowrap;">
@@ -421,6 +423,13 @@
                     </form>
                 </div>
                 @endif
+                @endif
+
+                @if(Auth::check())
+                <button type="button" id="topbar-tour-btn" class="tour-trigger-btn" onclick="window.startOnboardingTour && window.startOnboardingTour(true)" title="Open step-by-step system guide">
+                    <span>?</span>
+                    <span>System Guide</span>
+                </button>
                 @endif
             </header>
 
@@ -561,6 +570,8 @@
     @if(Auth::check() && Auth::user()->role === 'admin')
         @include('partials.soft_delete_modal')
     @endif
+
+    @include('partials.onboarding_tour')
 </body>
 </html>
 

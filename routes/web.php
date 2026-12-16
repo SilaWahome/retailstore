@@ -114,6 +114,11 @@ Route::get('/attendance/kiosk', [AuthController::class, 'showFingerprintKiosk'])
 Route::post('/attendance/kiosk-checkin', [AuthController::class, 'fingerprintCheckInOnly'])->name('attendance.kiosk_checkin');
 
 // Auth Routes
+Route::middleware('auth')->group(function () {
+    Route::post('/onboarding/complete', [AuthController::class, 'completeOnboarding'])->name('onboarding.complete');
+    Route::post('/onboarding/reset', [AuthController::class, 'resetOnboarding'])->name('onboarding.reset');
+});
+
 Route::middleware(['auth', CheckSubscription::class])->group(function () {
     Route::get('/logout', [AuthController::class, 'logout'])->name('logout');
     Route::post('/logout', [AuthController::class, 'logout']);
