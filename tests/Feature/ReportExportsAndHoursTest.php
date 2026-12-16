@@ -185,8 +185,9 @@ class ReportExportsAndHoursTest extends TestCase
             'payment_status' => 'paid',
         ]);
 
+        $expectedPrefix = 'VM-' . now()->format('m') . now()->weekOfMonth . now()->format('d') . '-';
         $this->assertNotNull($sale1->receipt_number);
-        $this->assertStringStartsWith('VMAXR-', $sale1->receipt_number);
+        $this->assertStringStartsWith($expectedPrefix, $sale1->receipt_number);
         $this->assertNotSame($sale1->receipt_number, $sale2->receipt_number);
 
         // Tracking by receipt_number filters to the exact receipt

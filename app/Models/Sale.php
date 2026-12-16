@@ -60,16 +60,16 @@ class Sale extends Model
 
     public static function formatReceiptNumber(?Tenant $tenant, int $id, ?\Carbon\Carbon $at = null): string
     {
-        $rawName = (string) ($tenant?->business_name ?: ($tenant?->name ?: 'STORE'));
-        $alpha = strtoupper(preg_replace('/[^A-Za-z0-9]/', '', $rawName) ?: 'STORE');
-        $prefix = substr($alpha, 0, 5);
+        $rawName = (string) ($tenant?->business_name ?: ($tenant?->name ?: 'ST'));
+        $alpha = strtoupper(preg_replace('/[^A-Za-z0-9]/', '', $rawName) ?: 'ST');
+        $prefix = substr($alpha, 0, 2);
         $date = $at ?? now();
         $month = $date->format('m');
-        $week = $date->format('W');
+        $weekOfMonth = (string) $date->weekOfMonth;
         $day = $date->format('d');
         $seq = str_pad((string) $id, 4, '0', STR_PAD_LEFT);
 
-        return "{$prefix}-{$month}W{$week}.{$day}-{$seq}";
+        return "{$prefix}-{$month}{$weekOfMonth}{$day}-{$seq}";
     }
 
     public function tenant()
