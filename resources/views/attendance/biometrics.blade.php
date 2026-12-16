@@ -279,9 +279,9 @@
     <div class="panel-body" style="border-bottom: 1px solid var(--card-border);">
         <h2 style="font-size: 1.15rem; font-weight: 700;">Enrolled Fingerprints (Superadmin &amp; Admin Control)</h2>
     </div>
-    <div class="custom-table-container" style="overflow-x: auto;">
+    <div class="custom-table-container" style="max-height: 380px; overflow-y: auto; overflow-x: auto;">
         <table class="custom-table">
-            <thead>
+            <thead style="position: sticky; top: 0; background: var(--card-bg, #0f172a); z-index: 1;">
                 <tr>
                     <th>Person Name</th>
                     @if($isSuperadmin)
@@ -376,9 +376,9 @@
             </button>
         </form>
     </div>
-    <div class="custom-table-container" style="overflow-x: auto;">
+    <div class="custom-table-container" style="max-height: 380px; overflow-y: auto; overflow-x: auto;">
         <table class="custom-table">
-            <thead>
+            <thead style="position: sticky; top: 0; background: var(--card-bg, #0f172a); z-index: 1;">
                 <tr>
                     <th>Date</th>
                     <th>Person / Staff</th>
@@ -446,9 +446,9 @@
             Logs every QR scan including exact GPS coordinates when a scan occurs outside shop premises.
         </p>
     </div>
-    <div class="custom-table-container" style="overflow-x: auto;">
+    <div class="custom-table-container" style="max-height: 380px; overflow-y: auto; overflow-x: auto;">
         <table class="custom-table">
-            <thead>
+            <thead style="position: sticky; top: 0; background: var(--card-bg, #0f172a); z-index: 1;">
                 <tr>
                     <th>Time</th>
                     <th>Staff</th>
