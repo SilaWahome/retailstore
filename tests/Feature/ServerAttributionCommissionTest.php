@@ -136,8 +136,14 @@ class ServerAttributionCommissionTest extends TestCase
         $this->assertSame('Fortunate', $sale->served_by_name);
         $this->assertSame(100000.0, (float) $sale->total);
 
-        // Manager generates monthly payroll draft run
-        $this->actingAs($manager)
+        // Owner generates monthly payroll draft run
+        $owner = User::factory()->create([
+            'tenant_id' => $tenant->id,
+            'branch_id' => $branch->id,
+            'role' => 'admin',
+            'name' => 'Owner User',
+        ]);
+        $this->actingAs($owner)
             ->post(route('payroll.runs.store'), [
                 'period_start' => now()->startOfMonth()->toDateString(),
                 'period_end' => now()->endOfMonth()->toDateString(),

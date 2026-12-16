@@ -84,7 +84,7 @@ class POSController extends Controller
             }
         }
 
-        $servers = ServerAttribution::allServerNamesForTenant($tenantId);
+        $servers = User::tenantServerNames($tenantId);
 
         return view('pos', compact('products', 'currencies', 'baseCurrency', 'tenant', 'editingSale', 'editingSaleData', 'servers'));
     }

@@ -127,4 +127,76 @@ class ReportExportsAndHoursTest extends TestCase
         $this->actingAs($admin)->get(route('reports.export-pdf', ['report_type' => 'balance_sheet']))->assertOk();
         $this->actingAs($manager)->get(route('reports.export-pdf', ['report_type' => 'balance_sheet']))->assertForbidden();
     }
+
+    public function test_unique_receipt_number_is_generated_printed_and_trackable(): void
+    {
+        $tenant = Tenant::create([
+            'name' => 'VMAX RADAR SEGUKU',
+            'business_name' => 'VMAX RADAR SEGUKU',
+            'business_type' => 'retail',
+            'subscription_status' => 'active',
+        ]);
+
+        Currency::create([
+            'tenant_id' => $tenant->id,
+            'code' => 'UGX',
+            'symbol' => 'UGX',
+            'exchange_rate' => 1,
+            'is_base' => true,
+        ]);
+
+        $branch = Branch::create([
+            'tenant_id' => $tenant->id,
+            'name' => 'Main',
+            'code' => 'MN',
+            'is_active' => true,
+        ]);
+
+        $admin = User::factory()->create([
+            'tenant_id' => $tenant->id,
+            'branch_id' => $branch->id,
+            'role' => 'admin',
+            'name' => 'Registered Admin',
+        ]);
+
+        $sale1 = Sale::create([
+            'tenant_id' => $tenant->id,
+            'branch_id' => $branch->id,
+            'user_id' => $admin->id,
+            'currency_code' => 'UGX',
+            'subtotal' => 15000,
+            'tax' => 0,
+            'total' => 15000,
+            'amount_paid' => 15000,
+            'payment_method' => 'cash',
+            'payment_status' => 'paid',
+        ]);
+
+        $sale2 = Sale::create([
+            'tenant_id' => $tenant->id,
+            'branch_id' => $branch->id,
+            'user_id' => $admin->id,
+            'currency_code' => 'UGX',
+            'subtotal' => 25000,
+            'tax' => 0,
+            'total' => 25000,
+            'amount_paid' => 25000,
+            'payment_method' => 'cash',
+            'payment_status' => 'paid',
+        ]);
+
+        $this->assertNotNull($sale1->receipt_number);
+        $this->assertStringStartsWith('VMAXR-', $sale1->receipt_number);
+        $this->assertNotSame($sale1->receipt_number, $sale2->receipt_number);
+
+        // Tracking by receipt_number filters to the exact receipt
+        $this->actingAs($admin)->get(route('reports.index', ['receipt_search' => $sale1->receipt_number]))
+            ->assertOk()
+            ->assertSee($sale1->receipt_number)
+            ->assertDontSee($sale2->receipt_number);
+
+        // PDF export includes the unique receipt_number
+        $pdf = $this->actingAs($admin)->get(route('reports.export-pdf', ['report_type' => 'sales_report']))->getContent();
+        $this->assertStringContainsString($sale1->receipt_number, $pdf);
+    }
 }

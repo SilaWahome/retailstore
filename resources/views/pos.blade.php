@@ -162,13 +162,13 @@
             </div>
 
             <div class="form-group" style="margin-bottom: 0.75rem;">
-                <label class="form-label" for="served-by-input">Served By / Waitress</label>
-                <input type="text" name="served_by_name" id="served-by-input" list="pos-servers-datalist" class="form-input" placeholder="Optional — select or type waitress name" style="padding: 0.6rem; font-size: 0.9rem;">
-                <datalist id="pos-servers-datalist">
+                <label class="form-label" for="served-by-input">Served By / Waitress (Registered Staff)</label>
+                <select name="served_by_name" id="served-by-input" class="form-input" style="padding: 0.6rem; font-size: 0.9rem;">
+                    <option value="">-- Self ({{ auth()->user()->name }}) --</option>
                     @foreach(($servers ?? []) as $srvName)
-                        <option value="{{ $srvName }}"></option>
+                        <option value="{{ $srvName }}">{{ $srvName }}</option>
                     @endforeach
-                </datalist>
+                </select>
             </div>
 
             <div class="form-row">
@@ -1711,7 +1711,7 @@
                             </div>
                             <div class="rp-screen" style="flex-direction:column;align-items:stretch;gap:0.45rem;">
                                 <div style="display:flex;justify-content:space-between;align-items:center;">
-                                    <span style="font-size:0.75rem;color:#94a3b8;">Receipt #${safeSaleId}</span>
+                                    <span style="font-size:0.75rem;color:#94a3b8;">${escapeReceiptHtml(sale.receipt_number || ('Receipt #' + safeSaleId))}</span>
                                     <strong style="font-size:0.95rem;color:#34d399;">${safeSymbol}${totalVal.toFixed(2)}</strong>
                                 </div>
                                 <div style="display:flex;align-items:center;gap:0.5rem;">
@@ -1740,7 +1740,7 @@
 
                         <!-- Receipt Metadata -->
                         <div style="font-size: 0.8rem; color: #333; margin-bottom: 1rem; display: flex; flex-direction: column; gap: 0.25rem;">
-                            <div style="display: flex; justify-content: space-between;"><span>Receipt No:</span><strong>#${safeSaleId}</strong></div>
+                            <div style="display: flex; justify-content: space-between;"><span>Receipt No:</span><strong>${escapeReceiptHtml(sale.receipt_number || ('#' + safeSaleId))}</strong></div>
                             <div style="display: flex; justify-content: space-between;"><span>Date & Time:</span><span>${escapeReceiptHtml(dateStr)}</span></div>
                             <div style="display: flex; justify-content: space-between;"><span>Server:</span><span>${escapeReceiptHtml(cashierName)}</span></div>
                             ${sale.served_by_name ? `<div style="display: flex; justify-content: space-between;"><span>Served By:</span><strong>${escapeReceiptHtml(sale.served_by_name)}</strong></div>` : ''}

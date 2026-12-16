@@ -162,6 +162,12 @@
             </select>
         </div>
 
+        <!-- Track by Receipt Number -->
+        <div class="form-group" style="margin-bottom: 0;">
+            <label class="form-label" for="receipt_search">Track Receipt #</label>
+            <input type="text" name="receipt_search" id="receipt_search" value="{{ request('receipt_search') }}" class="form-input" placeholder="e.g. VMAXR-12W51..." style="padding: 0.6rem; font-size: 0.9rem;">
+        </div>
+
         <!-- Filter by Transaction Status -->
         <div class="form-group" style="margin-bottom: 0;">
             <label class="form-label" for="transaction_status">Transaction Status</label>
@@ -269,7 +275,10 @@
                             @php $sumSales += $sale->total; @endphp
                             <tr style="{{ $sale->trashed() ? 'background: rgba(239, 68, 68, 0.05); opacity: 0.9;' : '' }}">
                                 <td>
-                                    <code>#{{ $sale->id }}</code>
+                                    <code style="font-weight: 700;">{{ $sale->receipt_number ?: ('#' . $sale->id) }}</code>
+                                    @if($sale->receipt_number)
+                                        <div style="font-size: 0.68rem; color: var(--text-muted);">ID #{{ $sale->id }}</div>
+                                    @endif
                                     @if($sale->trashed())
                                         <div style="font-size: 0.65rem; color: #ef4444; font-weight: 700;">[VOIDED]</div>
                                     @endif

@@ -119,7 +119,7 @@ class RestaurantController extends Controller
             'menuItems' => $menuItems,
             'modifierGroups' => MenuModifierGroup::with('modifiers')->orderBy('name')->get(),
             'checkedInRooms' => $checkedInRooms,
-            'servers' => ServerAttribution::allServerNamesForTenant($tenant?->id),
+            'servers' => User::tenantServerNames($tenant?->id),
         ]);
     }
 

@@ -10,6 +10,7 @@ class RestaurantOrder extends Model
     use HasTenant;
 
     protected $fillable = [
+        'receipt_number',
         'tenant_id',
         'table_id',
         'server_id',
@@ -36,6 +37,19 @@ class RestaurantOrder extends Model
         'change_amount_ugx' => 'decimal:2',
         'closed_at' => 'datetime',
     ];
+
+    protected static function booted(): void
+    {
+        static::created(function (RestaurantOrder $order) {
+            if (empty($order->receipt_number)) {
+                $tenant = $order->tenant_id ? Tenant::find($order->tenant_id) : null;
+                $at = $order->created_at ? \Carbon\Carbon::parse($order->created_at) : now();
+                $order->updateQuietly([
+                    'receipt_number' => Sale::formatReceiptNumber($tenant, (int) $order->id, $at),
+                ]);
+            }
+        });
+    }
 
     public function table()
     {

@@ -381,6 +381,16 @@ class DashboardController extends Controller
         if ($servedByFilter) {
             ServerAttribution::applyServedByFilter($salesQuery, $tenantId, $servedByFilter, 'sales');
         }
+        if ($request->filled('receipt_search')) {
+            $needle = trim((string) $request->receipt_search);
+            $numericId = ltrim($needle, '#');
+            $salesQuery->where(function ($q) use ($needle, $numericId) {
+                $q->where('receipt_number', 'like', '%' . $needle . '%');
+                if (ctype_digit($numericId)) {
+                    $q->orWhere('id', (int) $numericId);
+                }
+            });
+        }
         $sales = $salesQuery->orderByDesc('created_at')->get();
 
         // 2. Expenses query
@@ -794,7 +804,7 @@ class DashboardController extends Controller
                 
                 foreach ($query->orderByDesc('created_at')->get() as $row) {
                     fputcsv($file, [
-                        '#' . $row->id,
+                        $row->receipt_number ?: ('#' . $row->id),
                         $row->created_at->format('Y-m-d H:i'),
                         $this->sanitizeCsvCell($row->effectiveServerName()),
                         $this->sanitizeCsvCell($row->user->name ?? 'System'),
@@ -1037,7 +1047,7 @@ class DashboardController extends Controller
                 foreach ($query->orderByDesc('created_at')->get() as $row) {
                     $debtBalance = $row->total - $row->amount_paid;
                     fputcsv($file, [
-                        '#' . $row->id,
+                        $row->receipt_number ?: ('#' . $row->id),
                         $row->created_at->format('Y-m-d H:i'),
                         $row->customer_name ?: 'Unknown Debtor',
                         $row->customer_phone ?: 'N/A',
@@ -1249,13 +1259,13 @@ class DashboardController extends Controller
         if ($reportType === 'sales_report') {
             $title = 'Sales Transactions Report';
             $columns = [
-                ['label' => 'Sale #', 'width' => 60.0, 'align' => 'left'],
-                ['label' => 'Date & Time', 'width' => 115.0, 'align' => 'left'],
-                ['label' => 'Served By', 'width' => 145.0, 'align' => 'left'],
-                ['label' => 'Rung By', 'width' => 135.0, 'align' => 'left'],
-                ['label' => 'Customer', 'width' => 135.0, 'align' => 'left'],
+                ['label' => 'Receipt #', 'width' => 115.0, 'align' => 'left'],
+                ['label' => 'Date & Time', 'width' => 105.0, 'align' => 'left'],
+                ['label' => 'Served By', 'width' => 120.0, 'align' => 'left'],
+                ['label' => 'Rung By', 'width' => 120.0, 'align' => 'left'],
+                ['label' => 'Customer', 'width' => 120.0, 'align' => 'left'],
                 ['label' => 'Method', 'width' => 78.0, 'align' => 'center'],
-                ['label' => 'Total (' . $sym . ')', 'width' => 110.0, 'align' => 'right'],
+                ['label' => 'Total (' . $sym . ')', 'width' => 120.0, 'align' => 'right'],
             ];
             $q = Sale::with(['user', 'servedByUser']);
             if ($startDate && $endDate) {
@@ -1270,7 +1280,7 @@ class DashboardController extends Controller
             $list = $q->orderByDesc('created_at')->limit(500)->get();
             foreach ($list as $s) {
                 $rows[] = [
-                    '#' . $s->id,
+                    $s->receipt_number ?: ('#' . $s->id),
                     $s->created_at?->format('Y-m-d H:i') ?? '-',
                     $s->effectiveServerName(),
                     $s->user?->name ?? 'System',

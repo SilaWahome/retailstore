@@ -269,20 +269,17 @@
                             Active: {{ activeOrder.served_by_name }}
                         </span>
                     </div>
-                    <input
+                    <select
                         id="served-by-waitress"
                         ref="servedByInputRef"
                         v-model="selectedServerName"
-                        type="text"
-                        list="restaurant-servers-datalist"
-                        placeholder="Select or type waitress name..."
-                        @input="serverValidationError = ''"
+                        @change="serverValidationError = ''"
                         class="w-full px-3 py-2 rounded-xl border text-xs font-semibold bg-white text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-500"
                         :class="serverValidationError ? 'border-rose-500 ring-1 ring-rose-400' : 'border-slate-300'"
-                    />
-                    <datalist id="restaurant-servers-datalist">
-                        <option v-for="srv in (servers || [])" :key="srv" :value="srv" />
-                    </datalist>
+                    >
+                        <option value="">-- Select Registered Staff --</option>
+                        <option v-for="srv in (servers || [])" :key="srv" :value="srv">{{ srv }}</option>
+                    </select>
                     <div v-if="servers && servers.length" class="flex flex-wrap gap-1.5">
                         <button
                             v-for="srv in servers.slice(0, 8)"
@@ -664,7 +661,7 @@
 
                             <div class="text-center border-b border-dashed border-slate-300 pb-2">
                                 <div class="font-extrabold text-sm uppercase">{{ page.props.auth?.tenant?.name || 'Luxeshop' }}</div>
-                                <div class="text-[11px] text-slate-500">Order #{{ receiptPreviewOrder.id }} • Table {{ receiptPreviewOrder.table?.table_number || activeTable?.table_number }}</div>
+                                <div class="text-[11px] text-slate-500">{{ receiptPreviewOrder.receipt_number || ('Order #' + receiptPreviewOrder.id) }} • Table {{ receiptPreviewOrder.table?.table_number || activeTable?.table_number }}</div>
                                 <div class="text-[11px] text-slate-600 font-semibold">
                                     Served By: {{ receiptPreviewOrder.served_by_name || receiptPreviewOrder.server?.name || selectedServerName || user?.name || 'Staff' }}
                                 </div>
@@ -1751,7 +1748,7 @@ const printReceiptIframe = (order) => {
             <p>Tel: ${escapeReceiptHtml(t.phone || '')}</p>
         </div>
         <div style="font-size:8.5pt;margin-bottom:6px;">
-            <div style="display:flex;justify-content:space-between;"><span>Receipt No:</span><strong>#${escapeReceiptHtml(order.id)}</strong></div>
+            <div style="display:flex;justify-content:space-between;"><span>Receipt No:</span><strong>${escapeReceiptHtml(order.receipt_number || ('#' + order.id))}</strong></div>
             <div style="display:flex;justify-content:space-between;"><span>Table:</span><strong>T-${tableNum}</strong></div>
             <div style="display:flex;justify-content:space-between;"><span>Date & Time:</span><span>${dateStr}</span></div>
             <div style="display:flex;justify-content:space-between;"><span>Served By:</span><strong>${escapeReceiptHtml(order.served_by_name || order.server?.name || u.name || 'Staff')}</strong></div>
