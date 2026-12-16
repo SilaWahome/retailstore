@@ -9,8 +9,12 @@ use App\Models\Category;
 use App\Models\Attendance;
 use App\Models\FingerprintTemplate;
 use App\Models\PayrollPolicy;
+use App\Models\SaasSetting;
+use App\Models\SubscriptionPlan;
+use App\Models\TenantModule;
 use App\Services\AfisService;
 use App\Support\PayrollJurisdiction;
+use App\Support\SaasModules;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Hash;
@@ -29,13 +33,15 @@ class AuthController extends Controller
         if (Auth::check()) {
             return redirect('/');
         }
-        $plans = \App\Models\SubscriptionPlan::with('features')
+        $plans = SubscriptionPlan::with('features')
             ->where('is_active', true)
             ->orderBy('price_ugx')
             ->get();
+        $modules = SaasModules::allWithPricing();
+        $usdExchangeRate = SaasSetting::usdExchangeRateUgx();
         $countries = PayrollJurisdiction::all();
 
-        return view('auth.register', compact('plans', 'countries'));
+        return view('auth.register', compact('plans', 'modules', 'usdExchangeRate', 'countries'));
     }
 
     public function register(Request $request)
@@ -49,11 +55,15 @@ class AuthController extends Controller
         }
         RateLimiter::hit($registerThrottleKey, 600);
 
+        $validModuleKeys = array_keys(SaasModules::catalog());
+
         $request->validate([
             'shop_name' => 'required|string|max:191',
             'business_name' => 'nullable|string|max:191',
-            'business_type' => 'required|in:retail,restaurant,hotel',
-            'plan_id' => 'required|exists:subscription_plans,id',
+            'business_type' => 'nullable|in:retail,restaurant,hotel',
+            'plan_id' => 'nullable|required_without:modules|exists:subscription_plans,id',
+            'modules' => 'nullable|required_without:plan_id|array|min:1',
+            'modules.*' => ['string', Rule::in($validModuleKeys)],
             'country_code' => ['required', Rule::in(PayrollJurisdiction::codes())],
             'name' => 'required|string|max:191',
             'email' => 'required|string|email|max:191|unique:users',
@@ -62,9 +72,42 @@ class AuthController extends Controller
             'location' => 'nullable|string|max:191',
         ]);
 
-        $plan = \App\Models\SubscriptionPlan::findOrFail($request->plan_id);
-        if ($plan->business_type !== $request->business_type) {
-            return back()->withErrors(['plan_id' => 'Selected plan does not match the chosen business type.'])->withInput();
+        $selectedModules = array_values(array_unique((array) ($request->input('modules') ?? [])));
+        $businessType = $request->input('business_type');
+        $plan = null;
+        $totalUsd = 0.0;
+        $totalUgx = 0.0;
+
+        if (!empty($selectedModules)) {
+            if (in_array('hotel', $selectedModules, true)) {
+                $businessType = 'hotel';
+                $plan = SubscriptionPlan::where('slug', 'hotel-pro')->first()
+                    ?: SubscriptionPlan::where('business_type', 'hotel')->first();
+            } elseif (in_array('restaurant', $selectedModules, true)) {
+                $businessType = 'restaurant';
+                $plan = SubscriptionPlan::where('slug', 'restaurant-only')->first()
+                    ?: SubscriptionPlan::where('business_type', 'restaurant')->first();
+            } else {
+                $businessType = 'retail';
+                $plan = SubscriptionPlan::where('slug', 'retail-basic')->first()
+                    ?: SubscriptionPlan::where('business_type', 'retail')->first();
+            }
+
+            $modulePrices = SaasSetting::modulePricesUsd();
+            $rate = SaasSetting::usdExchangeRateUgx();
+            foreach ($selectedModules as $modKey) {
+                $totalUsd += (float) ($modulePrices[$modKey] ?? 0.0);
+            }
+            $totalUsd = round($totalUsd, 2);
+            $totalUgx = round($totalUsd * $rate, 2);
+        } else {
+            $plan = SubscriptionPlan::findOrFail($request->plan_id);
+            if ($businessType && $plan->business_type !== $businessType) {
+                return back()->withErrors(['plan_id' => 'Selected plan does not match the chosen business type.'])->withInput();
+            }
+            $businessType = $plan->business_type;
+            $totalUgx = (float) $plan->price_ugx;
+            $totalUsd = round($totalUgx / SaasSetting::usdExchangeRateUgx(), 2);
         }
 
         $country = PayrollJurisdiction::get($request->country_code);
@@ -78,12 +121,27 @@ class AuthController extends Controller
                 'phone' => $request->phone,
                 'location' => $request->location,
                 'country_code' => $country['code'],
-                'business_type' => $request->business_type,
-                'current_plan_id' => $plan->id,
+                'business_type' => $businessType,
+                'current_plan_id' => $plan?->id,
+                'monthly_fee_usd' => $totalUsd,
+                'monthly_fee_ugx' => $totalUgx,
+                'selected_modules' => !empty($selectedModules) ? $selectedModules : null,
                 'subscription_status' => 'trial',
-                'subscription_package' => $plan->slug,
+                'subscription_package' => !empty($selectedModules) ? 'modular' : ($plan?->slug ?? 'retail-basic'),
                 'subscription_ends_at' => Carbon::now()->addDays(14),
             ]);
+
+            if (!empty($selectedModules)) {
+                $modulePrices = SaasSetting::modulePricesUsd();
+                foreach ($selectedModules as $modKey) {
+                    TenantModule::create([
+                        'tenant_id' => $tenant->id,
+                        'module_key' => $modKey,
+                        'price_usd' => (float) ($modulePrices[$modKey] ?? 0.0),
+                        'is_enabled' => true,
+                    ]);
+                }
+            }
 
             // Create admin user
             $user = User::create([

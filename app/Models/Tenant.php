@@ -18,6 +18,8 @@ class Tenant extends Model
         'business_type',
         'current_plan_id',
         'monthly_fee_ugx',
+        'monthly_fee_usd',
+        'selected_modules',
         'pending_bill_ugx',
         'tax_rate',
         'opening_time',
@@ -31,6 +33,8 @@ class Tenant extends Model
 
     protected $casts = [
         'monthly_fee_ugx' => 'decimal:2',
+        'monthly_fee_usd' => 'decimal:2',
+        'selected_modules' => 'array',
         'pending_bill_ugx' => 'decimal:2',
         'role_permissions' => 'array',
     ];
@@ -106,8 +110,23 @@ class Tenant extends Model
             return $customFee;
         }
 
+        $usdFee = (float) ($this->monthly_fee_usd ?? 0);
+        if ($usdFee > 0) {
+            return round($usdFee * SaasSetting::usdExchangeRateUgx(), 2);
+        }
+
         $planPrice = (float) ($this->plan?->price_ugx ?? 0);
         return $planPrice > 0 ? $planPrice : 20000.0;
+    }
+
+    public function effectiveMonthlyFeeUsd(): float
+    {
+        $usdFee = (float) ($this->monthly_fee_usd ?? 0);
+        if ($usdFee > 0) {
+            return $usdFee;
+        }
+
+        return round($this->effectiveMonthlyFeeUgx() / SaasSetting::usdExchangeRateUgx(), 2);
     }
 
     public function pendingBillAmountUgx(): float
@@ -140,8 +159,26 @@ class Tenant extends Model
         return $this->belongsTo(SubscriptionPlan::class, 'current_plan_id');
     }
 
+    public function tenantModules()
+    {
+        return $this->hasMany(TenantModule::class);
+    }
+
     public function canAccess(string $featureKey): bool
     {
+        $enabledModules = $this->tenantModules()
+            ->where('is_enabled', true)
+            ->pluck('module_key')
+            ->all();
+
+        if (!empty($enabledModules)) {
+            return in_array($featureKey, \App\Support\SaasModules::featuresForModules($enabledModules), true);
+        }
+
+        if (is_array($this->selected_modules) && !empty($this->selected_modules)) {
+            return in_array($featureKey, \App\Support\SaasModules::featuresForModules($this->selected_modules), true);
+        }
+
         if (!$this->current_plan_id) {
             return false;
         }

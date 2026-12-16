@@ -27,37 +27,136 @@
     <link rel="stylesheet" href="{{ asset('css/app.css') }}?v={{ filemtime(public_path('css/app.css')) }}">
 
     <style>
-        /* ── SaaS Two-panel login layout ───────────────────────────────────── */
+        :root {
+            --accent-1: #f59e0b;
+            --accent-2: #ea580c;
+        }
+
+        /* ── Clean Mobile-First & Desktop Login Layout (Mockup-Inspired) ──── */
+        body {
+            background: #f3f4f6 !important;
+            color: #0f172a !important;
+            font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+        }
+
         .login-split-wrapper {
             display: flex;
             min-height: 100vh;
-            background-color: var(--bg-dark);
-            background-image: var(--bg-image);
-            background-attachment: fixed;
+            align-items: center;
+            justify-content: center;
+            padding: 1.5rem;
+            background: radial-gradient(circle at top right, color-mix(in srgb, var(--accent-1) 18%, #f8fafc), #f3f4f6 60%);
         }
 
-        /* Left panel – hero image & status */
         .login-hero-panel {
-            flex: 1;
+            display: none !important;
+        }
+
+        .login-form-panel {
             position: relative;
+            width: 100%;
+            max-width: 440px;
+            background: #ffffff;
+            color: #0f172a;
+            border-radius: 28px;
+            padding: 2.25rem 2rem;
+            box-shadow: 0 24px 60px rgba(15, 23, 42, 0.10);
             overflow: hidden;
+            display: flex;
+            flex-direction: column;
+            gap: 1.15rem;
+        }
+
+        .login-top-accent {
+            position: absolute;
+            top: -12px;
+            right: -12px;
+            width: 175px;
+            height: 145px;
+            pointer-events: none;
+            z-index: 0;
+        }
+
+        .login-form-panel > *:not(.login-top-accent) {
+            position: relative;
+            z-index: 1;
+        }
+
+        .login-form-panel .form-label {
+            color: #64748b !important;
+            font-size: 0.78rem !important;
+            font-weight: 600 !important;
+        }
+
+        .login-form-panel .form-input {
+            background: #ffffff !important;
+            color: #0f172a !important;
+            border: 1.5px solid #e2e8f0 !important;
+            border-radius: 12px !important;
+        }
+
+        .login-form-panel .form-input:focus {
+            border-color: var(--accent-1) !important;
+            box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent-1) 18%, transparent) !important;
+        }
+
+        .login-form-panel h1,
+        .login-form-panel h2 {
+            color: #0f172a !important;
+        }
+
+        .login-form-panel p,
+        .login-form-panel span {
+            --text-main: #0f172a;
+            --text-muted: #64748b;
+        }
+
+        #submit-btn {
+            border-radius: 999px !important;
+            background: linear-gradient(135deg, var(--accent-1), var(--accent-2)) !important;
+            color: #ffffff !important;
+            box-shadow: 0 10px 22px color-mix(in srgb, var(--accent-2) 30%, transparent) !important;
+        }
+
+        .portal-tabs {
+            display: flex;
+            background: #f1f5f9;
+            padding: 4px;
+            border-radius: 999px;
+            gap: 4px;
+        }
+
+        .portal-tab {
+            flex: 1;
+            border: none;
+            background: transparent;
+            padding: 0.5rem 0.75rem;
+            border-radius: 999px;
+            font-size: 0.78rem;
+            font-weight: 700;
+            color: #64748b;
+            cursor: pointer;
+            transition: all 0.2s ease;
+        }
+
+        .portal-tab.active {
+            background: #ffffff;
+            color: #0f172a;
+            box-shadow: 0 2px 8px rgba(15, 23, 42, 0.08);
+        }
+
+        .demo-credentials-box {
             display: none;
         }
-
-        .login-hero-panel img {
-            width: 100%;
-            height: 100%;
-            object-fit: cover;
-            object-position: center top;
-            display: block;
-        }
-
-        /* Dark gradient overlay so text reads well */
-        .login-hero-panel::after {
-            content: '';
-            position: absolute;
-            inset: 0;
-            background: linear-gradient(
+    </style>
+    <script>
+        try {
+            const c1 = localStorage.getItem('luxeshop_brand_color');
+            const c2 = localStorage.getItem('luxeshop_brand_secondary');
+            if (c1 && /^#[0-9A-Fa-f]{6}$/.test(c1)) document.documentElement.style.setProperty('--accent-1', c1);
+            if (c2 && /^#[0-9A-Fa-f]{6}$/.test(c2)) document.documentElement.style.setProperty('--accent-2', c2);
+        } catch (e) {}
+    </script>
                 135deg,
                 rgba(8, 8, 16, 0.70) 0%,
                 rgba(139, 92, 246, 0.40) 60%,
@@ -379,6 +478,15 @@
 
         {{-- ── RIGHT: SaaS Auth Form Panel ── --}}
         <div class="login-form-panel">
+            <svg class="login-top-accent" viewBox="0 0 200 170" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+                <defs>
+                    <linearGradient id="loginBlobGrad" x1="0" y1="0" x2="1" y2="1">
+                        <stop offset="0%" stop-color="var(--accent-1)" />
+                        <stop offset="100%" stop-color="var(--accent-2)" />
+                    </linearGradient>
+                </defs>
+                <path d="M55 0H200V145C175 160 142 152 132 124C122 96 92 98 76 74C60 50 32 30 55 0Z" fill="url(#loginBlobGrad)" />
+            </svg>
 
             {{-- Header --}}
             <div style="display: flex; justify-content: space-between; align-items: center;">

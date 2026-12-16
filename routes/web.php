@@ -273,6 +273,7 @@ Route::middleware(['auth', CheckSubscription::class])->group(function () {
     // SaaS Superadmin Dashboard
     Route::middleware('can:manage-saas')->group(function () {
         Route::get('/saas', [SaaSController::class, 'index'])->name('saas');
+        Route::post('/saas/pricing-settings', [SaaSController::class, 'updatePricingSettings'])->name('saas.pricing-settings');
         Route::match(['get', 'post'], '/saas/clients/{tenant}/subscription', [SaaSController::class, 'updateSubscription'])->name('saas.clients.subscription');
         Route::match(['get', 'post'], '/saas/clients/{tenant}/status', [SaaSController::class, 'toggleStatus'])->name('saas.clients.status');
         Route::match(['get', 'post'], '/saas/clients/{tenant}/renew', [SaaSController::class, 'renewSubscription'])->name('saas.clients.renew');

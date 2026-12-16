@@ -8,6 +8,8 @@ use App\Models\Product;
 use App\Models\Sale;
 use App\Models\SupportTicket;
 use App\Models\IoTecTransaction;
+use App\Models\SaasSetting;
+use App\Support\SaasModules;
 use Illuminate\Http\Request;
 use Carbon\Carbon;
 
@@ -76,7 +78,12 @@ class SaaSController extends Controller
             ->orderBy('created_at', 'desc')
             ->paginate(15, ['*'], 'iotec_page');
 
+        $usdExchangeRate = SaasSetting::usdExchangeRateUgx();
+        $moduleCatalog = SaasModules::allWithPricing();
+
         return view('saas.analytics', compact(
+            'usdExchangeRate',
+            'moduleCatalog',
             'totalTenants',
             'totalAdmins',
             'totalProducts',
@@ -230,5 +237,24 @@ class SaaSController extends Controller
         session()->forget(['tenant_id', 'impersonating_from_saas', 'original_superadmin_id', 'impersonated_tenant_name']);
 
         return redirect()->route('saas')->with('success', 'Returned to SaaS Superadmin Dashboard.');
+    }
+
+    public function updatePricingSettings(Request $request)
+    {
+        $data = $request->validate([
+            'usd_exchange_rate_ugx' => 'required|numeric|min:100|max:1000000',
+            'module_prices' => 'required|array',
+            'module_prices.*' => 'required|numeric|min:0|max:10000',
+        ]);
+
+        SaasSetting::setValue('usd_exchange_rate_ugx', (string) round((float) $data['usd_exchange_rate_ugx'], 2));
+
+        $cleanPrices = [];
+        foreach (array_keys(SaasModules::catalog()) as $modKey) {
+            $cleanPrices[$modKey] = round((float) ($data['module_prices'][$modKey] ?? 0), 2);
+        }
+        SaasSetting::setValue('module_prices_usd', json_encode($cleanPrices));
+
+        return redirect()->route('saas')->with('success', 'USD module prices and exchange rate updated.');
     }
 }

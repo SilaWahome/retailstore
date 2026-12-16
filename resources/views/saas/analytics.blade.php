@@ -12,6 +12,32 @@
     </div>
 </div>
 
+{{-- USD Module Pricing & Exchange Rate --}}
+<div class="glass-panel" style="margin-bottom: 1.5rem;">
+    <div class="panel-body" style="border-bottom: 1px solid var(--card-border);">
+        <h2 style="font-size: 1.05rem; font-weight: 700;">USD Module Pricing &amp; Exchange Rate</h2>
+        <p style="color: var(--text-muted); font-size: 0.82rem; margin-top: 0.2rem;">
+            Set per-module monthly prices in USD and the USD &rarr; UGX exchange rate used on registration &amp; billing.
+        </p>
+    </div>
+    <form action="{{ route('saas.pricing-settings') }}" method="POST" class="panel-body" style="display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 0.85rem; align-items: end;">
+        @csrf
+        <div>
+            <label class="form-label" style="font-size: 0.78rem;">USD &rarr; UGX Rate *</label>
+            <input class="form-input" type="number" step="1" min="100" name="usd_exchange_rate_ugx" value="{{ $usdExchangeRate ?? 3700 }}" required>
+        </div>
+        @foreach(($moduleCatalog ?? []) as $mod)
+            <div>
+                <label class="form-label" style="font-size: 0.78rem;">{{ $mod['name'] }} (USD/mo)</label>
+                <input class="form-input" type="number" step="0.01" min="0" name="module_prices[{{ $mod['key'] }}]" value="{{ $mod['price_usd'] }}" required>
+            </div>
+        @endforeach
+        <div>
+            <button type="submit" class="btn-primary">Save USD Pricing</button>
+        </div>
+    </form>
+</div>
+
 <!-- Financial & Platform Metrics Grid -->
 <div class="grid-2" style="margin-bottom: 2rem; gap: 1.5rem;">
     <!-- Row 1: Core SaaS Metrics -->

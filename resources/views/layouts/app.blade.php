@@ -33,6 +33,14 @@
             ? Auth::user()->tenant->brand_secondary_color
             : '#f59e0b';
     @endphp
+    @if(Auth::check() && Auth::user()->tenant)
+    <script>
+        try {
+            localStorage.setItem('luxeshop_brand_color', @json($brandColor));
+            localStorage.setItem('luxeshop_brand_secondary', @json($brandSecondary));
+        } catch (e) {}
+    </script>
+    @endif
     <style>
         :root, :root.dark, :root.light-theme, html.light-theme, html.light {
             --primary: {{ $brandColor }} !important;

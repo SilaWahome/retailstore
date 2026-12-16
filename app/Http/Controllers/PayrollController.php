@@ -1118,6 +1118,13 @@ class PayrollController extends Controller
         if (!$this->canPayrollViewer($user)) {
             abort(403, 'Only admins, managers, or accountants can access payroll management.');
         }
+
+        $tenant = $user->tenant;
+        if ($tenant && ($tenant->tenantModules()->exists() || !empty($tenant->selected_modules))) {
+            if (!$tenant->canAccess('hr_payroll')) {
+                abort(403, 'Your subscription does not include the HR & Payroll module.');
+            }
+        }
     }
 
     private function authorizeApproveOrConfigure(User $user): void
