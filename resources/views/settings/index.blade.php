@@ -284,7 +284,7 @@
 
     {{-- Role Access & Permissions (Owner / Admin Only) --}}
     @php $rolePerms = $tenant->rolePermissions(); @endphp
-    <div class="glass-panel" style="margin-top: 2rem;">
+    <div id="role-permissions" class="glass-panel" style="margin-top: 2rem;">
         <div class="panel-body" style="border-bottom: 1px solid var(--card-border);">
             <h2 style="font-size: 1.15rem; font-weight: 700;">Role Access &amp; Permissions (Manager &amp; Cashier)</h2>
             <p style="color: var(--text-muted); font-size: 0.85rem; margin-top: 0.25rem;">

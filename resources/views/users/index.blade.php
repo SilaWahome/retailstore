@@ -10,7 +10,12 @@
             Manage store team members, branch assignments, system roles, and access rights.
         </span>
     </div>
-    <div class="page-actions">
+    <div class="page-actions" style="display: flex; gap: 0.5rem; align-items: center; flex-wrap: wrap;">
+        @if(auth()->user()->role === 'admin')
+            <a href="{{ route('settings.index') }}#role-permissions" class="btn-primary" style="text-decoration: none;">
+                Role Permissions (Manager &amp; Cashier)
+            </a>
+        @endif
         @if(!empty($isSuperadmin) && isset($tenants) && $tenants->count())
             <form method="GET" action="{{ route('users.index') }}" style="display: flex; gap: 0.5rem; align-items: center;">
                 <select name="tenant_id" class="form-input" onchange="this.form.submit()" style="min-width: 220px;">
