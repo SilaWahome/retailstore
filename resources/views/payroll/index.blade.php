@@ -392,7 +392,11 @@
                     <tbody>
                         @forelse($profiles as $prof)
                             <tr>
-                                <td style="font-weight: 700;">{{ $prof->user?->name ?? 'Staff #' . $prof->user_id }}</td>
+                                <td style="font-weight: 700;">
+                                    <a href="{{ route('users.show', $prof->user_id) }}" style="color: var(--primary); text-decoration: none;">
+                                        {{ $prof->user?->name ?? 'Staff #' . $prof->user_id }}
+                                    </a>
+                                </td>
                                 <td><span class="badge">{{ strtoupper($prof->pay_type) }}</span></td>
                                 <td style="font-size: 0.82rem;">
                                     Base: {{ number_format($prof->base_salary, 2) }}<br>

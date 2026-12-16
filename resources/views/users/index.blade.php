@@ -24,6 +24,30 @@
     </div>
 </div>
 
+{{-- Clickable Staff Profile Cards --}}
+<div style="margin-bottom: 1.5rem;">
+    <h2 style="font-size: 1.05rem; font-weight: 700; color: var(--text-main); margin-bottom: 0.75rem;">Staff Profile Cards (Click a profile for salary, tickets &amp; entry logs)</h2>
+    <div style="display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 0.9rem;">
+        @foreach($users as $staff)
+            <a href="{{ route('users.show', $staff) }}" class="glass-panel panel-body" style="text-decoration: none; display: flex; flex-direction: column; gap: 0.5rem; transition: transform 0.15s ease, border-color 0.15s ease; border: 1px solid var(--card-border);">
+                <div style="display: flex; align-items: center; gap: 0.7rem;">
+                    <div style="width: 40px; height: 40px; border-radius: 50%; background: linear-gradient(135deg, #6366f1 0%, #8b5cf6 100%); color: #fff; display: flex; align-items: center; justify-content: center; font-weight: 800; font-size: 1rem; flex-shrink: 0;">
+                        {{ strtoupper(substr($staff->name, 0, 1)) }}
+                    </div>
+                    <div style="min-width: 0;">
+                        <strong style="color: var(--text-main); display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">{{ $staff->name }}</strong>
+                        <span style="font-size: 0.75rem; color: var(--text-muted);">{{ strtoupper($staff->role) }} &bull; {{ $staff->branch?->name ?? 'All Branches' }}</span>
+                    </div>
+                </div>
+                <div style="display: flex; justify-content: space-between; align-items: center; font-size: 0.78rem; color: var(--primary); font-weight: 600; border-top: 1px solid var(--card-border); padding-top: 0.45rem;">
+                    <span>Salary, Tickets &amp; Entries</span>
+                    <span>View Profile &rarr;</span>
+                </div>
+            </a>
+        @endforeach
+    </div>
+</div>
+
 <div class="grid-2">
     <!-- Staff List Table -->
     <div class="glass-panel">
@@ -62,7 +86,9 @@
                                         {{ strtoupper(substr($staff->name, 0, 1)) }}
                                     </div>
                                     <div>
-                                        <strong style="color: var(--text-main); display: block;">{{ $staff->name }}</strong>
+                                        <a href="{{ route('users.show', $staff) }}" style="text-decoration: none;">
+                                            <strong style="color: var(--primary); display: block;">{{ $staff->name }}</strong>
+                                        </a>
                                         @if($staff->id === auth()->id())
                                             <span style="font-size: 0.7rem; color: var(--accent-emerald); font-weight: 600;">(You)</span>
                                         @endif

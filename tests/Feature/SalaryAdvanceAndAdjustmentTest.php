@@ -322,4 +322,87 @@ class SalaryAdvanceAndAdjustmentTest extends TestCase
         $this->assertGreaterThan($initialGross, (float) $item->gross_pay);
         $this->assertSame(600000.0, (float) $item->gross_pay);
     }
+
+    public function test_staff_profile_card_shows_details_salary_tickets_and_attendance(): void
+    {
+        ['tenant' => $tenant, 'branch' => $branch, 'admin' => $admin, 'staff' => $staff] = $this->seedTenantWithAdminAndStaff();
+
+        EmployeePayrollProfile::create([
+            'tenant_id' => $tenant->id,
+            'user_id' => $staff->id,
+            'branch_id' => $branch->id,
+            'pay_type' => 'salaried',
+            'base_salary' => 450000,
+            'hourly_rate' => 0,
+            'commission_rate_percent' => 0,
+            'payment_method' => 'cash',
+            'annual_leave_days' => 21,
+            'leave_balance_days' => 21,
+            'default_pretax_deduction' => 0,
+            'default_posttax_deduction' => 0,
+            'is_active' => true,
+        ]);
+
+        SalaryAdvance::create([
+            'tenant_id' => $tenant->id,
+            'user_id' => $staff->id,
+            'branch_id' => $branch->id,
+            'amount' => 50000,
+            'advance_date' => now()->toDateString(),
+            'payment_method' => 'cash',
+            'reason' => 'Transport advance',
+            'status' => 'pending',
+            'issued_by' => $admin->id,
+        ]);
+
+        Sale::create([
+            'tenant_id' => $tenant->id,
+            'branch_id' => $branch->id,
+            'user_id' => $admin->id,
+            'served_by_user_id' => $staff->id,
+            'served_by_name' => $staff->name,
+            'currency_code' => 'UGX',
+            'subtotal' => 75000,
+            'tax' => 0,
+            'total' => 75000,
+            'amount_paid' => 75000,
+            'payment_method' => 'cash',
+            'payment_status' => 'paid',
+        ]);
+
+        \App\Models\Attendance::create([
+            'tenant_id' => $tenant->id,
+            'branch_id' => $branch->id,
+            'user_id' => $staff->id,
+            'date' => now()->toDateString(),
+            'check_in' => '07:05:00',
+            'status' => 'present',
+        ]);
+
+        $this->actingAs($admin)->get(route('users.index'))
+            ->assertOk()
+            ->assertSee('Staff Profile Cards')
+            ->assertSee(route('users.show', $staff));
+
+        $this->actingAs($admin)->get(route('users.show', $staff))
+            ->assertOk()
+            ->assertSee('Grace Cashier')
+            ->assertSee('450,000.00')
+            ->assertSee('Transport advance')
+            ->assertSee('75,000.00')
+            ->assertSee('07:05');
+
+        // Cross-tenant admin is blocked
+        $otherTenant = Tenant::create([
+            'name' => 'Other Business',
+            'business_type' => 'retail',
+            'subscription_status' => 'active',
+        ]);
+        $otherAdmin = User::factory()->create([
+            'tenant_id' => $otherTenant->id,
+            'role' => 'admin',
+        ]);
+
+        $this->actingAs($otherAdmin)->get(route('users.show', $staff))->assertForbidden();
+    }
 }

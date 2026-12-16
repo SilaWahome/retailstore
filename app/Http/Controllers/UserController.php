@@ -2,9 +2,17 @@
 
 namespace App\Http\Controllers;
 
-use App\Models\User;
+use App\Models\Attendance;
+use App\Models\AttendanceScanLog;
 use App\Models\Branch;
+use App\Models\Currency;
+use App\Models\EmployeePayrollProfile;
+use App\Models\FingerprintTemplate;
+use App\Models\PayrollRunItem;
+use App\Models\SalaryAdvance;
 use App\Models\Tenant;
+use App\Models\User;
+use App\Support\ServerAttribution;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Validation\Rule;
@@ -150,6 +158,106 @@ class UserController extends Controller
         return redirect()
             ->route('users.index', $actor->role === 'superadmin' ? ['tenant_id' => $user->tenant_id] : [])
             ->with('success', 'Staff member updated successfully!');
+    }
+
+    public function show(User $user)
+    {
+        $actor = auth()->user();
+        $isAllowedRole = in_array($actor->role, ['admin', 'manager', 'accountant', 'superadmin'], true);
+        if (!$isAllowedRole && (int) $actor->id !== (int) $user->id) {
+            abort(403);
+        }
+        if ($actor->role !== 'superadmin' && (int) $actor->tenant_id !== (int) $user->tenant_id) {
+            abort(403);
+        }
+
+        $tenantId = (int) $user->tenant_id;
+        $user->load(['branch', 'tenant']);
+
+        $baseCurrency = Currency::activeForTenant($tenantId);
+
+        $profile = EmployeePayrollProfile::withoutGlobalScopes()
+            ->where('tenant_id', $tenantId)
+            ->where('user_id', $user->id)
+            ->with('branch')
+            ->first();
+
+        $advances = SalaryAdvance::withoutGlobalScopes()
+            ->where('tenant_id', $tenantId)
+            ->where('user_id', $user->id)
+            ->with('payrollRun')
+            ->orderByDesc('advance_date')
+            ->orderByDesc('id')
+            ->limit(25)
+            ->get();
+
+        $payStubs = PayrollRunItem::withoutGlobalScopes()
+            ->where('tenant_id', $tenantId)
+            ->where('user_id', $user->id)
+            ->with('payrollRun')
+            ->orderByDesc('id')
+            ->limit(15)
+            ->get();
+
+        $todayStart = now()->startOfDay();
+        $todayEnd = now()->endOfDay();
+        $monthStart = now()->startOfMonth();
+        $monthEnd = now()->endOfMonth();
+
+        $todayTicketsQuery = ServerAttribution::salesQueryForUser($tenantId, $user, $todayStart, $todayEnd);
+        $todayTicketsCount = (int) (clone $todayTicketsQuery)->count();
+        $todayTicketsRevenue = round((float) (clone $todayTicketsQuery)->sum('total'), 2);
+
+        $monthTicketsQuery = ServerAttribution::salesQueryForUser($tenantId, $user, $monthStart, $monthEnd);
+        $monthTicketsCount = (int) (clone $monthTicketsQuery)->count();
+        $monthTicketsRevenue = round((float) (clone $monthTicketsQuery)->sum('total'), 2);
+
+        $commRate = $profile ? (float) $profile->commission_rate_percent : 0.0;
+        $monthCommission = round($monthTicketsRevenue * ($commRate / 100), 2);
+
+        $recentTickets = ServerAttribution::salesQueryForUser($tenantId, $user)
+            ->with('branch')
+            ->orderByDesc('created_at')
+            ->limit(30)
+            ->get();
+
+        $attendances = Attendance::withoutGlobalScopes()
+            ->where('tenant_id', $tenantId)
+            ->where('user_id', $user->id)
+            ->orderByDesc('date')
+            ->orderByDesc('check_in')
+            ->limit(30)
+            ->get();
+
+        $scanLogs = AttendanceScanLog::withoutGlobalScopes()
+            ->where('tenant_id', $tenantId)
+            ->where('user_id', $user->id)
+            ->orderByDesc('created_at')
+            ->limit(25)
+            ->get();
+
+        $fingerprintTemplates = FingerprintTemplate::withoutGlobalScopes()
+            ->where('tenant_id', $tenantId)
+            ->where('user_id', $user->id)
+            ->get();
+
+        return view('users.show', compact(
+            'user',
+            'baseCurrency',
+            'profile',
+            'advances',
+            'payStubs',
+            'todayTicketsCount',
+            'todayTicketsRevenue',
+            'monthTicketsCount',
+            'monthTicketsRevenue',
+            'commRate',
+            'monthCommission',
+            'recentTickets',
+            'attendances',
+            'scanLogs',
+            'fingerprintTemplates'
+        ));
     }
 
     public function destroy(User $user)

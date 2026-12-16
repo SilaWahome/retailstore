@@ -191,6 +191,8 @@ Route::middleware(['auth', CheckSubscription::class])->group(function () {
         Route::match(['get', 'post'], '/users/{user}/delete', [UserController::class, 'destroy'])->name('users.delete');
     });
 
+    Route::get('/users/{user}/profile', [UserController::class, 'show'])->name('users.show');
+
     // Quotations (accessible by all roles)
     Route::get('/quotations', [QuotationController::class, 'index'])->name('quotations.index');
     Route::post('/quotations', [QuotationController::class, 'store'])->name('quotations.store');
