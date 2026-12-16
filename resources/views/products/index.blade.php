@@ -5,7 +5,10 @@
 @section('content')
 <div class="page-header">
     <h1 class="page-title">Products & Inventory</h1>
-    <div class="page-actions">
+    <div class="page-actions" style="display: flex; gap: 0.65rem; flex-wrap: wrap;">
+        <button type="button" onclick="openBatchModal()" class="btn-secondary" style="width: auto; margin: 0; display: inline-flex; align-items: center; gap: 0.5rem; border-color: rgba(16, 185, 129, 0.4); color: #34d399; background: rgba(16, 185, 129, 0.08); font-weight: 700;">
+            <span>🥣</span> Log In-House Prep / Batch
+        </button>
         <!-- Scroll/Trigger to Create Form -->
         <a href="#add-product-form" class="btn-primary" style="text-decoration: none; display: inline-flex; align-items: center; gap: 0.5rem;">
             <span>➕</span> Add New Product
@@ -75,7 +78,12 @@
                                     @endif
                                 </div>
                                 <div>
-                                    <div style="font-weight: 600; color: var(--text-main);">{{ $product->name }}</div>
+                                    <div style="font-weight: 600; color: var(--text-main); display: flex; align-items: center; gap: 0.4rem; flex-wrap: wrap;">
+                                        <span>{{ $product->name }}</span>
+                                        @if($product->is_in_house)
+                                            <span style="font-size: 0.68rem; font-weight: 700; padding: 0.14rem 0.45rem; border-radius: 999px; background: rgba(16, 185, 129, 0.15); color: #34d399; border: 1px solid rgba(16, 185, 129, 0.35);">🏠 In-House</span>
+                                        @endif
+                                    </div>
                                     @if(!$product->is_active)
                                         <div style="font-size: 0.7rem; color: #f59e0b; margin-top: 0.2rem; font-weight: 600; letter-spacing: 0.02em;">🔕 DISABLED ON POS</div>
                                     @endif
@@ -252,6 +260,14 @@
         </div>
 
         <div class="form-group">
+            <label style="display: flex; align-items: center; gap: 0.6rem; cursor: pointer; font-weight: 600; font-size: 0.9rem; color: var(--text-main);">
+                <input type="checkbox" name="is_in_house" value="1" style="width: 18px; height: 18px;">
+                <span>🏠 In-House Product (Prepared / Roasted / Packed on Premise for Sale)</span>
+            </label>
+            <p style="font-size: 0.78rem; color: var(--text-muted); margin-top: 0.25rem;">Enable this for items like roasted groundnuts, house snacks, or bottled drinks made on-site so you can log prep batches from raw ingredients.</p>
+        </div>
+
+        <div class="form-group">
             <label class="form-label" for="image">Product Image / Icon (Optional)</label>
             <input class="form-input" type="file" id="image" name="image" accept="image/*" style="padding: 0.5rem;">
         </div>
@@ -331,6 +347,13 @@
             </div>
 
             <div class="form-group" style="margin-bottom: 0;">
+                <label style="display: flex; align-items: center; gap: 0.6rem; cursor: pointer; font-weight: 600; font-size: 0.88rem; color: var(--text-main);">
+                    <input type="checkbox" id="edit-is-in-house" name="is_in_house" value="1" style="width: 17px; height: 17px;">
+                    <span>🏠 In-House Product (Prepared / Packed on Premise for Sale)</span>
+                </label>
+            </div>
+
+            <div class="form-group" style="margin-bottom: 0;">
                 <label class="form-label" for="edit-image">Product Image / Icon (Optional)</label>
                 <input class="form-input" type="file" id="edit-image" name="image" accept="image/*" style="padding: 0.5rem;">
                 <p style="font-size: 0.75rem; color: var(--text-muted); margin-top: 0.25rem;">Leave blank to keep existing image.</p>
@@ -339,6 +362,118 @@
             <div style="display: flex; gap: 0.5rem; justify-content: flex-end; margin-top: 1rem;">
                 <button type="button" onclick="closeEditModal()" class="btn-secondary" style="width: auto; padding: 0.75rem 1.5rem; margin: 0;">Cancel</button>
                 <button type="submit" class="btn-primary" style="width: auto; padding: 0.75rem 1.5rem; margin: 0; background: var(--primary); border: none;">Save Changes</button>
+            </div>
+        </form>
+    </div>
+</div>
+
+<!-- In-House Production & Prep Log -->
+<div class="glass-panel" style="margin-bottom: 3rem; overflow: hidden;">
+    <div class="panel-body" style="border-bottom: 1px solid var(--card-border); display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 0.75rem;">
+        <div>
+            <h2 style="font-size: 1.2rem; font-weight: 700;">🥣 In-House Production &amp; Prep Log</h2>
+            <p style="color: var(--text-muted); font-size: 0.84rem; margin-top: 0.2rem;">Track on-premise batches (e.g., roasted groundnuts, packed snacks, house drinks) ready for POS &amp; room-folio sales.</p>
+        </div>
+        <button type="button" onclick="openBatchModal()" class="btn-primary" style="width: auto; margin: 0; padding: 0.55rem 1rem; font-size: 0.85rem;">+ Log Prep Batch</button>
+    </div>
+    <div class="custom-table-container" style="overflow-x: auto;">
+        <table class="custom-table">
+            <thead>
+                <tr>
+                    <th>Date</th>
+                    <th>In-House Product</th>
+                    <th>Raw Ingredient Used</th>
+                    <th>Produced Qty</th>
+                    <th>Unit Cost</th>
+                    <th>Prepared By</th>
+                    <th>Notes</th>
+                </tr>
+            </thead>
+            <tbody>
+                @forelse(($inHouseBatches ?? []) as $batch)
+                    <tr>
+                        <td style="font-size: 0.82rem; color: var(--text-muted);">{{ $batch->produced_at?->format('Y-m-d H:i') }}</td>
+                        <td style="font-weight: 600;">{{ $batch->product?->name ?? '—' }}</td>
+                        <td style="font-size: 0.84rem;">
+                            @if($batch->ingredient)
+                                {{ $batch->ingredient->name }} ({{ rtrim(rtrim(number_format((float) $batch->raw_qty_used, 3), '0'), '.') }} {{ $batch->ingredient->unit }})
+                            @else
+                                <span style="color: var(--text-muted);">Standalone prep</span>
+                            @endif
+                        </td>
+                        <td style="font-weight: 700; color: #34d399;">+{{ rtrim(rtrim(number_format((float) $batch->produced_qty, 3), '0'), '.') }} {{ $batch->product?->base_unit }}</td>
+                        <td>{{ $baseCurrency->symbol }}{{ number_format((float) $batch->unit_cost, 2) }}</td>
+                        <td style="font-size: 0.84rem;">{{ $batch->producer?->name ?? 'System' }}</td>
+                        <td style="font-size: 0.82rem; color: var(--text-muted);">{{ $batch->notes ?? '—' }}</td>
+                    </tr>
+                @empty
+                    <tr>
+                        <td colspan="7" style="text-align: center; color: var(--text-muted); padding: 1.5rem;">No in-house prep batches logged yet.</td>
+                    </tr>
+                @endforelse
+            </tbody>
+        </table>
+    </div>
+</div>
+
+<!-- Log In-House Prep / Batch Modal -->
+<div id="in-house-batch-modal" style="display: none; position: fixed; z-index: 1000; left: 0; top: 0; width: 100%; height: 100%; overflow: auto; background-color: rgba(0,0,0,0.65); align-items: center; justify-content: center; padding: 1rem;">
+    <div class="glass-panel" style="width: 100%; max-width: 560px; background: var(--select-bg); border-color: var(--card-border); margin: auto; padding: 1.75rem; border-radius: var(--radius-md); box-shadow: 0 10px 30px rgba(0,0,0,0.5); display: flex; flex-direction: column; gap: 1.15rem;">
+        <div style="display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid var(--card-border); padding-bottom: 0.85rem;">
+            <div>
+                <h2 style="font-size: 1.2rem; font-weight: 700; color: var(--text-main);">🥣 Log In-House Prep / Batch</h2>
+                <p style="font-size: 0.8rem; color: var(--text-muted); margin-top: 0.15rem;">Convert raw ingredients into finished in-house stock ready for sale.</p>
+            </div>
+            <button type="button" onclick="closeBatchModal()" class="btn-secondary" style="padding: 0.25rem 0.5rem; font-size: 0.8rem; width: auto; margin: 0;">✕ Close</button>
+        </div>
+
+        <form action="{{ route('products.in-house-batch') }}" method="POST" style="display: flex; flex-direction: column; gap: 1rem;">
+            @csrf
+            <div class="form-group" style="margin-bottom: 0;">
+                <label class="form-label" for="batch-product-id">Finished In-House Product *</label>
+                <select id="batch-product-id" name="product_id" class="form-input" required style="padding: 0.65rem;">
+                    <option value="">-- Select Product --</option>
+                    @foreach($products as $prod)
+                        <option value="{{ $prod->id }}">{{ $prod->name }} ({{ $prod->stockLabel() }})</option>
+                    @endforeach
+                </select>
+            </div>
+
+            <div class="grid-2">
+                <div class="form-group" style="margin-bottom: 0;">
+                    <label class="form-label" for="batch-produced-qty">Produced Quantity *</label>
+                    <input id="batch-produced-qty" type="number" step="0.001" min="0.001" name="produced_qty" class="form-input" required placeholder="e.g. 45">
+                </div>
+                <div class="form-group" style="margin-bottom: 0;">
+                    <label class="form-label" for="batch-unit-cost">Unit Cost ({{ $baseCurrency->symbol }})</label>
+                    <input id="batch-unit-cost" type="number" step="0.01" min="0" name="unit_cost" class="form-input" placeholder="Optional override">
+                </div>
+            </div>
+
+            <div class="grid-2">
+                <div class="form-group" style="margin-bottom: 0;">
+                    <label class="form-label" for="batch-ingredient-id">Raw Ingredient Used (Optional)</label>
+                    <select id="batch-ingredient-id" name="ingredient_id" class="form-input" style="padding: 0.65rem;">
+                        <option value="">None / Standalone Prep</option>
+                        @foreach(($ingredients ?? []) as $ing)
+                            <option value="{{ $ing->id }}">{{ $ing->name }} (Stock: {{ rtrim(rtrim(number_format((float) $ing->stock_qty, 3), '0'), '.') }} {{ $ing->unit }})</option>
+                        @endforeach
+                    </select>
+                </div>
+                <div class="form-group" style="margin-bottom: 0;">
+                    <label class="form-label" for="batch-raw-qty">Raw Qty Consumed</label>
+                    <input id="batch-raw-qty" type="number" step="0.001" min="0" name="raw_qty_used" class="form-input" placeholder="e.g. 5">
+                </div>
+            </div>
+
+            <div class="form-group" style="margin-bottom: 0;">
+                <label class="form-label" for="batch-notes">Batch Notes (Optional)</label>
+                <input id="batch-notes" type="text" name="notes" class="form-input" placeholder="e.g. Morning roast - 5kg raw -> 45 packs">
+            </div>
+
+            <div style="display: flex; justify-content: flex-end; gap: 0.5rem; margin-top: 0.25rem;">
+                <button type="button" onclick="closeBatchModal()" class="btn-secondary" style="width: auto; margin: 0;">Cancel</button>
+                <button type="submit" class="btn-primary" style="width: auto; margin: 0;">Save Batch &amp; Add Stock</button>
             </div>
         </form>
     </div>
@@ -361,8 +496,22 @@
         document.getElementById('edit-low-stock-threshold').value = product.low_stock_threshold;
         document.getElementById('edit-cost').value = product.cost;
         document.getElementById('edit-price').value = product.price;
+        document.getElementById('edit-is-in-house').checked = Boolean(product.is_in_house);
 
         modal.style.display = 'flex';
+    }
+
+    function openBatchModal(productId = null) {
+        const modal = document.getElementById('in-house-batch-modal');
+        const select = document.getElementById('batch-product-id');
+        if (productId && select) {
+            select.value = String(productId);
+        }
+        modal.style.display = 'flex';
+    }
+
+    function closeBatchModal() {
+        document.getElementById('in-house-batch-modal').style.display = 'none';
     }
 
     function closeEditModal() {
@@ -371,8 +520,12 @@
 
     window.addEventListener('click', function(e) {
         const modal = document.getElementById('edit-product-modal');
+        const batchModal = document.getElementById('in-house-batch-modal');
         if (e.target === modal) {
             closeEditModal();
+        }
+        if (e.target === batchModal) {
+            closeBatchModal();
         }
     });
 </script>

@@ -7,9 +7,12 @@ use App\Models\ProductPortion;
 use App\Models\Category;
 use App\Models\InventoryLog;
 use App\Models\Branch;
+use App\Models\Ingredient;
+use App\Models\InHouseBatch;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\Rule;
 
 class ProductController extends Controller
 {
@@ -27,8 +30,14 @@ class ProductController extends Controller
         $products = $query->get();
         $categoriesList = Category::orderBy('name')->pluck('name');
         $branches = Branch::where('tenant_id', $tenantId)->where('is_active', true)->get();
+        $ingredients = Ingredient::where('tenant_id', $tenantId)->orderBy('name')->get();
+        $inHouseBatches = InHouseBatch::where('tenant_id', $tenantId)
+            ->with(['product', 'ingredient', 'producer'])
+            ->orderByDesc('produced_at')
+            ->limit(25)
+            ->get();
 
-        return view('products.index', compact('products', 'categoriesList', 'branches'));
+        return view('products.index', compact('products', 'categoriesList', 'branches', 'ingredients', 'inHouseBatches'));
     }
 
     public function toggleActive(Product $product)
@@ -58,6 +67,7 @@ class ProductController extends Controller
             'quantity'            => 'required|numeric|min:0',
             'low_stock_threshold' => 'required|numeric|min:0',
             'branch_id'           => 'nullable|exists:branches,id',
+            'is_in_house'         => 'nullable|boolean',
             'image'               => 'nullable|image|mimes:jpeg,png,jpg,svg|max:2048',
             // Portions (optional)
             'portions'            => 'nullable|array',
@@ -97,6 +107,7 @@ class ProductController extends Controller
                 'quantity'            => $request->quantity,
                 'low_stock_threshold' => $request->low_stock_threshold,
                 'image_path'          => $imagePath,
+                'is_in_house'         => $request->boolean('is_in_house'),
             ]);
 
             // Save preset portions
@@ -134,6 +145,7 @@ class ProductController extends Controller
             'cost'                => 'required|numeric|min:0',
             'low_stock_threshold' => 'required|numeric|min:0',
             'branch_id'           => 'nullable|exists:branches,id',
+            'is_in_house'         => 'nullable|boolean',
             'image'               => 'nullable|image|mimes:jpeg,png,jpg,svg|max:2048',
             'portions'            => 'nullable|array',
             'portions.*.label'    => 'required_with:portions|string|max:50',
@@ -158,6 +170,7 @@ class ProductController extends Controller
             'cost'                => $request->cost,
             'low_stock_threshold' => $request->low_stock_threshold,
             'branch_id'           => $request->filled('branch_id') ? $request->branch_id : null,
+            'is_in_house'         => $request->boolean('is_in_house'),
         ];
 
         if ($request->hasFile('image')) {
@@ -220,6 +233,84 @@ class ProductController extends Controller
         }
         $product->delete();
         return redirect()->route('products.index')->with('success', 'Product deleted successfully.');
+    }
+
+    public function storeBatch(Request $request)
+    {
+        $tenantId = auth()->user()->tenant_id;
+
+        $data = $request->validate([
+            'product_id'    => ['required', Rule::exists('products', 'id')->where('tenant_id', $tenantId)],
+            'produced_qty'  => 'required|numeric|min:0.001',
+            'ingredient_id' => ['nullable', Rule::exists('ingredients', 'id')->where('tenant_id', $tenantId)],
+            'raw_qty_used'  => 'nullable|numeric|min:0',
+            'unit_cost'     => 'nullable|numeric|min:0',
+            'notes'         => 'nullable|string|max:255',
+        ]);
+
+        $producedQty = round((float) $data['produced_qty'], 3);
+        $rawQtyUsed = round((float) ($data['raw_qty_used'] ?? 0), 3);
+
+        $productName = '';
+
+        DB::transaction(function () use ($data, $tenantId, $producedQty, $rawQtyUsed, &$productName) {
+            $product = Product::where('tenant_id', $tenantId)->lockForUpdate()->findOrFail($data['product_id']);
+            $productName = $product->name;
+
+            $product->increment('quantity', $producedQty);
+
+            $updates = [];
+            if (!$product->is_in_house) {
+                $updates['is_in_house'] = true;
+            }
+            if (isset($data['unit_cost']) && (float) $data['unit_cost'] > 0) {
+                $updates['cost'] = round((float) $data['unit_cost'], 2);
+            }
+            if ($updates !== []) {
+                $product->update($updates);
+            }
+
+            $ingredient = null;
+            if (!empty($data['ingredient_id']) && $rawQtyUsed > 0) {
+                $ingredient = Ingredient::where('tenant_id', $tenantId)->lockForUpdate()->find($data['ingredient_id']);
+                if ($ingredient) {
+                    $newStock = max(0, round((float) $ingredient->stock_qty - $rawQtyUsed, 3));
+                    $ingredient->update(['stock_qty' => $newStock]);
+                }
+            }
+
+            $branchId = $product->branch_id ?? (session('active_branch_id') !== 'all' ? session('active_branch_id') : null);
+
+            InHouseBatch::create([
+                'tenant_id'     => $tenantId,
+                'branch_id'     => $branchId,
+                'product_id'    => $product->id,
+                'ingredient_id' => $ingredient?->id,
+                'raw_qty_used'  => $ingredient ? $rawQtyUsed : 0,
+                'produced_qty'  => $producedQty,
+                'unit_cost'     => isset($data['unit_cost']) ? round((float) $data['unit_cost'], 2) : (float) $product->cost,
+                'notes'         => $data['notes'] ?? null,
+                'produced_by'   => auth()->id(),
+                'produced_at'   => now(),
+            ]);
+
+            $desc = 'In-house prep batch: +' . $producedQty . ' ' . $product->base_unit;
+            if ($ingredient && $rawQtyUsed > 0) {
+                $desc .= ' (consumed ' . $rawQtyUsed . ' ' . ($ingredient->unit ?? '') . ' of ' . $ingredient->name . ')';
+            }
+
+            InventoryLog::create([
+                'tenant_id'     => $tenantId,
+                'branch_id'     => $branchId,
+                'product_id'    => $product->id,
+                'change_amount' => $producedQty,
+                'type'          => 'in_house_prep',
+                'description'   => $desc,
+            ]);
+        });
+
+        return redirect()->route('products.index')
+            ->with('success', "In-house batch logged for \"{$productName}\" (+{$producedQty}). Ready for sale on POS.");
     }
 
     /**

@@ -34,6 +34,7 @@ class Product extends Model
         'quantity',     // stored in base units, decimal precision 3
         'low_stock_threshold',
         'is_active',
+        'is_in_house',
     ];
 
     protected $casts = [
@@ -42,6 +43,7 @@ class Product extends Model
         'quantity'            => 'decimal:3',
         'low_stock_threshold' => 'decimal:3',
         'is_active'           => 'boolean',
+        'is_in_house'         => 'boolean',
     ];
 
     // ─── Helpers ────────────────────────────────────────────────────────────
@@ -83,6 +85,11 @@ class Product extends Model
     public function purchaseOrderItems()
     {
         return $this->hasMany(PurchaseOrderItem::class);
+    }
+
+    public function inHouseBatches()
+    {
+        return $this->hasMany(InHouseBatch::class)->orderByDesc('produced_at');
     }
 
     /** Preset portion sizes for bulk / liquid products. */

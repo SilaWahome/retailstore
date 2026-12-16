@@ -11,6 +11,7 @@ use App\Models\DiningTable;
 use App\Models\DiningZone;
 use App\Models\Eightysix;
 use App\Models\Ingredient;
+use App\Models\InventoryLog;
 use App\Models\KitchenTicket;
 use App\Models\KitchenTicketItem;
 use App\Models\MenuItem;
@@ -1129,6 +1130,19 @@ class RestaurantController extends Controller
                 'price' => $unitWithAddons,
                 'total' => $lineTotal,
             ]);
+
+            if ($product->is_in_house && (float) $product->quantity > 0) {
+                $deduct = min((float) $product->quantity, (float) $qty);
+                $product->decrement('quantity', $deduct);
+                InventoryLog::create([
+                    'tenant_id' => $order->tenant_id,
+                    'branch_id' => $sale->branch_id,
+                    'product_id' => $product->id,
+                    'change_amount' => -$deduct,
+                    'type' => 'sale',
+                    'description' => 'In-house product sold via POS order #' . $order->id,
+                ]);
+            }
         }
     }
 
