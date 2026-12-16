@@ -102,12 +102,22 @@ class ModularRegistrationAndSaasPricingTest extends TestCase
         $this->get(route('login'))
             ->assertOk()
             ->assertSee('--accent-1')
-            ->assertSee('loginBlobGrad');
+            ->assertSee('loginBlobGrad')
+            ->assertSee('HID DigitalPersona')
+            ->assertSee('ZKTeco USB SDK')
+            ->assertSee('Local Bridge (:8081)');
 
         $this->get(route('register'))
             ->assertOk()
             ->assertSee('--accent-1')
             ->assertSee('regBlobGrad')
             ->assertSee('Select Modules to Unlock (USD / Month)');
+
+        $superadmin = User::factory()->create(['role' => 'superadmin', 'tenant_id' => null]);
+        $this->actingAs($superadmin)->get(route('saas'))
+            ->assertOk()
+            ->assertSee('Registered Companies')
+            ->assertSee('Assets Stored on Platform')
+            ->assertSee('Platform Gross Sales');
     }
 }

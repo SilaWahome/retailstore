@@ -349,44 +349,71 @@
                 </button>
             </form>
 
-            {{-- Fingerprint Sign In --}}
-            <div style="display: flex; flex-direction: column; gap: 0.7rem;">
-                <div style="display: flex; align-items: center; gap: 0.75rem; color: var(--text-muted); font-size: 0.72rem; font-weight: 700; letter-spacing: 0.06em;">
-                    <span style="flex: 1; height: 1px; background: var(--card-border);"></span>
-                    <span>OR SIGN IN WITH FINGERPRINT</span>
-                    <span style="flex: 1; height: 1px; background: var(--card-border);"></span>
+            {{-- Fingerprint Sign In (Curved Options Card) --}}
+            <div style="background: #f8fafc; border: 1.5px solid #e2e8f0; border-radius: 20px; padding: 1rem; display: flex; flex-direction: column; gap: 0.75rem;">
+                <div style="display: flex; align-items: center; justify-content: space-between; gap: 0.5rem;">
+                    <span style="font-size: 0.74rem; font-weight: 800; letter-spacing: 0.05em; color: #475569; text-transform: uppercase;">Quick Biometric &amp; Scanner Options</span>
+                    <span style="font-size: 0.7rem; font-weight: 700; padding: 0.2rem 0.6rem; border-radius: 999px; background: color-mix(in srgb, var(--accent-1) 15%, #fff); color: var(--accent-2);">Touch ID / USB</span>
                 </div>
 
-                <select id="login-fp-driver" class="form-input" aria-label="Fingerprint Scanner Driver" style="padding: 0.5rem 0.7rem; font-size: 0.78rem;">
+                <div style="display: flex; flex-wrap: wrap; gap: 0.4rem;" id="fp-driver-pills">
+                    <button type="button" data-driver="digitalpersona" class="fp-driver-pill active" onclick="selectFpDriver('digitalpersona', this)" style="flex: 1; min-width: 110px; padding: 0.42rem 0.65rem; border-radius: 999px; border: 1.5px solid var(--accent-1); background: color-mix(in srgb, var(--accent-1) 14%, #fff); color: #0f172a; font-size: 0.72rem; font-weight: 700; cursor: pointer;">
+                        HID DigitalPersona
+                    </button>
+                    <button type="button" data-driver="zkteco_sdk" class="fp-driver-pill" onclick="selectFpDriver('zkteco_sdk', this)" style="flex: 1; min-width: 110px; padding: 0.42rem 0.65rem; border-radius: 999px; border: 1.5px solid #cbd5e1; background: #fff; color: #475569; font-size: 0.72rem; font-weight: 700; cursor: pointer;">
+                        ZKTeco USB SDK
+                    </button>
+                    <button type="button" data-driver="zkteco" class="fp-driver-pill" onclick="selectFpDriver('zkteco', this)" style="flex: 1; min-width: 110px; padding: 0.42rem 0.65rem; border-radius: 999px; border: 1.5px solid #cbd5e1; background: #fff; color: #475569; font-size: 0.72rem; font-weight: 700; cursor: pointer;">
+                        Local Bridge (:8081)
+                    </button>
+                </div>
+
+                <select id="login-fp-driver" class="form-input" aria-label="Fingerprint Scanner Driver" style="display: none;">
                     <option value="digitalpersona">Scanner: HID DigitalPersona (U.are.U)</option>
                     <option value="zkteco_sdk">Scanner: ZKTeco USB (ZK4500 / ZK9500 / SLK20R)</option>
                     <option value="zkteco">Scanner: Local Bridge (127.0.0.1:8081)</option>
                 </select>
 
-                <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 0.6rem;">
-                    <button type="button" id="btn-fp-login" class="btn-secondary" style="padding: 0.75rem; font-size: 0.84rem; font-weight: 700; border-radius: var(--radius-sm); cursor: pointer;">
-                        Scan Finger to Sign In
+                <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 0.55rem;">
+                    <button type="button" id="btn-fp-login" style="padding: 0.68rem 0.85rem; font-size: 0.8rem; font-weight: 700; border-radius: 999px; border: 1.5px solid var(--accent-1); background: #fff; color: var(--accent-2); cursor: pointer;">
+                        Scan to Sign In
                     </button>
-                    <button type="button" id="btn-fp-checkin" class="btn-secondary" style="padding: 0.75rem; font-size: 0.84rem; font-weight: 700; border-radius: var(--radius-sm); cursor: pointer; border-color: rgba(16, 185, 129, 0.45); color: #10b981;">
-                        Office Check-In / Out (No Login)
+                    <button type="button" id="btn-fp-checkin" style="padding: 0.68rem 0.85rem; font-size: 0.8rem; font-weight: 700; border-radius: 999px; border: 1.5px solid #10b981; background: #ecfdf5; color: #047857; cursor: pointer;">
+                        Office Check-In / Out
                     </button>
                 </div>
 
-                <div style="display: flex; justify-content: center; gap: 1rem; flex-wrap: wrap;">
-                    <button type="button" id="trigger-upload-login" style="background: transparent; border: none; padding: 0; font-size: 0.75rem; color: var(--text-muted); cursor: pointer; text-decoration: underline;">
-                        Upload scan to sign in
+                <div style="display: flex; justify-content: center; gap: 0.5rem; flex-wrap: wrap;">
+                    <button type="button" id="trigger-upload-login" style="background: #fff; border: 1px solid #cbd5e1; border-radius: 999px; padding: 0.3rem 0.75rem; font-size: 0.72rem; font-weight: 600; color: #475569; cursor: pointer;">
+                        Upload Scan (Sign In)
                     </button>
-                    <button type="button" id="trigger-upload-checkin" style="background: transparent; border: none; padding: 0; font-size: 0.75rem; color: #10b981; cursor: pointer; text-decoration: underline;">
-                        Upload scan for check-in only
+                    <button type="button" id="trigger-upload-checkin" style="background: #fff; border: 1px solid #a7f3d0; border-radius: 999px; padding: 0.3rem 0.75rem; font-size: 0.72rem; font-weight: 600; color: #047857; cursor: pointer;">
+                        Upload Scan (Check-In)
                     </button>
-                    <a href="{{ route('attendance.kiosk') }}" style="font-size: 0.75rem; color: var(--primary-hover); text-decoration: underline; font-weight: 700;">
-                        Open Rotating Fingerprint Kiosk →
+                    <a href="{{ route('attendance.kiosk') }}" style="background: #0f172a; color: #fff; border-radius: 999px; padding: 0.3rem 0.8rem; font-size: 0.72rem; text-decoration: none; font-weight: 700;">
+                        Rotating Kiosk &rarr;
                     </a>
                     <input type="file" id="fp-login-file" accept="image/png,image/bmp,image/jpeg,image/webp" style="display: none;">
                 </div>
 
-                <div id="fp-login-status" style="display: none; padding: 0.7rem 0.9rem; border-radius: var(--radius-sm); font-size: 0.82rem; font-weight: 600;"></div>
+                <div id="fp-login-status" style="display: none; padding: 0.65rem 0.85rem; border-radius: 12px; font-size: 0.8rem; font-weight: 600;"></div>
             </div>
+            <script>
+                window.selectFpDriver = function(val, el) {
+                    const sel = document.getElementById('login-fp-driver');
+                    if (sel) sel.value = val;
+                    document.querySelectorAll('.fp-driver-pill').forEach(btn => {
+                        btn.style.borderColor = '#cbd5e1';
+                        btn.style.background = '#fff';
+                        btn.style.color = '#475569';
+                    });
+                    if (el) {
+                        el.style.borderColor = 'var(--accent-1)';
+                        el.style.background = 'color-mix(in srgb, var(--accent-1) 14%, #fff)';
+                        el.style.color = '#0f172a';
+                    }
+                };
+            </script>
 
             {{-- Footer --}}
             <div style="text-align: center; border-top: 1px solid var(--card-border); padding-top: 1.15rem; font-size: 0.85rem; color: var(--text-muted);">

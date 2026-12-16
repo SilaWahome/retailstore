@@ -21,6 +21,9 @@ class SaaSController extends Controller
         $totalTenants = Tenant::count();
         $totalAdmins = User::where('role', 'admin')->count();
         $totalProducts = Product::withoutGlobalScopes()->count();
+        $totalAssetsUgx = (float) (Product::withoutGlobalScopes()
+            ->selectRaw('SUM(quantity * cost) as total_val')
+            ->value('total_val') ?? 0);
         $grossSales = Sale::withoutGlobalScopes()->sum('total');
 
         // 2. Tenants detailed overview with aggregates
@@ -87,6 +90,7 @@ class SaaSController extends Controller
             'totalTenants',
             'totalAdmins',
             'totalProducts',
+            'totalAssetsUgx',
             'grossSales',
             'tenantsList',
             'adminsList',

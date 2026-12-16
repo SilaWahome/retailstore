@@ -30,6 +30,7 @@
             <div>
                 <label class="form-label" style="font-size: 0.78rem;">{{ $mod['name'] }} (USD/mo)</label>
                 <input class="form-input" type="number" step="0.01" min="0" name="module_prices[{{ $mod['key'] }}]" value="{{ $mod['price_usd'] }}" required>
+                <span style="font-size: 0.72rem; color: var(--accent-emerald); font-weight: 600;">= UGX {{ number_format($mod['price_usd'] * ($usdExchangeRate ?? 3700), 0) }}/mo</span>
             </div>
         @endforeach
         <div>
@@ -45,12 +46,12 @@
         <!-- Total Tenants -->
         <div class="glass-panel panel-body" style="display: flex; flex-direction: column; justify-content: space-between; min-height: 135px; background: var(--bg-panel); border-left: 4px solid var(--primary);">
             <div style="display: flex; justify-content: space-between; align-items: center;">
-                <span style="font-weight: 700; text-transform: uppercase; letter-spacing: 1px; font-size: 0.75rem; color: var(--text-muted);">Total Clients</span>
-                <span class="badge badge-received" style="font-size: 0.75rem;">Platform</span>
+                <span style="font-weight: 700; text-transform: uppercase; letter-spacing: 1px; font-size: 0.75rem; color: var(--text-muted);">Registered Companies</span>
+                <span class="badge badge-received" style="font-size: 0.75rem;">Tenants</span>
             </div>
             <div style="margin-top: 0.75rem;">
                 <h2 style="font-size: 2.2rem; font-weight: 800; color: var(--text-main); line-height: 1;">{{ $totalTenants }}</h2>
-                <p style="color: var(--text-muted); font-size: 0.8rem; margin-top: 0.4rem;">Registered boutique accounts</p>
+                <p style="color: var(--text-muted); font-size: 0.8rem; margin-top: 0.4rem;">Registered businesses on platform</p>
             </div>
         </div>
 
@@ -95,16 +96,28 @@
 </div>
 
 <!-- Secondary Stats Row -->
-<div class="grid-2" style="margin-bottom: 2.5rem; gap: 1.5rem;">
-    <!-- Gross Sales -->
+<div class="grid-3" style="margin-bottom: 2.5rem; gap: 1.5rem;">
+    <!-- Gross Sales in UGX -->
     <div class="glass-panel panel-body" style="padding: 1.25rem; display: flex; justify-content: space-between; align-items: center;">
         <div>
-            <span style="font-size: 0.8rem; color: var(--text-muted); font-weight: 700; text-transform: uppercase;">Platform Gross Volume</span>
-            <div style="font-size: 1.6rem; font-weight: 800; color: var(--text-main); margin-top: 0.25rem;">${{ number_format($grossSales, 2) }}</div>
+            <span style="font-size: 0.8rem; color: var(--text-muted); font-weight: 700; text-transform: uppercase;">Platform Gross Sales</span>
+            <div style="font-size: 1.55rem; font-weight: 800; color: var(--text-main); margin-top: 0.25rem;">UGX {{ number_format($grossSales, 2) }}</div>
         </div>
         <div style="text-align: right;">
-            <span class="badge badge-received">Catalog</span>
-            <div style="font-size: 0.82rem; color: var(--text-muted); margin-top: 0.25rem;">{{ $totalProducts }} SKUs online</div>
+            <span class="badge badge-received">All Stores</span>
+            <div style="font-size: 0.8rem; color: var(--text-muted); margin-top: 0.25rem;">{{ $totalTenants }} companies</div>
+        </div>
+    </div>
+
+    <!-- Platform Inventory Assets Stored -->
+    <div class="glass-panel panel-body" style="padding: 1.25rem; display: flex; justify-content: space-between; align-items: center; border-left: 4px solid var(--primary);">
+        <div>
+            <span style="font-size: 0.8rem; color: var(--text-muted); font-weight: 700; text-transform: uppercase;">Assets Stored on Platform</span>
+            <div style="font-size: 1.55rem; font-weight: 800; color: var(--primary-hover); margin-top: 0.25rem;">UGX {{ number_format($totalAssetsUgx ?? 0, 2) }}</div>
+        </div>
+        <div style="text-align: right;">
+            <span class="badge badge-received">Inventory</span>
+            <div style="font-size: 0.8rem; color: var(--text-muted); margin-top: 0.25rem;">{{ $totalProducts }} SKUs stored</div>
         </div>
     </div>
 
