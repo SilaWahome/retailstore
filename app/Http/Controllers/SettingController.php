@@ -179,7 +179,7 @@ class SettingController extends Controller
     }
 
     /**
-     * Switch the tenant's business mode / setup (Retail Basic POS, Restaurant, Simple Hotel, Hotel Pro).
+     * Clients cannot self-switch packages; submit a package change prompt to the SaaS Superadmin.
      */
     public function switchBusinessMode(Request $request)
     {
@@ -189,41 +189,24 @@ class SettingController extends Controller
 
         $tenant = auth()->user()->tenant;
         $plan = SubscriptionPlan::where('is_active', true)->findOrFail($request->plan_id);
+        $currentName = $tenant->plan?->name ?? ucfirst((string) ($tenant->business_type ?? 'retail'));
 
-        $tenant->update([
-            'business_type' => $plan->business_type,
-            'current_plan_id' => $plan->id,
+        if ((int) $tenant->current_plan_id === (int) $plan->id) {
+            return redirect()->route('settings.index')
+                ->with('success', "You are already on {$plan->name}.");
+        }
+
+        \App\Models\SupportTicket::create([
+            'tenant_id' => $tenant->id,
+            'user_id' => auth()->id(),
+            'subject' => "Package Change Request: {$currentName} -> {$plan->name}",
+            'message' => "Client {$tenant->name} requested to change package from {$currentName} to {$plan->name} ({$plan->business_type}, UGX " . number_format((float) $plan->price_ugx, 0) . "/mo). SaaS Superadmin approval required.",
+            'status' => 'open',
+            'priority' => 'high',
         ]);
 
-        if (in_array($plan->business_type, ['restaurant', 'hotel']) && !DiningArea::where('tenant_id', $tenant->id)->exists()) {
-            DiningArea::create([
-                'tenant_id' => $tenant->id,
-                'name' => 'Main Dining',
-                'width_m' => 15.00,
-                'length_m' => 12.00,
-                'sort_order' => 1,
-            ]);
-        }
-
-        if ($plan->business_type === 'hotel' && !RoomType::where('tenant_id', $tenant->id)->exists()) {
-            RoomType::create([
-                'tenant_id' => $tenant->id,
-                'name' => 'Standard Room',
-                'base_price_ugx' => 80000,
-                'capacity' => 2,
-                'description' => 'Default starter room category.',
-            ]);
-        }
-
-        if ($plan->business_type === 'hotel') {
-            return redirect()->route('hotel.rooms')->with('success', "Switched to {$plan->name}! Your Hotel setup is ready.");
-        }
-
-        if ($plan->business_type === 'restaurant') {
-            return redirect()->route('restaurant.tables')->with('success', "Switched to {$plan->name}! Your Restaurant POS is ready.");
-        }
-
-        return redirect()->route('settings.index')->with('success', "Switched to {$plan->name} (Basic Retail POS).");
+        return redirect()->route('settings.index')
+            ->with('success', "Package change request for {$plan->name} sent to SaaS Admin. Your current package remains locked until approved.");
     }
 
     public function updateRolePermissions(Request $request)

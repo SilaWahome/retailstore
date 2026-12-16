@@ -12,6 +12,36 @@
     </div>
 </div>
 
+@if(isset($packageChangePrompts) && $packageChangePrompts->isNotEmpty())
+<div class="glass-panel" style="margin-bottom: 1.5rem; border-left: 4px solid var(--accent-amber); background: rgba(245, 158, 11, 0.08);">
+    <div class="panel-body" style="border-bottom: 1px solid rgba(245, 158, 11, 0.25); display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 0.5rem;">
+        <div>
+            <h2 style="font-size: 1.05rem; font-weight: 800; color: var(--accent-amber); margin: 0;">
+                Package Change Prompts ({{ $packageChangePrompts->count() }})
+            </h2>
+            <p style="font-size: 0.8rem; color: var(--text-muted); margin: 0.2rem 0 0;">
+                Clients below requested a package change. Review and update their subscription in the Clients table, then mark resolved.
+            </p>
+        </div>
+    </div>
+    <div class="panel-body" style="display: flex; flex-direction: column; gap: 0.65rem;">
+        @foreach($packageChangePrompts as $prompt)
+            <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 0.75rem; padding: 0.65rem 0.85rem; border-radius: 10px; background: rgba(15, 23, 42, 0.35); border: 1px solid rgba(245, 158, 11, 0.2);">
+                <div>
+                    <strong style="color: var(--text-main); font-size: 0.88rem;">{{ $prompt->tenant?->name ?? 'Client' }}</strong>
+                    <span style="color: var(--accent-amber); font-weight: 700; font-size: 0.82rem; margin-left: 0.4rem;">{{ $prompt->subject }}</span>
+                    <div style="font-size: 0.76rem; color: var(--text-muted); margin-top: 0.2rem;">{{ $prompt->message }}</div>
+                </div>
+                <form action="{{ route('saas.tickets.resolve', $prompt) }}" method="POST" style="margin: 0;">
+                    @csrf
+                    <button type="submit" class="btn-secondary" style="font-size: 0.76rem; font-weight: 700; padding: 0.35rem 0.75rem;">Mark Resolved</button>
+                </form>
+            </div>
+        @endforeach
+    </div>
+</div>
+@endif
+
 {{-- USD Module Pricing & Exchange Rate --}}
 <div class="glass-panel" style="margin-bottom: 1.5rem;">
     <div class="panel-body" style="border-bottom: 1px solid var(--card-border);">

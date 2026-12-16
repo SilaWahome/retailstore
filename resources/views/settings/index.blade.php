@@ -13,9 +13,9 @@
 <div class="glass-panel" style="margin-bottom: 1.5rem;">
     <div class="panel-body" style="border-bottom: 1px solid var(--card-border); display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 0.75rem;">
         <div>
-            <h2 style="font-size: 1.15rem; font-weight: 800; margin: 0;">Business Mode & Setup Switcher</h2>
+            <h2 style="font-size: 1.15rem; font-weight: 800; margin: 0;">Subscription Package (SaaS-Managed)</h2>
             <p style="color: var(--text-muted); font-size: 0.82rem; margin-top: 0.25rem;">
-                Easily switch between Basic Retail POS, Restaurant POS, and Simple Hotel Setup.
+                Your active package is locked by the SaaS platform. Request a change below to notify the SaaS Superadmin for approval.
             </p>
         </div>
         <span class="badge badge-received" style="text-transform: uppercase;">
@@ -37,7 +37,7 @@
                     <p style="font-size: 0.76rem; color: var(--text-muted); margin-top: 0.35rem; line-height: 1.4;">{{ $plan->description }}</p>
                 </div>
                 <button type="submit" class="{{ $isCurrent ? 'btn-secondary' : 'btn-primary' }}" {{ $isCurrent ? 'disabled' : '' }} style="width: 100%; padding: 0.55rem; font-size: 0.8rem; font-weight: 700; cursor: {{ $isCurrent ? 'default' : 'pointer' }};">
-                    {{ $isCurrent ? '✓ Active Setup' : 'Switch to This Setup' }}
+                    {{ $isCurrent ? '✓ Active Package (Locked)' : 'Request Package Change' }}
                 </button>
             </form>
         @endforeach

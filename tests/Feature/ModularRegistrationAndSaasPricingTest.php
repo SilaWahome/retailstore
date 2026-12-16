@@ -120,4 +120,43 @@ class ModularRegistrationAndSaasPricingTest extends TestCase
             ->assertSee('Assets Stored on Platform')
             ->assertSee('Platform Gross Sales');
     }
+
+    public function test_client_cannot_self_switch_package_and_prompts_saas_admin(): void
+    {
+        $retailPlan = \App\Models\SubscriptionPlan::where('slug', 'retail-basic')->firstOrFail();
+        $hotelPlan = \App\Models\SubscriptionPlan::where('slug', 'hotel-pro')->firstOrFail();
+
+        $tenant = Tenant::create([
+            'name' => 'Locked Package Store',
+            'business_type' => 'retail',
+            'current_plan_id' => $retailPlan->id,
+            'subscription_status' => 'active',
+        ]);
+
+        $admin = User::factory()->create([
+            'tenant_id' => $tenant->id,
+            'role' => 'admin',
+            'name' => 'Store Admin',
+        ]);
+
+        $superadmin = User::factory()->create([
+            'role' => 'superadmin',
+            'tenant_id' => null,
+        ]);
+
+        // Client attempts to switch to Hotel Pro -> stays on Retail Basic & creates SaaS prompt
+        $this->actingAs($admin)->post(route('settings.business-mode'), [
+            'plan_id' => $hotelPlan->id,
+        ])->assertRedirect(route('settings.index'));
+
+        $tenant->refresh();
+        $this->assertSame($retailPlan->id, (int) $tenant->current_plan_id);
+        $this->assertSame('retail', $tenant->business_type);
+
+        $this->actingAs($superadmin)->get(route('saas'))
+            ->assertOk()
+            ->assertSee('Package Change Prompts (1)')
+            ->assertSee('Locked Package Store')
+            ->assertSee($hotelPlan->name);
+    }
 }

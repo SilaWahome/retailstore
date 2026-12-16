@@ -83,10 +83,16 @@ class SaaSController extends Controller
 
         $usdExchangeRate = SaasSetting::usdExchangeRateUgx();
         $moduleCatalog = SaasModules::allWithPricing();
+        $packageChangePrompts = SupportTicket::with(['tenant', 'user'])
+            ->where('status', 'open')
+            ->where('subject', 'like', 'Package Change Request:%')
+            ->orderByDesc('created_at')
+            ->get();
 
         return view('saas.analytics', compact(
             'usdExchangeRate',
             'moduleCatalog',
+            'packageChangePrompts',
             'totalTenants',
             'totalAdmins',
             'totalProducts',
