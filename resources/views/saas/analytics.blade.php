@@ -289,23 +289,28 @@
                                     @endif
                                 </form>
 
-                                <!-- Custom Edit Form -->
-                                <form action="{{ route('saas.clients.subscription', $ten) }}" method="POST" style="display: flex; gap: 0.25rem; align-items: center; margin: 0;">
-                                    @csrf
-                                    <select name="subscription_package" class="form-input" style="padding: 0.3rem 0.4rem; font-size: 0.75rem; width: auto; background: var(--bg-panel); color: var(--text-main); height: auto; margin-bottom: 0;">
-                                        <option value="basic" {{ $ten->subscription_package === 'basic' ? 'selected' : '' }}>Basic</option>
-                                        <option value="premium" {{ $ten->subscription_package === 'premium' ? 'selected' : '' }}>Premium</option>
-                                        <option value="enterprise" {{ $ten->subscription_package === 'enterprise' ? 'selected' : '' }}>Enterprise</option>
-                                    </select>
-                                    
-                                    <input type="date" name="subscription_ends_at" class="form-input" value="{{ $ten->subscription_ends_at ? \Carbon\Carbon::parse($ten->subscription_ends_at)->format('Y-m-d') : '' }}" required style="padding: 0.3rem; font-size: 0.75rem; width: auto; background: var(--bg-panel); color: var(--text-main); height: auto; margin-bottom: 0;">
-
-                                    <input type="number" name="monthly_fee_ugx" min="20000" step="1000" value="{{ (int) ($ten->monthly_fee_ugx ?: 20000) }}" title="Monthly Fee (UGX)" placeholder="Fee/mo" class="form-input" style="padding: 0.3rem; font-size: 0.75rem; width: 85px; background: var(--bg-panel); color: var(--text-main); height: auto; margin-bottom: 0;">
-
-                                    <input type="number" name="pending_bill_ugx" min="0" step="500" value="{{ (int) ($ten->pending_bill_ugx ?? 0) }}" title="Pending Bill (UGX)" placeholder="Pending" class="form-input" style="padding: 0.3rem; font-size: 0.75rem; width: 85px; background: var(--bg-panel); color: var(--text-main); height: auto; margin-bottom: 0;">
-
-                                    <button type="submit" class="btn-primary" style="padding: 0.3rem 0.55rem; font-size: 0.75rem; width: auto; margin: 0; background: var(--primary);">Save</button>
-                                </form>
+                                <!-- Client Profile & Modules Manager Button -->
+                                <button type="button"
+                                        class="btn-primary"
+                                        style="padding: 0.35rem 0.7rem; font-size: 0.78rem; width: auto; margin: 0; background: var(--primary); border: none; font-weight: 700; cursor: pointer;"
+                                        data-client="{{ json_encode([
+                                            'id' => $ten->id,
+                                            'name' => $ten->name,
+                                            'business_type' => $ten->business_type,
+                                            'users_count' => $ten->users_count,
+                                            'products_count' => $ten->products_count,
+                                            'sales_count' => $ten->sales_count,
+                                            'total_sales_amount' => (float) $ten->total_sales_amount,
+                                            'billing_cycle' => $ten->billing_cycle ?: 'monthly',
+                                            'subscription_status' => $ten->subscription_status,
+                                            'subscription_ends_at' => $ten->subscription_ends_at ? \Carbon\Carbon::parse($ten->subscription_ends_at)->format('Y-m-d') : now()->addDays(30)->format('Y-m-d'),
+                                            'pending_bill_ugx' => (float) ($ten->pending_bill_ugx ?? 0),
+                                            'active_modules' => $ten->active_modules ?? ['core_pos'],
+                                            'update_url' => route('saas.clients.subscription', $ten),
+                                        ]) }}"
+                                        onclick="openSaasClientModal(this)">
+                                    Manage Package &amp; Modules
+                                </button>
 
                                 <!-- Login as Tenant Impersonation -->
                                 <form action="{{ route('saas.impersonate', $ten) }}" method="POST" style="margin: 0;">
@@ -664,5 +669,125 @@
             });
         }
     });
+</script>
+
+{{-- Client Profile & Module Manager Modal --}}
+<div id="saas-client-modal" style="display: none; position: fixed; inset: 0; z-index: 1200; background: rgba(2, 6, 23, 0.75); backdrop-filter: blur(4px); align-items: center; justify-content: center; padding: 1rem;">
+    <div class="glass-panel" style="width: 100%; max-width: 640px; max-height: 92vh; overflow-y: auto; background: var(--bg-panel, #0f172a); border-radius: 18px; padding: 1.5rem;">
+        <div style="display: flex; justify-content: space-between; align-items: flex-start; border-bottom: 1px solid var(--card-border); padding-bottom: 0.9rem; margin-bottom: 1rem;">
+            <div>
+                <h2 id="scm-name" style="margin: 0; font-size: 1.25rem; font-weight: 800;">Client Profile</h2>
+                <p id="scm-stats" style="margin: 0.25rem 0 0; font-size: 0.8rem; color: var(--text-muted);"></p>
+            </div>
+            <button type="button" onclick="closeSaasClientModal()" class="btn-secondary" style="padding: 0.3rem 0.65rem; font-size: 0.8rem;">&times; Close</button>
+        </div>
+
+        <form id="scm-form" method="POST" style="display: flex; flex-direction: column; gap: 1rem;">
+            @csrf
+            <div>
+                <label class="form-label" style="font-size: 0.82rem; font-weight: 700;">Select Modules Enabled for This Client *</label>
+                <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 0.6rem; margin-top: 0.4rem;">
+                    @foreach(($moduleCatalog ?? []) as $mod)
+                        <label style="display: flex; align-items: flex-start; gap: 0.55rem; padding: 0.65rem 0.75rem; border-radius: 10px; border: 1px solid var(--card-border); background: rgba(255,255,255,0.03); cursor: pointer;">
+                            <input type="checkbox" class="scm-mod-cb" name="modules[]" value="{{ $mod['key'] }}" data-price="{{ $mod['price_usd'] }}" style="margin-top: 0.2rem;">
+                            <div style="flex: 1;">
+                                <div style="display: flex; justify-content: space-between; font-size: 0.84rem; font-weight: 700;">
+                                    <span>{{ $mod['name'] }}</span>
+                                    <span style="color: var(--accent-emerald);">${{ number_format($mod['price_usd'], 2) }}</span>
+                                </div>
+                                <div style="font-size: 0.72rem; color: var(--text-muted); margin-top: 0.15rem;">{{ $mod['description'] }}</div>
+                            </div>
+                        </label>
+                    @endforeach
+                </div>
+            </div>
+
+            <div class="grid-2" style="gap: 0.85rem;">
+                <div>
+                    <label class="form-label" for="scm-cycle" style="font-size: 0.8rem;">Billing Cycle</label>
+                    <select id="scm-cycle" name="billing_cycle" class="form-input">
+                        <option value="monthly">Monthly</option>
+                        <option value="annual">Whole Year (Save {{ number_format($annualDiscountPct ?? 20, 0) }}%)</option>
+                    </select>
+                </div>
+                <div>
+                    <label class="form-label" for="scm-ends" style="font-size: 0.8rem;">Subscription Ends At *</label>
+                    <input id="scm-ends" type="date" name="subscription_ends_at" class="form-input" required>
+                </div>
+            </div>
+
+            <div style="padding: 0.85rem 1rem; border-radius: 10px; background: rgba(16, 185, 129, 0.08); border: 1px solid rgba(16, 185, 129, 0.25); display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 0.5rem;">
+                <div>
+                    <div style="font-size: 0.74rem; color: var(--text-muted);">Calculated Amount to Pay</div>
+                    <strong id="scm-calc-usd" style="font-size: 1.15rem; color: var(--accent-emerald);">$0.00 / mo</strong>
+                </div>
+                <div style="text-align: right;">
+                    <div style="font-size: 0.74rem; color: var(--text-muted);">UGX Equivalent (@ {{ number_format($usdExchangeRate ?? 3700, 0) }})</div>
+                    <strong id="scm-calc-ugx" style="font-size: 1.05rem;">UGX 0</strong>
+                </div>
+            </div>
+
+            <div>
+                <label class="form-label" for="scm-pending" style="font-size: 0.8rem;">Pending Bill Override (UGX — auto-filled from selected modules)</label>
+                <input id="scm-pending" type="number" step="100" min="0" name="pending_bill_ugx" class="form-input">
+            </div>
+
+            <div style="display: flex; justify-content: flex-end; gap: 0.65rem;">
+                <button type="button" onclick="closeSaasClientModal()" class="btn-secondary">Cancel</button>
+                <button type="submit" class="btn-primary">Save Client Package &amp; Modules</button>
+            </div>
+        </form>
+    </div>
+</div>
+
+<script>
+(() => {
+    const rate = {{ (float) ($usdExchangeRate ?? 3700) }};
+    const discountPct = {{ (float) ($annualDiscountPct ?? 20) }};
+    const modal = document.getElementById('saas-client-modal');
+    const form = document.getElementById('scm-form');
+    const cycleEl = document.getElementById('scm-cycle');
+    const endsEl = document.getElementById('scm-ends');
+    const pendingEl = document.getElementById('scm-pending');
+    const calcUsdEl = document.getElementById('scm-calc-usd');
+    const calcUgxEl = document.getElementById('scm-calc-ugx');
+    const cbs = document.querySelectorAll('.scm-mod-cb');
+
+    const recalcClientModal = (overwritePending = true) => {
+        let usd = 0;
+        cbs.forEach(cb => {
+            if (cb.checked) usd += parseFloat(cb.dataset.price || '0');
+        });
+        const isAnnual = cycleEl.value === 'annual';
+        const finalUsd = isAnnual ? (usd * 12) * (1 - (discountPct / 100)) : usd;
+        const ugx = Math.round(finalUsd * rate);
+        calcUsdEl.textContent = `$${finalUsd.toFixed(2)} / ${isAnnual ? 'yr' : 'mo'}`;
+        calcUgxEl.textContent = `UGX ${ugx.toLocaleString()}`;
+        if (overwritePending) {
+            pendingEl.value = ugx;
+        }
+    };
+
+    cbs.forEach(cb => cb.addEventListener('change', () => recalcClientModal(true)));
+    cycleEl?.addEventListener('change', () => recalcClientModal(true));
+
+    window.openSaasClientModal = (btn) => {
+        const client = JSON.parse(btn?.dataset?.client || '{}');
+        form.action = client.update_url;
+        document.getElementById('scm-name').textContent = client.name;
+        document.getElementById('scm-stats').textContent = `${String(client.business_type || 'retail').toUpperCase()} • ${client.users_count} users • ${client.products_count} SKUs • ${client.sales_count} sales (UGX ${Math.round(client.total_sales_amount || 0).toLocaleString()})`;
+        cycleEl.value = client.billing_cycle || 'monthly';
+        endsEl.value = client.subscription_ends_at || '';
+        const activeMods = Array.isArray(client.active_modules) ? client.active_modules : [];
+        cbs.forEach(cb => { cb.checked = activeMods.includes(cb.value); });
+        recalcClientModal(false);
+        pendingEl.value = Math.round(client.pending_bill_ugx || 0) || Math.round(parseFloat((calcUgxEl.textContent || '0').replace(/[^0-9]/g, '')) || 0);
+        modal.style.display = 'flex';
+    };
+
+    window.closeSaasClientModal = () => {
+        modal.style.display = 'none';
+    };
+})();
 </script>
 @endsection

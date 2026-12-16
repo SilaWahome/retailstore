@@ -194,4 +194,46 @@ class ModularRegistrationAndSaasPricingTest extends TestCase
         $this->assertSame(20.0, (float) $tenant->monthly_fee_usd);
         $this->assertSame(720000.0, (float) $tenant->pending_bill_ugx);
     }
+
+    public function test_superadmin_can_manage_client_modules_and_billing_from_saas_panel(): void
+    {
+        $superadmin = User::factory()->create([
+            'role' => 'superadmin',
+            'tenant_id' => null,
+        ]);
+
+        $tenant = Tenant::create([
+            'name' => 'Safari Lodge',
+            'business_type' => 'restaurant',
+            'subscription_status' => 'active',
+            'billing_cycle' => 'monthly',
+            'selected_modules' => ['core_pos', 'restaurant'],
+        ]);
+
+        $tenant->tenantModules()->createMany([
+            ['module_key' => 'core_pos', 'is_enabled' => true, 'price_ugx' => 38000],
+            ['module_key' => 'restaurant', 'is_enabled' => true, 'price_ugx' => 76000],
+        ]);
+
+        $this->actingAs($superadmin)
+            ->get(route('saas'))
+            ->assertOk()
+            ->assertSee('Manage Package &amp; Modules', false)
+            ->assertSee('id="saas-client-modal"', false);
+
+        $this->actingAs($superadmin)
+            ->post(route('saas.clients.subscription', $tenant), [
+                'modules' => ['core_pos', 'hotel'],
+                'billing_cycle' => 'annual',
+                'subscription_ends_at' => now()->addYear()->format('Y-m-d'),
+            ])
+            ->assertRedirect(route('saas'));
+
+        $tenant->refresh();
+        $this->assertSame('annual', $tenant->billing_cycle);
+        $this->assertTrue($tenant->canAccess('room_booking'));
+        $this->assertFalse($tenant->canAccess('restaurant_pos'));
+        $this->assertGreaterThan(0, (float) $tenant->monthly_fee_usd);
+        $this->assertGreaterThan(0, (float) $tenant->pending_bill_ugx);
+    }
 }

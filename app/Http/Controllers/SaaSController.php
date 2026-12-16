@@ -9,8 +9,11 @@ use App\Models\Sale;
 use App\Models\SupportTicket;
 use App\Models\IoTecTransaction;
 use App\Models\SaasSetting;
+use App\Models\SubscriptionPlan;
+use App\Models\TenantModule;
 use App\Support\SaasModules;
 use Illuminate\Http\Request;
+use Illuminate\Validation\Rule;
 use Carbon\Carbon;
 
 class SaaSController extends Controller
@@ -27,10 +30,21 @@ class SaaSController extends Controller
         $grossSales = Sale::withoutGlobalScopes()->sum('total');
 
         // 2. Tenants detailed overview with aggregates
-        $tenantsList = Tenant::withCount(['users', 'products', 'sales'])
+        $tenantsList = Tenant::with(['tenantModules', 'plan'])
+            ->withCount(['users', 'products', 'sales'])
             ->get()
             ->map(function ($tenant) {
                 $tenant->total_sales_amount = Sale::withoutGlobalScopes()->where('tenant_id', $tenant->id)->sum('total');
+                $enabled = $tenant->tenantModules->where('is_enabled', true)->pluck('module_key')->values()->all();
+                if (empty($enabled) && is_array($tenant->selected_modules) && !empty($tenant->selected_modules)) {
+                    $enabled = $tenant->selected_modules;
+                }
+                if (empty($enabled)) {
+                    $enabled = $tenant->business_type === 'hotel'
+                        ? ['core_pos', 'restaurant', 'hotel']
+                        : ($tenant->business_type === 'restaurant' ? ['core_pos', 'restaurant'] : ['core_pos']);
+                }
+                $tenant->active_modules = $enabled;
                 return $tenant;
             });
 
@@ -149,29 +163,86 @@ class SaaSController extends Controller
     }
 
     /**
-     * Update subscription package or custom date.
+     * Update subscription package, selectable modules, billing cycle, or custom date.
      */
     public function updateSubscription(Request $request, Tenant $tenant)
     {
+        $validModuleKeys = array_keys(SaasModules::catalog());
+
         $request->validate([
-            'subscription_package' => 'required|string|in:basic,premium,enterprise',
+            'modules' => 'nullable|array|min:1',
+            'modules.*' => ['string', Rule::in($validModuleKeys)],
+            'billing_cycle' => 'nullable|in:monthly,annual',
+            'subscription_package' => 'nullable|string|max:50',
             'subscription_ends_at' => 'required|date',
-            'monthly_fee_ugx' => 'nullable|numeric|min:20000',
+            'monthly_fee_ugx' => 'nullable|numeric|min:0',
             'pending_bill_ugx' => 'nullable|numeric|min:0',
         ]);
 
         $endsAt = Carbon::parse($request->subscription_ends_at);
         $status = $endsAt->isFuture() ? 'active' : 'expired';
+        $billingCycle = $request->input('billing_cycle', $tenant->billing_cycle ?: 'monthly') === 'annual' ? 'annual' : 'monthly';
 
-        $tenant->update([
-            'subscription_package' => $request->subscription_package,
+        $updates = [
             'subscription_ends_at' => $request->subscription_ends_at,
             'subscription_status' => $status,
-            'monthly_fee_ugx' => $request->filled('monthly_fee_ugx') ? (float) $request->monthly_fee_ugx : ($tenant->monthly_fee_ugx ?: 20000),
-            'pending_bill_ugx' => $request->filled('pending_bill_ugx') ? (float) $request->pending_bill_ugx : (float) $tenant->pending_bill_ugx,
-        ]);
+            'billing_cycle' => $billingCycle,
+        ];
 
-        return redirect()->route('saas')->with('success', "Subscription & billing updated for {$tenant->name}. Status: " . strtoupper($status));
+        if ($request->has('modules') && is_array($request->modules) && count($request->modules) > 0) {
+            $selectedModules = array_values(array_unique($request->modules));
+            $modulePrices = SaasSetting::modulePricesUsd();
+            $rate = SaasSetting::usdExchangeRateUgx();
+            $discountPct = SaasSetting::annualDiscountPercent();
+
+            $totalUsd = 0.0;
+            foreach ($selectedModules as $modKey) {
+                $totalUsd += (float) ($modulePrices[$modKey] ?? 0.0);
+            }
+            $totalUsd = round($totalUsd, 2);
+            $monthlyUgx = round($totalUsd * $rate, 2);
+            $amountToPayUgx = $billingCycle === 'annual'
+                ? round(($totalUsd * 12) * (1 - ($discountPct / 100)) * $rate, 2)
+                : $monthlyUgx;
+
+            if (in_array('hotel', $selectedModules, true)) {
+                $businessType = 'hotel';
+                $plan = SubscriptionPlan::where('slug', 'hotel-pro')->first() ?: SubscriptionPlan::where('business_type', 'hotel')->first();
+            } elseif (in_array('restaurant', $selectedModules, true)) {
+                $businessType = 'restaurant';
+                $plan = SubscriptionPlan::where('slug', 'restaurant-only')->first() ?: SubscriptionPlan::where('business_type', 'restaurant')->first();
+            } else {
+                $businessType = 'retail';
+                $plan = SubscriptionPlan::where('slug', 'retail-basic')->first() ?: SubscriptionPlan::where('business_type', 'retail')->first();
+            }
+
+            foreach ($validModuleKeys as $modKey) {
+                $isEnabled = in_array($modKey, $selectedModules, true);
+                TenantModule::updateOrCreate(
+                    ['tenant_id' => $tenant->id, 'module_key' => $modKey],
+                    [
+                        'price_usd' => (float) ($modulePrices[$modKey] ?? 0.0),
+                        'is_enabled' => $isEnabled,
+                    ]
+                );
+            }
+
+            $updates['business_type'] = $businessType;
+            $updates['current_plan_id'] = $plan?->id ?? $tenant->current_plan_id;
+            $updates['selected_modules'] = $selectedModules;
+            $updates['monthly_fee_usd'] = $totalUsd;
+            $updates['monthly_fee_ugx'] = $request->filled('monthly_fee_ugx') ? (float) $request->monthly_fee_ugx : $monthlyUgx;
+            $updates['pending_bill_ugx'] = $request->filled('pending_bill_ugx') ? (float) $request->pending_bill_ugx : $amountToPayUgx;
+            $updates['subscription_package'] = $billingCycle === 'annual' ? 'modular-annual' : 'modular';
+        } else {
+            $updates['subscription_package'] = $request->input('subscription_package', $tenant->subscription_package ?: 'basic');
+            $updates['monthly_fee_ugx'] = $request->filled('monthly_fee_ugx') ? (float) $request->monthly_fee_ugx : ($tenant->monthly_fee_ugx ?: 20000);
+            $updates['pending_bill_ugx'] = $request->filled('pending_bill_ugx') ? (float) $request->pending_bill_ugx : (float) $tenant->pending_bill_ugx;
+        }
+
+        $tenant->update($updates);
+
+        return redirect()->route('saas')->with('success', "Package, modules & billing updated for {$tenant->name}. Status: " . strtoupper($status));
     }
 
     /**
