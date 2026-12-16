@@ -181,4 +181,96 @@ class InHouseProductBatchTest extends TestCase
             'type' => 'sale',
         ]);
     }
+
+    public function test_admin_can_create_non_edible_in_house_product_and_bulk_mark_many_products(): void
+    {
+        $tenant = Tenant::create([
+            'name' => 'Amenities Hotel',
+            'business_type' => 'hotel',
+            'subscription_status' => 'active',
+        ]);
+
+        Currency::create([
+            'tenant_id' => $tenant->id,
+            'code' => 'UGX',
+            'symbol' => 'UGX ',
+            'exchange_rate' => 1,
+            'is_base' => true,
+        ]);
+
+        $admin = User::factory()->create([
+            'tenant_id' => $tenant->id,
+            'role' => 'admin',
+        ]);
+
+        $this->actingAs($admin)
+            ->post(route('products.store'), [
+                'name' => 'Hotel Herbal Soap Bar',
+                'category' => 'Toiletries',
+                'sold_by' => 'unit',
+                'base_unit' => 'pcs',
+                'price' => 5000,
+                'cost' => 1500,
+                'quantity' => 30,
+                'low_stock_threshold' => 5,
+                'is_in_house' => 1,
+                'is_edible' => 0,
+            ])
+            ->assertRedirect(route('products.index'));
+
+        $soap = Product::where('tenant_id', $tenant->id)
+            ->where('name', 'Hotel Herbal Soap Bar')
+            ->firstOrFail();
+
+        $this->assertTrue($soap->is_in_house);
+        $this->assertFalse($soap->is_edible);
+
+        $lotion = Product::create([
+            'tenant_id' => $tenant->id,
+            'name' => 'Hotel Body Lotion',
+            'category' => 'Toiletries',
+            'sold_by' => 'unit',
+            'base_unit' => 'pcs',
+            'sku' => 'LOTION-1',
+            'price' => 8000,
+            'cost' => 2500,
+            'quantity' => 15,
+            'low_stock_threshold' => 3,
+            'is_active' => true,
+        ]);
+
+        $towel = Product::create([
+            'tenant_id' => $tenant->id,
+            'name' => 'Branded Hand Towel',
+            'category' => 'Amenities',
+            'sold_by' => 'unit',
+            'base_unit' => 'pcs',
+            'sku' => 'TOWEL-1',
+            'price' => 12000,
+            'cost' => 4000,
+            'quantity' => 10,
+            'low_stock_threshold' => 2,
+            'is_active' => true,
+        ]);
+
+        $this->actingAs($admin)
+            ->post(route('products.bulk-in-house'), [
+                'product_ids' => [$lotion->id, $towel->id],
+                'action' => 'mark_in_house_non_edible',
+            ])
+            ->assertRedirect(route('products.index'));
+
+        $lotion->refresh();
+        $towel->refresh();
+        $this->assertTrue($lotion->is_in_house);
+        $this->assertFalse($lotion->is_edible);
+        $this->assertTrue($towel->is_in_house);
+        $this->assertFalse($towel->is_edible);
+
+        $this->actingAs($admin)
+            ->get(route('products.index'))
+            ->assertOk()
+            ->assertSee('Non-Edible')
+            ->assertSee('id="bulk-in-house-form"', false);
+    }
 }

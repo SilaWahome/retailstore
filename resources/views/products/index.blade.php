@@ -45,13 +45,27 @@
 </div>
 
 <div class="glass-panel" style="margin-bottom: 2rem; overflow: hidden;">
-    <div class="panel-body" style="border-bottom: 1px solid var(--card-border);">
+    <div class="panel-body" style="border-bottom: 1px solid var(--card-border); display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 0.75rem;">
         <h2 style="font-size: 1.25rem; font-weight: 700;">Active Inventory</h2>
+        <form id="bulk-in-house-form" action="{{ route('products.bulk-in-house') }}" method="POST" style="display: none; align-items: center; gap: 0.5rem; flex-wrap: wrap; margin: 0;">
+            @csrf
+            <div id="bulk-product-ids-container"></div>
+            <span id="bulk-selected-count" style="font-size: 0.82rem; font-weight: 700; color: var(--primary);">0 selected</span>
+            <select name="action" class="form-input" style="width: auto; padding: 0.4rem 0.65rem; font-size: 0.82rem;" required>
+                <option value="mark_in_house_edible">🏠 Mark In-House (Edible)</option>
+                <option value="mark_in_house_non_edible">🧼 Mark In-House (Non-Edible, e.g. Soap)</option>
+                <option value="unmark_in_house">Remove In-House Tag</option>
+            </select>
+            <button type="submit" class="btn-primary" style="width: auto; margin: 0; padding: 0.42rem 0.85rem; font-size: 0.82rem;">Apply to Selected</button>
+        </form>
     </div>
     <div class="custom-table-container" style="overflow-x: auto;">
         <table class="custom-table">
             <thead>
                 <tr>
+                    <th style="width: 36px; text-align: center;">
+                        <input type="checkbox" id="select-all-products" title="Select all products" style="width: 16px; height: 16px; cursor: pointer;">
+                    </th>
                     <th>Product</th>
                     <th>Branch</th>
                     <th>Category</th>
@@ -68,6 +82,9 @@
             <tbody>
                 @forelse($products as $product)
                     <tr style="{{ !$product->is_active ? 'opacity: 0.55;' : ($product->quantity <= $product->low_stock_threshold ? 'background: rgba(239, 68, 68, 0.03);' : '') }}">
+                        <td style="text-align: center;">
+                            <input type="checkbox" class="product-select-cb" value="{{ $product->id }}" style="width: 16px; height: 16px; cursor: pointer;">
+                        </td>
                         <td>
                             <div style="display: flex; align-items: center; gap: 0.75rem;">
                                 <div style="width: 48px; height: 48px; border-radius: 8px; background: rgba(255,255,255,0.03); overflow: hidden; display: flex; align-items: center; justify-content: center; border: 1px solid var(--card-border);">
@@ -82,6 +99,9 @@
                                         <span>{{ $product->name }}</span>
                                         @if($product->is_in_house)
                                             <span style="font-size: 0.68rem; font-weight: 700; padding: 0.14rem 0.45rem; border-radius: 999px; background: rgba(16, 185, 129, 0.15); color: #34d399; border: 1px solid rgba(16, 185, 129, 0.35);">🏠 In-House</span>
+                                            @if(!$product->is_edible)
+                                                <span style="font-size: 0.68rem; font-weight: 700; padding: 0.14rem 0.45rem; border-radius: 999px; background: rgba(56, 189, 248, 0.15); color: #38bdf8; border: 1px solid rgba(56, 189, 248, 0.35);">🧼 Non-Edible</span>
+                                            @endif
                                         @endif
                                     </div>
                                     @if(!$product->is_active)
@@ -170,7 +190,7 @@
                     </tr>
                 @empty
                     <tr>
-                        <td colspan="11" style="text-align: center; color: var(--text-muted); padding: 2rem;">
+                        <td colspan="12" style="text-align: center; color: var(--text-muted); padding: 2rem;">
                             No products found. Use the form below to add your first product!
                         </td>
                     </tr>
@@ -259,12 +279,21 @@
             </div>
         </div>
 
-        <div class="form-group">
-            <label style="display: flex; align-items: center; gap: 0.6rem; cursor: pointer; font-weight: 600; font-size: 0.9rem; color: var(--text-main);">
-                <input type="checkbox" name="is_in_house" value="1" style="width: 18px; height: 18px;">
-                <span>🏠 In-House Product (Prepared / Roasted / Packed on Premise for Sale)</span>
-            </label>
-            <p style="font-size: 0.78rem; color: var(--text-muted); margin-top: 0.25rem;">Enable this for items like roasted groundnuts, house snacks, or bottled drinks made on-site so you can log prep batches from raw ingredients.</p>
+        <div class="grid-2" style="align-items: end;">
+            <div class="form-group" style="margin-bottom: 0;">
+                <label style="display: flex; align-items: center; gap: 0.6rem; cursor: pointer; font-weight: 600; font-size: 0.9rem; color: var(--text-main);">
+                    <input type="checkbox" name="is_in_house" value="1" style="width: 18px; height: 18px;">
+                    <span>🏠 In-House Product (Prepared / Packed on Premise)</span>
+                </label>
+                <p style="font-size: 0.78rem; color: var(--text-muted); margin-top: 0.25rem;">For items prepared or packaged on-site (groundnuts, soap, toiletries, snacks) for sale.</p>
+            </div>
+            <div class="form-group" style="margin-bottom: 0;">
+                <label class="form-label" for="is_edible">Product Classification</label>
+                <select class="form-input" id="is_edible" name="is_edible" style="padding: 0.7rem;">
+                    <option value="1" selected>🍽️ Edible (Food, Snacks, Drinks)</option>
+                    <option value="0">🧼 Non-Edible Sellable (Soap, Toiletries, Goods)</option>
+                </select>
+            </div>
         </div>
 
         <div class="form-group">
@@ -346,11 +375,20 @@
                 <input class="form-input" type="number" id="edit-low-stock-threshold" name="low_stock_threshold" required>
             </div>
 
-            <div class="form-group" style="margin-bottom: 0;">
-                <label style="display: flex; align-items: center; gap: 0.6rem; cursor: pointer; font-weight: 600; font-size: 0.88rem; color: var(--text-main);">
-                    <input type="checkbox" id="edit-is-in-house" name="is_in_house" value="1" style="width: 17px; height: 17px;">
-                    <span>🏠 In-House Product (Prepared / Packed on Premise for Sale)</span>
-                </label>
+            <div class="grid-2" style="align-items: end;">
+                <div class="form-group" style="margin-bottom: 0;">
+                    <label style="display: flex; align-items: center; gap: 0.6rem; cursor: pointer; font-weight: 600; font-size: 0.88rem; color: var(--text-main);">
+                        <input type="checkbox" id="edit-is-in-house" name="is_in_house" value="1" style="width: 17px; height: 17px;">
+                        <span>🏠 In-House Product (On Premise)</span>
+                    </label>
+                </div>
+                <div class="form-group" style="margin-bottom: 0;">
+                    <label class="form-label" for="edit-is-edible">Classification</label>
+                    <select class="form-input" id="edit-is-edible" name="is_edible" style="padding: 0.65rem;">
+                        <option value="1">🍽️ Edible</option>
+                        <option value="0">🧼 Non-Edible (Soap / Goods)</option>
+                    </select>
+                </div>
             </div>
 
             <div class="form-group" style="margin-bottom: 0;">
@@ -497,6 +535,7 @@
         document.getElementById('edit-cost').value = product.cost;
         document.getElementById('edit-price').value = product.price;
         document.getElementById('edit-is-in-house').checked = Boolean(product.is_in_house);
+        document.getElementById('edit-is-edible').value = product.is_edible === false || product.is_edible === 0 ? '0' : '1';
 
         modal.style.display = 'flex';
     }
@@ -528,5 +567,40 @@
             closeBatchModal();
         }
     });
+
+    (() => {
+        const selectAll = document.getElementById('select-all-products');
+        const rowCheckboxes = () => Array.from(document.querySelectorAll('.product-select-cb'));
+        const bulkForm = document.getElementById('bulk-in-house-form');
+        const countEl = document.getElementById('bulk-selected-count');
+        const idsContainer = document.getElementById('bulk-product-ids-container');
+
+        function syncBulkBar() {
+            const selected = rowCheckboxes().filter(cb => cb.checked).map(cb => cb.value);
+            if (!bulkForm || !idsContainer || !countEl) return;
+            idsContainer.innerHTML = '';
+            selected.forEach(id => {
+                const input = document.createElement('input');
+                input.type = 'hidden';
+                input.name = 'product_ids[]';
+                input.value = id;
+                idsContainer.appendChild(input);
+            });
+            countEl.textContent = `${selected.length} selected`;
+            bulkForm.style.display = selected.length > 0 ? 'flex' : 'none';
+        }
+
+        selectAll?.addEventListener('change', () => {
+            const checked = selectAll.checked;
+            rowCheckboxes().forEach(cb => { cb.checked = checked; });
+            syncBulkBar();
+        });
+
+        document.addEventListener('change', (e) => {
+            if (e.target?.classList?.contains('product-select-cb')) {
+                syncBulkBar();
+            }
+        });
+    })();
 </script>
 @endsection

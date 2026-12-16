@@ -173,6 +173,7 @@ Route::middleware(['auth', CheckSubscription::class])->group(function () {
         Route::get('/products', [ProductController::class, 'index'])->name('products.index');
         Route::post('/products', [ProductController::class, 'store'])->name('products.store');
         Route::post('/products/in-house-batch', [ProductController::class, 'storeBatch'])->name('products.in-house-batch');
+        Route::post('/products/bulk-in-house', [ProductController::class, 'bulkInHouse'])->name('products.bulk-in-house');
         Route::match(['get', 'post'], '/products/{product}', [ProductController::class, 'update'])->name('products.update');
         Route::match(['get', 'post'], '/products/{product}/update-stock', [ProductController::class, 'updateStock'])->name('products.update-stock');
         Route::post('/products/{product}/toggle-active', [ProductController::class, 'toggleActive'])->name('products.toggle-active');

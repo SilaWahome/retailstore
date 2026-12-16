@@ -86,7 +86,7 @@ class RestaurantController extends Controller
                         'name' => $prod->name,
                         'description' => $prod->sku ? 'SKU: ' . $prod->sku : null,
                         'price_ugx' => $prod->price,
-                        'station' => $isDrink ? 'bar' : 'kitchen',
+                        'station' => ($isDrink || !$prod->is_edible) ? 'bar' : 'kitchen',
                         'is_available' => true,
                     ]);
                     $existingNames[] = $key;

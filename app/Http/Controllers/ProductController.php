@@ -68,6 +68,7 @@ class ProductController extends Controller
             'low_stock_threshold' => 'required|numeric|min:0',
             'branch_id'           => 'nullable|exists:branches,id',
             'is_in_house'         => 'nullable|boolean',
+            'is_edible'           => 'nullable|boolean',
             'image'               => 'nullable|image|mimes:jpeg,png,jpg,svg|max:2048',
             // Portions (optional)
             'portions'            => 'nullable|array',
@@ -108,6 +109,7 @@ class ProductController extends Controller
                 'low_stock_threshold' => $request->low_stock_threshold,
                 'image_path'          => $imagePath,
                 'is_in_house'         => $request->boolean('is_in_house'),
+                'is_edible'           => $request->has('is_edible') ? $request->boolean('is_edible') : true,
             ]);
 
             // Save preset portions
@@ -146,6 +148,7 @@ class ProductController extends Controller
             'low_stock_threshold' => 'required|numeric|min:0',
             'branch_id'           => 'nullable|exists:branches,id',
             'is_in_house'         => 'nullable|boolean',
+            'is_edible'           => 'nullable|boolean',
             'image'               => 'nullable|image|mimes:jpeg,png,jpg,svg|max:2048',
             'portions'            => 'nullable|array',
             'portions.*.label'    => 'required_with:portions|string|max:50',
@@ -171,6 +174,7 @@ class ProductController extends Controller
             'low_stock_threshold' => $request->low_stock_threshold,
             'branch_id'           => $request->filled('branch_id') ? $request->branch_id : null,
             'is_in_house'         => $request->boolean('is_in_house'),
+            'is_edible'           => $request->has('is_edible') ? $request->boolean('is_edible') : ($product->is_edible ?? true),
         ];
 
         if ($request->hasFile('image')) {
@@ -311,6 +315,36 @@ class ProductController extends Controller
 
         return redirect()->route('products.index')
             ->with('success', "In-house batch logged for \"{$productName}\" (+{$producedQty}). Ready for sale on POS.");
+    }
+
+    public function bulkInHouse(Request $request)
+    {
+        $tenantId = auth()->user()->tenant_id;
+
+        $data = $request->validate([
+            'product_ids'   => 'required|array|min:1',
+            'product_ids.*' => ['integer', Rule::exists('products', 'id')->where('tenant_id', $tenantId)],
+            'action'        => 'required|in:mark_in_house_edible,mark_in_house_non_edible,unmark_in_house',
+        ]);
+
+        $updates = match ($data['action']) {
+            'mark_in_house_edible'     => ['is_in_house' => true, 'is_edible' => true],
+            'mark_in_house_non_edible' => ['is_in_house' => true, 'is_edible' => false],
+            'unmark_in_house'          => ['is_in_house' => false],
+        };
+
+        $count = Product::where('tenant_id', $tenantId)
+            ->whereIn('id', $data['product_ids'])
+            ->update($updates);
+
+        $label = match ($data['action']) {
+            'mark_in_house_edible'     => 'marked as In-House (Edible)',
+            'mark_in_house_non_edible' => 'marked as In-House (Non-Edible Sellable)',
+            'unmark_in_house'          => 'removed from In-House',
+        };
+
+        return redirect()->route('products.index')
+            ->with('success', "{$count} product(s) {$label}.");
     }
 
     /**

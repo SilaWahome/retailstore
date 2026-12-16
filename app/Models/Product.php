@@ -35,6 +35,7 @@ class Product extends Model
         'low_stock_threshold',
         'is_active',
         'is_in_house',
+        'is_edible',
     ];
 
     protected $casts = [
@@ -44,6 +45,7 @@ class Product extends Model
         'low_stock_threshold' => 'decimal:3',
         'is_active'           => 'boolean',
         'is_in_house'         => 'boolean',
+        'is_edible'           => 'boolean',
     ];
 
     // ─── Helpers ────────────────────────────────────────────────────────────
