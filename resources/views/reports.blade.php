@@ -91,10 +91,13 @@
 
 <div class="page-header">
     <h1 class="page-title">Reports & Statements Console</h1>
-    <div class="page-actions">
-        <!-- Dynamic link that copies all current filters to CSV route -->
+    <div class="page-actions" style="display: flex; gap: 0.6rem; flex-wrap: wrap;">
+        <!-- Dynamic links that copy all current filters to Excel (CSV) and PDF routes -->
         <a id="export-btn" href="{{ route('reports.export', request()->all()) }}" class="btn-primary" style="text-decoration: none; display: inline-flex; align-items: center; gap: 0.5rem; background: var(--accent-emerald); box-shadow: 0 4px 14px var(--accent-emerald-glow);">
             Export Active Report (Excel)
+        </a>
+        <a id="export-pdf-btn" href="{{ route('reports.export-pdf', request()->all()) }}" class="btn-primary" style="text-decoration: none; display: inline-flex; align-items: center; gap: 0.5rem; background: #dc2626; box-shadow: 0 4px 14px rgba(220, 38, 38, 0.25);">
+            Export Active Report (PDF)
         </a>
     </div>
 </div>
@@ -985,12 +988,14 @@
         const input = document.getElementById('report_type_input');
         if (input) input.value = type;
 
-        const exportBtn = document.getElementById('export-btn');
-        if (exportBtn) {
-            const currentUrl = new URL(exportBtn.href);
-            currentUrl.searchParams.set('report_type', type);
-            exportBtn.href = currentUrl.toString();
-        }
+        ['export-btn', 'export-pdf-btn'].forEach(btnId => {
+            const btn = document.getElementById(btnId);
+            if (btn) {
+                const currentUrl = new URL(btn.href);
+                currentUrl.searchParams.set('report_type', type);
+                btn.href = currentUrl.toString();
+            }
+        });
     }
 
     function initReportTablePagination() {

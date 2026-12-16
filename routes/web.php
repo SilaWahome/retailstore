@@ -144,6 +144,7 @@ Route::middleware(['auth', CheckSubscription::class])->group(function () {
     Route::middleware('can:view-reports')->group(function () {
         Route::get('/reports', [DashboardController::class, 'reports'])->name('reports.index');
         Route::get('/reports/export', [DashboardController::class, 'exportCSV'])->name('reports.export');
+        Route::get('/reports/export-pdf', [DashboardController::class, 'exportPDF'])->name('reports.export-pdf');
         Route::get('/reports/balance-sheet/export', [DashboardController::class, 'exportBalanceSheet'])
             ->middleware('can:view-financials')
             ->name('reports.export-balance-sheet');

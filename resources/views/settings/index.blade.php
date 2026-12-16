@@ -80,6 +80,27 @@
                 </div>
             </div>
 
+            <div class="grid-3" style="display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 0.75rem;">
+                <div class="form-group">
+                    <label class="form-label" for="opening_time">Opening Time</label>
+                    <input class="form-input" type="time" id="opening_time" name="opening_time" value="{{ old('opening_time', $tenant->effectiveOpeningTime()) }}">
+                </div>
+                <div class="form-group">
+                    <label class="form-label" for="closing_time">Closing Time</label>
+                    <input class="form-input" type="time" id="closing_time" name="closing_time" value="{{ old('closing_time', $tenant->effectiveClosingTime()) }}">
+                </div>
+                <div class="form-group">
+                    <label class="form-label" for="off_day">Weekly Off Day</label>
+                    @php $curOffDay = strtolower((string) old('off_day', $tenant->off_day ?: 'none')); @endphp
+                    <select class="form-input" id="off_day" name="off_day">
+                        <option value="none" {{ $curOffDay === 'none' ? 'selected' : '' }}>No Weekly Off Day (Open 7 Days)</option>
+                        @foreach(['monday','tuesday','wednesday','thursday','friday','saturday','sunday'] as $dayOpt)
+                            <option value="{{ $dayOpt }}" {{ $curOffDay === $dayOpt ? 'selected' : '' }}>{{ ucfirst($dayOpt) }}</option>
+                        @endforeach
+                    </select>
+                </div>
+            </div>
+
             <div class="form-group">
                 <label class="form-label" for="brand_color">Brand Theme Colors (Primary & Accent Combo)</label>
                 <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 0.75rem; margin-bottom: 0.5rem;">

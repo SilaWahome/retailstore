@@ -20,6 +20,9 @@ class Tenant extends Model
         'monthly_fee_ugx',
         'pending_bill_ugx',
         'tax_rate',
+        'opening_time',
+        'closing_time',
+        'off_day',
         'role_permissions',
         'subscription_status',
         'subscription_package',
@@ -76,6 +79,24 @@ class Tenant extends Model
         }
 
         return max(0.0, min(100.0, (float) ($perms['cashier']['max_discount_pct'] ?? 0)));
+    }
+
+    public function effectiveOpeningTime(): string
+    {
+        $val = trim((string) ($this->opening_time ?? ''));
+        return $val !== '' ? substr($val, 0, 5) : (string) config('attendance.office_open', '07:00');
+    }
+
+    public function effectiveClosingTime(): string
+    {
+        $val = trim((string) ($this->closing_time ?? ''));
+        return $val !== '' ? substr($val, 0, 5) : (string) config('attendance.office_close', '21:00');
+    }
+
+    public function offDayLabel(): string
+    {
+        $day = trim((string) ($this->off_day ?? ''));
+        return $day !== '' ? ucfirst(strtolower($day)) : 'None';
     }
 
     public function effectiveMonthlyFeeUgx(): float

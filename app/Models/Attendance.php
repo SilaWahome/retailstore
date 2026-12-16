@@ -63,21 +63,31 @@ class Attendance extends Model
         return $this->belongsTo(User::class);
     }
 
-    public static function officeOpenTime(): string
+    public static function officeOpenTime(?int $tenantId = null): string
     {
+        $tenant = $tenantId ? Tenant::find($tenantId) : auth()->user()?->tenant;
+        if ($tenant && !empty($tenant->opening_time)) {
+            return substr((string) $tenant->opening_time, 0, 5);
+        }
+
         return (string) config('attendance.office_open', '07:00');
     }
 
-    public static function officeCloseTime(): string
+    public static function officeCloseTime(?int $tenantId = null): string
     {
+        $tenant = $tenantId ? Tenant::find($tenantId) : auth()->user()?->tenant;
+        if ($tenant && !empty($tenant->closing_time)) {
+            return substr((string) $tenant->closing_time, 0, 5);
+        }
+
         return (string) config('attendance.office_close', '21:00');
     }
 
-    public static function officeHoursLabel(): string
+    public static function officeHoursLabel(?int $tenantId = null): string
     {
         $tz = (string) config('app.timezone', 'Africa/Kampala');
-        $open = Carbon::createFromFormat('H:i', substr(self::officeOpenTime(), 0, 5), $tz)->format('g:i A');
-        $close = Carbon::createFromFormat('H:i', substr(self::officeCloseTime(), 0, 5), $tz)->format('g:i A');
+        $open = Carbon::createFromFormat('H:i', substr(self::officeOpenTime($tenantId), 0, 5), $tz)->format('g:i A');
+        $close = Carbon::createFromFormat('H:i', substr(self::officeCloseTime($tenantId), 0, 5), $tz)->format('g:i A');
 
         return "{$open} – {$close} EAT";
     }

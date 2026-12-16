@@ -13,6 +13,7 @@ use App\Models\Branch;
 use App\Models\EmployeePayrollProfile;
 use App\Models\InventoryLog;
 use App\Support\FinancialAccounting;
+use App\Support\ReportPdfBuilder;
 use App\Support\ServerAttribution;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -757,8 +758,25 @@ class DashboardController extends Controller
             "Expires"             => "0"
         ];
 
-        $callback = function() use ($reportType, $startDate, $endDate, $request, $tenantId, $sellerIdFilter, $filterSellerUser, $servedByFilter) {
+        $tenantObj = auth()->user()->tenant;
+        $shopName = $tenantObj?->business_name ?: ($tenantObj?->name ?: 'Retail Store');
+        $contactLine = trim(implode(' | ', array_filter([$tenantObj?->location, $tenantObj?->phone])));
+        $periodLabel = ($startDate && $endDate)
+            ? $startDate->toDateString() . ' to ' . $endDate->toDateString()
+            : 'All Dates';
+        $generatedAt = now()->format('Y-m-d H:i:s T');
+
+        $callback = function() use ($reportType, $startDate, $endDate, $request, $tenantId, $sellerIdFilter, $filterSellerUser, $servedByFilter, $shopName, $contactLine, $periodLabel, $generatedAt) {
             $file = fopen('php://output', 'w');
+
+            fputcsv($file, [$this->sanitizeCsvCell($shopName)]);
+            if ($contactLine !== '') {
+                fputcsv($file, [$this->sanitizeCsvCell($contactLine)]);
+            }
+            fputcsv($file, ['Report', strtoupper(str_replace('_', ' ', $reportType))]);
+            fputcsv($file, ['Period', $periodLabel]);
+            fputcsv($file, ['Generated At', $generatedAt]);
+            fputcsv($file, []);
 
             if ($reportType === 'sales_report') {
                 fputcsv($file, ['Sale ID', 'Date & Time', 'Served By / Ticket Owner', 'Rung By Cashier', 'Customer Name', 'Payment Method', 'Total Amount']);
@@ -1160,6 +1178,266 @@ class DashboardController extends Controller
             'bestSellingToday',
             'recentCashierSales'
         ));
+    }
+
+    public function exportPDF(Request $request)
+    {
+        $reportType = (string) $request->query('report_type', 'sales_report');
+
+        if (in_array($reportType, ['tpla', 'balance_sheet'], true) && !\Illuminate\Support\Facades\Gate::allows('view-financials')) {
+            abort(403, 'Only owners or accountants can export financial statements.');
+        }
+        if ($reportType === 'payroll_report' || $reportType === 'payroll') {
+            $u = auth()->user();
+            $canPay = in_array($u->role, ['admin', 'accountant'], true) || ($u->role === 'manager' && ($u->tenant?->roleCan('manager', 'view_payroll') ?? false));
+            if (!$canPay) {
+                abort(403, 'You do not have permission to export payroll.');
+            }
+        }
+
+        $startDate = null;
+        $endDate = null;
+        if ($request->filled('day')) {
+            $startDate = Carbon::parse($request->day)->startOfDay();
+            $endDate = Carbon::parse($request->day)->endOfDay();
+        } elseif ($request->filled('month')) {
+            $monthParts = explode('-', $request->month);
+            if (count($monthParts) === 2) {
+                $startDate = Carbon::create($monthParts[0], $monthParts[1], 1)->startOfMonth();
+                $endDate = Carbon::create($monthParts[0], $monthParts[1], 1)->endOfMonth();
+            }
+        } elseif ($request->filled('period') && $request->period !== 'all') {
+            if ($request->period === 'daily') {
+                $startDate = Carbon::today()->startOfDay();
+                $endDate = Carbon::today()->endOfDay();
+            } elseif ($request->period === 'weekly') {
+                $startDate = Carbon::now()->startOfWeek();
+                $endDate = Carbon::now()->endOfWeek();
+            } elseif ($request->period === 'monthly') {
+                $startDate = Carbon::now()->startOfMonth();
+                $endDate = Carbon::now()->endOfMonth();
+            }
+        }
+
+        $user = auth()->user();
+        $tenant = $user->tenant;
+        $tenantId = (int) $user->tenant_id;
+        $baseCurrency = Currency::activeForTenant($tenantId);
+        $sym = $baseCurrency?->symbol ?? 'UGX';
+
+        $meta = [
+            'business_name' => $tenant?->business_name ?: ($tenant?->name ?: 'Retail Store'),
+            'location' => $tenant?->location ?? '',
+            'phone' => $tenant?->phone ?? '',
+            'logo_path' => $tenant?->logo,
+            'period_label' => ($startDate && $endDate) ? $startDate->toDateString() . ' to ' . $endDate->toDateString() : 'All Dates',
+            'generated_at' => now()->format('Y-m-d H:i:s T'),
+            'prepared_by' => $user->name,
+        ];
+
+        $sellerIdFilter = $request->filled('seller_id') ? (int) $request->seller_id : null;
+        $filterSellerUser = $sellerIdFilter
+            ? User::withoutGlobalScopes()->where('tenant_id', $tenantId)->find($sellerIdFilter)
+            : null;
+        $servedByFilter = trim((string) $request->query('served_by', '')) ?: null;
+
+        $title = strtoupper(str_replace('_', ' ', $reportType)) . ' REPORT';
+        $columns = [];
+        $rows = [];
+        $summaryCards = [];
+
+        if ($reportType === 'sales_report') {
+            $title = 'Sales Transactions Report';
+            $columns = [
+                ['label' => 'Sale #', 'width' => 60.0, 'align' => 'left'],
+                ['label' => 'Date & Time', 'width' => 115.0, 'align' => 'left'],
+                ['label' => 'Served By', 'width' => 145.0, 'align' => 'left'],
+                ['label' => 'Rung By', 'width' => 135.0, 'align' => 'left'],
+                ['label' => 'Customer', 'width' => 135.0, 'align' => 'left'],
+                ['label' => 'Method', 'width' => 78.0, 'align' => 'center'],
+                ['label' => 'Total (' . $sym . ')', 'width' => 110.0, 'align' => 'right'],
+            ];
+            $q = Sale::with(['user', 'servedByUser']);
+            if ($startDate && $endDate) {
+                $q->whereBetween('created_at', [$startDate, $endDate]);
+            }
+            if ($filterSellerUser) {
+                ServerAttribution::applyUserAttributionFilter($q, $tenantId, $filterSellerUser, 'sales');
+            }
+            if ($servedByFilter) {
+                ServerAttribution::applyServedByFilter($q, $tenantId, $servedByFilter, 'sales');
+            }
+            $list = $q->orderByDesc('created_at')->limit(500)->get();
+            foreach ($list as $s) {
+                $rows[] = [
+                    '#' . $s->id,
+                    $s->created_at?->format('Y-m-d H:i') ?? '-',
+                    $s->effectiveServerName(),
+                    $s->user?->name ?? 'System',
+                    $s->customer_name ?: 'Walk-in',
+                    strtoupper((string) $s->payment_method),
+                    number_format((float) $s->total, 2),
+                ];
+            }
+            $summaryCards = [
+                ['label' => 'Transactions', 'value' => (string) $list->count()],
+                ['label' => 'Total Revenue', 'value' => $sym . ' ' . number_format((float) $list->sum('total'), 2)],
+            ];
+        } elseif ($reportType === 'balance_sheet' || $reportType === 'balance_sheet_report') {
+            $title = 'Corporate Balance Sheet Statement';
+            $bs = FinancialAccounting::balanceSheet($tenantId);
+            $columns = [
+                ['label' => 'Section', 'width' => 160.0, 'align' => 'left'],
+                ['label' => 'Account / Line Item', 'width' => 448.0, 'align' => 'left'],
+                ['label' => 'Amount (' . $sym . ')', 'width' => 170.0, 'align' => 'right'],
+            ];
+            $rows = [
+                ['ASSETS', 'Cash & Cash Equivalents', number_format($bs['cash_on_hand'], 2)],
+                ['ASSETS', 'Customer Accounts Receivable (Debts)', number_format($bs['customer_debts_receivable'], 2)],
+                ['ASSETS', 'Warehouse Inventory Asset Valuation', number_format($bs['inventory_valuation_cost'], 2)],
+                ['ASSETS', 'Staff Salary Advances Receivable', number_format($bs['salary_advances_receivable'] ?? 0, 2)],
+                ['TOTAL ASSETS', 'Total Current Assets', number_format($bs['total_current_assets'], 2)],
+                ['LIABILITIES', 'Accounts Payable (Supplier POs)', number_format($bs['accounts_payable_suppliers'], 2)],
+                ['LIABILITIES', 'Sales Tax Payable (Government)', number_format($bs['tax_payable_government'], 2)],
+                ['LIABILITIES', 'Salaries & Wages Payable', number_format($bs['salaries_payable'], 2)],
+                ['LIABILITIES', 'Payroll Statutory Payables (PAYE/NSSF/SHIF/AHL)', number_format($bs['payroll_statutory_payable'], 2)],
+                ['TOTAL LIABILITIES', 'Total Current Liabilities', number_format($bs['total_current_liabilities'], 2)],
+                ['EQUITY', 'Owner\'s Equity & Retained Capital', number_format($bs['owners_equity'], 2)],
+                ['TOTAL L & E', 'Total Liabilities & Equity', number_format($bs['total_liabilities_and_equity'], 2)],
+            ];
+        } elseif ($reportType === 'tpla' || $reportType === 'tpla_report') {
+            $title = 'Trading, Profit & Loss Account (TPLA)';
+            $sq = Sale::query();
+            $cq = DB::table('sale_items')->join('products', 'sale_items.product_id', '=', 'products.id')->join('sales', 'sale_items.sale_id', '=', 'sales.id')->where('sales.tenant_id', $tenantId)->whereNull('sales.deleted_at');
+            if ($startDate && $endDate) {
+                $sq->whereBetween('created_at', [$startDate, $endDate]);
+                $cq->whereBetween('sales.created_at', [$startDate, $endDate]);
+            }
+            $rev = (float) (clone $sq)->sum('total');
+            $tax = (float) (clone $sq)->sum('tax');
+            $cogs = (float) $cq->sum(DB::raw('sale_items.quantity * products.cost'));
+            $exp = FinancialAccounting::combinedOperatingExpenses($tenantId, $startDate, $endDate);
+            $gp = $rev - $cogs;
+            $npbt = $gp - $exp['total_operating_expenses'];
+            $npat = $npbt - $tax;
+            $columns = [
+                ['label' => 'Section', 'width' => 180.0, 'align' => 'left'],
+                ['label' => 'Line Item', 'width' => 428.0, 'align' => 'left'],
+                ['label' => 'Amount (' . $sym . ')', 'width' => 170.0, 'align' => 'right'],
+            ];
+            $rows = [
+                ['TRADING', 'Sales Revenue', number_format($rev, 2)],
+                ['TRADING', 'Less: Cost of Goods Sold (COGS)', '-' . number_format($cogs, 2)],
+                ['TRADING', 'GROSS PROFIT', number_format($gp, 2)],
+                ['P&L', 'Less: Store Non-Salary Operating Expenses', '-' . number_format($exp['non_salary_expenses'], 2)],
+                ['P&L', 'Less: Salaries, Wages & Employer Payroll Expense', '-' . number_format($exp['effective_payroll_expense'], 2)],
+                ['P&L', 'NET OPERATING PROFIT BEFORE TAX', number_format($npbt, 2)],
+                ['TAX', 'Less: Sales Tax Collections', '-' . number_format($tax, 2)],
+                ['NET', 'NET PROFIT AFTER TAX (RETAINED EARNINGS)', number_format($npat, 2)],
+            ];
+        } elseif ($reportType === 'staff_sales') {
+            $title = 'Staff & Waitress Sales Performance Report';
+            $columns = [
+                ['label' => 'Staff Member', 'width' => 220.0, 'align' => 'left'],
+                ['label' => 'Role', 'width' => 120.0, 'align' => 'center'],
+                ['label' => 'Tickets', 'width' => 98.0, 'align' => 'right'],
+                ['label' => 'Revenue (' . $sym . ')', 'width' => 130.0, 'align' => 'right'],
+                ['label' => 'Comm %', 'width' => 90.0, 'align' => 'right'],
+                ['label' => 'Commission (' . $sym . ')', 'width' => 120.0, 'align' => 'right'],
+            ];
+            foreach (ServerAttribution::staffPerformanceSummary($tenantId, $startDate, $endDate) as $srv) {
+                $rows[] = [
+                    $srv->staff_name,
+                    strtoupper((string) $srv->staff_role),
+                    (string) $srv->sales_count,
+                    number_format((float) $srv->total_revenue, 2),
+                    number_format((float) $srv->commission_rate, 1) . '%',
+                    number_format((float) $srv->commission_earned, 2),
+                ];
+            }
+        } elseif ($reportType === 'expense_report') {
+            $title = 'Operating Expenses Report';
+            $columns = [
+                ['label' => 'Date', 'width' => 100.0, 'align' => 'left'],
+                ['label' => 'Category', 'width' => 140.0, 'align' => 'left'],
+                ['label' => 'Description', 'width' => 288.0, 'align' => 'left'],
+                ['label' => 'Logged By', 'width' => 130.0, 'align' => 'left'],
+                ['label' => 'Amount (' . $sym . ')', 'width' => 120.0, 'align' => 'right'],
+            ];
+            $eq = Expense::with('user');
+            if ($startDate && $endDate) {
+                $eq->whereBetween('expense_date', [$startDate->toDateString(), $endDate->toDateString()]);
+            }
+            $list = $eq->orderByDesc('expense_date')->limit(500)->get();
+            foreach ($list as $e) {
+                $rows[] = [
+                    (string) $e->expense_date,
+                    ucfirst((string) $e->category),
+                    (string) $e->description,
+                    $e->user?->name ?? 'System',
+                    number_format((float) $e->amount, 2),
+                ];
+            }
+        } elseif ($reportType === 'inventory_report') {
+            $title = 'Inventory Valuation & Stock Report';
+            $columns = [
+                ['label' => 'Product', 'width' => 228.0, 'align' => 'left'],
+                ['label' => 'SKU', 'width' => 110.0, 'align' => 'left'],
+                ['label' => 'In Stock', 'width' => 80.0, 'align' => 'right'],
+                ['label' => 'Cost (' . $sym . ')', 'width' => 110.0, 'align' => 'right'],
+                ['label' => 'Price (' . $sym . ')', 'width' => 110.0, 'align' => 'right'],
+                ['label' => 'Cost Value (' . $sym . ')', 'width' => 140.0, 'align' => 'right'],
+            ];
+            foreach (Product::orderBy('name')->get() as $p) {
+                $rows[] = [
+                    $p->name,
+                    (string) $p->sku,
+                    (string) $p->quantity,
+                    number_format((float) $p->cost, 2),
+                    number_format((float) $p->price, 2),
+                    number_format((float) ($p->quantity * $p->cost), 2),
+                ];
+            }
+        } else {
+            // Default / other report types fallback to item-wise sales summary
+            $title = ucwords(str_replace('_', ' ', $reportType));
+            $columns = [
+                ['label' => 'Product', 'width' => 268.0, 'align' => 'left'],
+                ['label' => 'SKU', 'width' => 120.0, 'align' => 'left'],
+                ['label' => 'Qty Sold', 'width' => 100.0, 'align' => 'right'],
+                ['label' => 'COGS (' . $sym . ')', 'width' => 140.0, 'align' => 'right'],
+                ['label' => 'Revenue (' . $sym . ')', 'width' => 150.0, 'align' => 'right'],
+            ];
+            $iq = SaleItem::query()
+                ->join('sales', 'sale_items.sale_id', '=', 'sales.id')
+                ->join('products', 'sale_items.product_id', '=', 'products.id')
+                ->where('sales.tenant_id', $tenantId)
+                ->whereNull('sales.deleted_at');
+            if ($startDate && $endDate) {
+                $iq->whereBetween('sales.created_at', [$startDate, $endDate]);
+            }
+            $items = $iq->select('products.name', 'products.sku', DB::raw('SUM(sale_items.quantity) as total_qty'), DB::raw('SUM(sale_items.quantity * products.cost) as total_cogs'), DB::raw('SUM(sale_items.total) as total_revenue'))
+                ->groupBy('sale_items.product_id', 'products.name', 'products.sku')
+                ->orderByDesc('total_revenue')
+                ->get();
+            foreach ($items as $it) {
+                $rows[] = [
+                    $it->name,
+                    (string) $it->sku,
+                    (string) $it->total_qty,
+                    number_format((float) $it->total_cogs, 2),
+                    number_format((float) $it->total_revenue, 2),
+                ];
+            }
+        }
+
+        $pdfBytes = ReportPdfBuilder::build($title, $columns, $rows, $meta, $summaryCards);
+        $filename = preg_replace('/[^A-Za-z0-9_\-]/', '_', $meta['business_name']) . '_' . $reportType . '_' . date('Ymd_His') . '.pdf';
+
+        return response($pdfBytes, 200, [
+            'Content-Type' => 'application/pdf',
+            'Content-Disposition' => 'attachment; filename="' . $filename . '"',
+        ]);
     }
 
     private function sanitizeCsvCell(mixed $value): string
