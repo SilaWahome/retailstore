@@ -45,6 +45,10 @@ class DashboardController extends Controller
         $todaySalesQuery = (clone $salesQuery)->whereBetween('created_at', [now()->startOfDay(), now()->endOfDay()]);
         $todaySalesTotal = (float) (clone $todaySalesQuery)->sum('total');
         $todaySalesCount = (int) (clone $todaySalesQuery)->count();
+
+        $monthSalesQuery = (clone $salesQuery)->whereBetween('created_at', [now()->startOfMonth(), now()->endOfMonth()]);
+        $monthSalesTotal = (float) (clone $monthSalesQuery)->sum('total');
+        $monthSalesCount = (int) (clone $monthSalesQuery)->count();
         
         $cogsQuery = DB::table('sale_items')
             ->join('products', 'sale_items.product_id', '=', 'products.id')
@@ -134,6 +138,8 @@ class DashboardController extends Controller
             'totalSales',
             'todaySalesTotal',
             'todaySalesCount',
+            'monthSalesTotal',
+            'monthSalesCount',
             'totalCogs',
             'totalExpenses',
             'payrollExpenseAmount',

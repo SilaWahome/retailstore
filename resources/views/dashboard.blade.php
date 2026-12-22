@@ -8,13 +8,22 @@
 </div>
 
 <!-- Financial Summary Grid -->
-<div class="grid-3" style="margin-bottom: 1.5rem;">
+<div class="grid-4" style="margin-bottom: 1.5rem; display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 1.25rem;">
     <!-- Today's Sales -->
     <div class="glass-panel panel-body" style="border-left: 5px solid var(--accent-emerald); display: flex; align-items: center; justify-content: space-between;">
         <div>
             <p style="color: var(--text-muted); font-size: 0.85rem; font-weight: 500; margin-bottom: 0.25rem;">Today's Sales ({{ now()->format('M d, Y') }})</p>
-            <h2 style="font-size: 1.6rem; font-weight: 800; color: var(--accent-emerald);">{{ $baseCurrency->symbol }}{{ number_format($todaySalesTotal ?? 0, 2) }}</h2>
+            <h2 style="font-size: 1.5rem; font-weight: 800; color: var(--accent-emerald);">{{ $baseCurrency->symbol }}{{ number_format($todaySalesTotal ?? 0, 2) }}</h2>
             <span style="font-size: 0.75rem; color: var(--text-muted);">{{ $todaySalesCount ?? 0 }} transaction(s) today</span>
+        </div>
+    </div>
+
+    <!-- Sales This Month -->
+    <div class="glass-panel panel-body" style="border-left: 5px solid #38bdf8; display: flex; align-items: center; justify-content: space-between;">
+        <div>
+            <p style="color: var(--text-muted); font-size: 0.85rem; font-weight: 500; margin-bottom: 0.25rem;">Sales This Month ({{ now()->format('M Y') }})</p>
+            <h2 style="font-size: 1.5rem; font-weight: 800; color: #38bdf8;">{{ $baseCurrency->symbol }}{{ number_format($monthSalesTotal ?? 0, 2) }}</h2>
+            <span style="font-size: 0.75rem; color: var(--text-muted);">{{ $monthSalesCount ?? 0 }} transaction(s) this month</span>
         </div>
     </div>
 
@@ -22,7 +31,7 @@
     <div class="glass-panel panel-body" style="border-left: 5px solid var(--primary); display: flex; align-items: center; justify-content: space-between;">
         <div>
             <p style="color: var(--text-muted); font-size: 0.85rem; font-weight: 500; margin-bottom: 0.25rem;">Total Sales Revenue</p>
-            <h2 style="font-size: 1.6rem; font-weight: 800; color: var(--text-main);">{{ $baseCurrency->symbol }}{{ number_format($totalSales, 2) }}</h2>
+            <h2 style="font-size: 1.5rem; font-weight: 800; color: var(--text-main);">{{ $baseCurrency->symbol }}{{ number_format($totalSales, 2) }}</h2>
         </div>
     </div>
 
@@ -30,7 +39,7 @@
     <div class="glass-panel panel-body" style="border-left: 5px solid var(--accent-coral); display: flex; align-items: center; justify-content: space-between;">
         <div>
             <p style="color: var(--text-muted); font-size: 0.85rem; font-weight: 500; margin-bottom: 0.25rem;">Total Operating Expenses (Incl. Salaries)</p>
-            <h2 style="font-size: 1.6rem; font-weight: 800; color: var(--text-main);">{{ $baseCurrency->symbol }}{{ number_format($totalExpenses, 2) }}</h2>
+            <h2 style="font-size: 1.5rem; font-weight: 800; color: var(--text-main);">{{ $baseCurrency->symbol }}{{ number_format($totalExpenses, 2) }}</h2>
             @if(($payrollExpenseAmount ?? 0) > 0)
                 <span style="font-size: 0.75rem; color: var(--text-muted);">Payroll/Salaries: {{ $baseCurrency->symbol }}{{ number_format($payrollExpenseAmount, 2) }}</span>
             @endif
