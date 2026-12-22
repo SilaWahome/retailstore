@@ -90,9 +90,16 @@
 <div class="grid-2" style="margin-bottom: 2rem; gap: 1.5rem; display: grid; grid-template-columns: 2fr 1fr;">
     <!-- Sales Revenue Line Trend -->
     <div class="glass-panel panel-body" style="padding: 1.5rem; display: flex; flex-direction: column; gap: 1rem; min-height: 350px;">
-        <div style="border-bottom: 1px solid var(--card-border); padding-bottom: 0.5rem; display: flex; justify-content: space-between; align-items: center;">
-            <h3 style="font-size: 1.05rem; font-weight: 700; color: var(--text-main);">Sales Revenue Trend (Last 15 Days)</h3>
-            <span style="font-size: 0.75rem; color: var(--text-muted);">Daily cumulative volume</span>
+        <div style="border-bottom: 1px solid var(--card-border); padding-bottom: 0.5rem; display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 0.5rem;">
+            <div>
+                <h3 id="sales-trend-title" style="font-size: 1.05rem; font-weight: 700; color: var(--text-main);">Sales Revenue Trend ({{ $trendMeta['label'] ?? 'Last 15 Days' }})</h3>
+                <span id="sales-trend-subtitle" style="font-size: 0.75rem; color: var(--text-muted);">{{ $trendMeta['subtitle'] ?? 'Daily cumulative volume' }}</span>
+            </div>
+            <select id="trend-range-select" class="form-input" style="width: auto; padding: 0.35rem 0.65rem; font-size: 0.8rem; font-weight: 600;" aria-label="Sales Trend Range">
+                @foreach(($trendOptions ?? []) as $optKey => $opt)
+                    <option value="{{ $optKey }}" {{ ($trendRange ?? '15d') === $optKey ? 'selected' : '' }}>{{ $opt['label'] }}</option>
+                @endforeach
+            </select>
         </div>
         <div style="flex-grow: 1; position: relative;">
             <canvas id="salesTrendChart" style="width: 100%; height: 100%; min-height: 250px;"></canvas>
@@ -405,7 +412,7 @@
         const data = salesTrendRaw.map(item => parseFloat(item.total));
 
         const ctx1 = document.getElementById('salesTrendChart').getContext('2d');
-        new Chart(ctx1, {
+        const salesTrendChart = new Chart(ctx1, {
             type: 'line',
             data: {
                 labels: labels,
@@ -438,6 +445,30 @@
                     }
                 }
             }
+        });
+
+        const trendSelect = document.getElementById('trend-range-select');
+        const trendTitleEl = document.getElementById('sales-trend-title');
+        const trendSubtitleEl = document.getElementById('sales-trend-subtitle');
+        trendSelect?.addEventListener('change', async () => {
+            const range = trendSelect.value;
+            try {
+                const res = await fetch(`{{ route('sales') }}?trend_range=${encodeURIComponent(range)}`, {
+                    headers: { 'Accept': 'application/json', 'X-Requested-With': 'XMLHttpRequest' }
+                });
+                if (!res.ok) return;
+                const payload = await res.json();
+                const items = Array.isArray(payload.salesTrend) ? payload.salesTrend : [];
+                salesTrendChart.data.labels = items.map(i => i.date);
+                salesTrendChart.data.datasets[0].data = items.map(i => parseFloat(i.total || 0));
+                salesTrendChart.update();
+                if (trendTitleEl && payload.trendLabel) {
+                    trendTitleEl.textContent = `Sales Revenue Trend (${payload.trendLabel})`;
+                }
+                if (trendSubtitleEl && payload.trendSubtitle) {
+                    trendSubtitleEl.textContent = payload.trendSubtitle;
+                }
+            } catch (e) {}
         });
 
         // 2. Category Sales Doughnut Chart

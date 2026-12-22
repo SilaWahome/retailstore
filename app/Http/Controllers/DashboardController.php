@@ -22,7 +22,7 @@ use Carbon\Carbon;
 
 class DashboardController extends Controller
 {
-    public function index()
+    public function index(Request $request)
     {
         $tenantId = auth()->user()->tenant_id;
         $baseCurrency = Currency::activeForTenant($tenantId);
@@ -112,14 +112,57 @@ class DashboardController extends Controller
             ->limit(5)
             ->get();
 
-        // 5. Chart Metrics
-        $salesTrendQuery = Sale::where('tenant_id', $tenantId)
-            ->selectRaw('DATE(created_at) as date, SUM(total) as total')
-            ->where('created_at', '>=', now()->subDays(15));
-        if ($activeBranchId !== 'all') {
-            $salesTrendQuery->where('branch_id', $activeBranchId);
+        // 5. Chart Metrics (Groupable by Days or Months)
+        $trendOptions = [
+            '7d'  => ['label' => 'Last 7 Days',   'subtitle' => 'Daily cumulative volume',   'unit' => 'day',   'count' => 7],
+            '15d' => ['label' => 'Last 15 Days',  'subtitle' => 'Daily cumulative volume',   'unit' => 'day',   'count' => 15],
+            '30d' => ['label' => 'Last 30 Days',  'subtitle' => 'Daily cumulative volume',   'unit' => 'day',   'count' => 30],
+            '3m'  => ['label' => 'Last 3 Months', 'subtitle' => 'Monthly cumulative volume', 'unit' => 'month', 'count' => 3],
+            '6m'  => ['label' => 'Last 6 Months', 'subtitle' => 'Monthly cumulative volume', 'unit' => 'month', 'count' => 6],
+            '12m' => ['label' => 'Last 12 Months','subtitle' => 'Monthly cumulative volume', 'unit' => 'month', 'count' => 12],
+        ];
+        $trendRange = $request->query('trend_range', '15d');
+        if (!isset($trendOptions[$trendRange])) {
+            $trendRange = '15d';
         }
-        $salesTrend = $salesTrendQuery->groupBy('date')->orderBy('date')->get();
+        $trendMeta = $trendOptions[$trendRange];
+        $isMonthlyTrend = $trendMeta['unit'] === 'month';
+        $trendStart = $isMonthlyTrend
+            ? now()->startOfMonth()->subMonths($trendMeta['count'] - 1)
+            : now()->startOfDay()->subDays($trendMeta['count'] - 1);
+
+        $rawTrendSales = (clone $salesQuery)
+            ->where('created_at', '>=', $trendStart)
+            ->get(['created_at', 'total']);
+
+        $bucketTotals = [];
+        foreach ($rawTrendSales as $row) {
+            $key = Carbon::parse($row->created_at)->format($isMonthlyTrend ? 'Y-m' : 'Y-m-d');
+            $bucketTotals[$key] = ($bucketTotals[$key] ?? 0) + (float) $row->total;
+        }
+
+        $salesTrend = collect();
+        for ($i = 0; $i < $trendMeta['count']; $i++) {
+            $cursor = $isMonthlyTrend
+                ? (clone $trendStart)->addMonths($i)
+                : (clone $trendStart)->addDays($i);
+            $key = $cursor->format($isMonthlyTrend ? 'Y-m' : 'Y-m-d');
+            $label = $cursor->format($isMonthlyTrend ? 'M Y' : 'M d');
+            $salesTrend->push([
+                'date' => $label,
+                'key' => $key,
+                'total' => round($bucketTotals[$key] ?? 0, 2),
+            ]);
+        }
+
+        if ($request->wantsJson()) {
+            return response()->json([
+                'trendRange' => $trendRange,
+                'trendLabel' => $trendMeta['label'],
+                'trendSubtitle' => $trendMeta['subtitle'],
+                'salesTrend' => $salesTrend,
+            ]);
+        }
 
         $categorySalesQuery = DB::table('sale_items')
             ->join('products', 'sale_items.product_id', '=', 'products.id')
@@ -155,6 +198,9 @@ class DashboardController extends Controller
             'topProducts',
             'topSellers',
             'salesTrend',
+            'trendRange',
+            'trendOptions',
+            'trendMeta',
             'categorySales'
         ));
     }

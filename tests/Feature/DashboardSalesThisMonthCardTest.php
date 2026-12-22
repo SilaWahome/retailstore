@@ -89,6 +89,21 @@ class DashboardSalesThisMonthCardTest extends TestCase
             ->assertSee('Sales This Month (' . now()->format('M Y') . ')')
             ->assertSee('UGX 65,000.00')
             ->assertSee('2 transaction(s) this month')
-            ->assertSee('UGX 165,000.00');
+            ->assertSee('UGX 165,000.00')
+            ->assertSee('id="trend-range-select"', false);
+
+        $this->actingAs($admin)
+            ->getJson(route('sales', ['trend_range' => '3m']))
+            ->assertOk()
+            ->assertJsonPath('trendRange', '3m')
+            ->assertJsonPath('trendLabel', 'Last 3 Months')
+            ->assertJsonCount(3, 'salesTrend');
+
+        $this->actingAs($admin)
+            ->getJson(route('sales', ['trend_range' => '7d']))
+            ->assertOk()
+            ->assertJsonPath('trendRange', '7d')
+            ->assertJsonPath('trendLabel', 'Last 7 Days')
+            ->assertJsonCount(7, 'salesTrend');
     }
 }
