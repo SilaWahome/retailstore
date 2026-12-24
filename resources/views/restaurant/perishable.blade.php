@@ -266,6 +266,7 @@
                     <th>Batch Qty</th>
                     <th>Serves (Yield)</th>
                     <th>Depletion Per Portion</th>
+                    <th>Action</th>
                 </tr>
             </thead>
             <tbody>
@@ -280,9 +281,36 @@
                         <td>{{ number_format((float) $rec->quantity_required, 3) }} {{ $rec->ingredient?->unit }}</td>
                         <td>{{ $yield }} portion(s)</td>
                         <td style="color: var(--accent-emerald); font-weight: 600;">{{ number_format($perPortion, 3) }} {{ $rec->ingredient?->unit }} / serving</td>
+                        <td>
+                            <div style="display: flex; gap: 0.4rem; align-items: center;">
+                                <button type="button"
+                                        class="btn-secondary"
+                                        style="padding: 0.3rem 0.65rem; font-size: 0.78rem; width: auto; margin: 0; cursor: pointer;"
+                                        data-recipe="{{ json_encode([
+                                            'update_url' => route('restaurant.perishable.recipes.update', $rec),
+                                            'menu_item_id' => $rec->menu_item_id,
+                                            'ingredient_id' => $rec->ingredient_id,
+                                            'quantity_required' => (float) $rec->quantity_required,
+                                            'yield_portions' => $yield,
+                                        ]) }}"
+                                        onclick="openEditRecipeModal(this)">
+                                    Edit
+                                </button>
+                                <form action="{{ route('restaurant.perishable.recipes.delete', $rec) }}" method="POST" style="margin: 0;"
+                                      data-confirm-title="Delete Recipe Yield?"
+                                      data-confirm="Remove this dish-to-ingredient recipe link?"
+                                      data-confirm-ok="Delete"
+                                      data-confirm-tone="danger">
+                                    @csrf
+                                    <button type="submit" class="btn-secondary" style="padding: 0.3rem 0.65rem; font-size: 0.78rem; width: auto; margin: 0; color: #ef4444; border-color: rgba(239, 68, 68, 0.35); cursor: pointer;">
+                                        Delete
+                                    </button>
+                                </form>
+                            </div>
+                        </td>
                     </tr>
                 @empty
-                    <tr><td colspan="5" style="text-align: center; padding: 1.25rem; color: var(--text-muted);">No recipe yields linked yet.</td></tr>
+                    <tr><td colspan="6" style="text-align: center; padding: 1.25rem; color: var(--text-muted);">No recipe yields linked yet.</td></tr>
                 @endforelse
             </tbody>
         </table>
@@ -327,24 +355,36 @@
                             @endforelse
                         </td>
                         <td>
-                            <button type="button"
-                                    class="btn-secondary"
-                                    style="padding: 0.3rem 0.65rem; font-size: 0.78rem; width: auto; margin: 0; cursor: pointer;"
-                                    data-ing="{{ json_encode([
-                                        'update_url' => route('restaurant.perishable.ingredients.update', $ing),
-                                        'name' => $ing->name,
-                                        'unit' => $ing->unit,
-                                        'stock_qty' => (float) $ing->stock_qty,
-                                        'cost_per_unit' => (float) $ing->cost_per_unit,
-                                        'shelf_life_hrs' => $ing->shelf_life_hrs,
-                                        'supplier_id' => $ing->supplier_id,
-                                        'par_outlet' => $firstPar?->outlet ?? 'kitchen',
-                                        'par_qty' => $firstPar ? (float) $firstPar->qty : '',
-                                        'par_safety_pct' => $firstPar ? (float) $firstPar->safety_pct : 10,
-                                    ]) }}"
-                                    onclick="openEditIngredientModal(this)">
-                                Edit
-                            </button>
+                            <div style="display: flex; gap: 0.4rem; align-items: center;">
+                                <button type="button"
+                                        class="btn-secondary"
+                                        style="padding: 0.3rem 0.65rem; font-size: 0.78rem; width: auto; margin: 0; cursor: pointer;"
+                                        data-ing="{{ json_encode([
+                                            'update_url' => route('restaurant.perishable.ingredients.update', $ing),
+                                            'name' => $ing->name,
+                                            'unit' => $ing->unit,
+                                            'stock_qty' => (float) $ing->stock_qty,
+                                            'cost_per_unit' => (float) $ing->cost_per_unit,
+                                            'shelf_life_hrs' => $ing->shelf_life_hrs,
+                                            'supplier_id' => $ing->supplier_id,
+                                            'par_outlet' => $firstPar?->outlet ?? 'kitchen',
+                                            'par_qty' => $firstPar ? (float) $firstPar->qty : '',
+                                            'par_safety_pct' => $firstPar ? (float) $firstPar->safety_pct : 10,
+                                        ]) }}"
+                                        onclick="openEditIngredientModal(this)">
+                                    Edit
+                                </button>
+                                <form action="{{ route('restaurant.perishable.ingredients.delete', $ing) }}" method="POST" style="margin: 0;"
+                                      data-confirm-title="Delete Ingredient?"
+                                      data-confirm="Delete {{ $ing->name }} and its linked par levels and recipe rows?"
+                                      data-confirm-ok="Delete"
+                                      data-confirm-tone="danger">
+                                    @csrf
+                                    <button type="submit" class="btn-secondary" style="padding: 0.3rem 0.65rem; font-size: 0.78rem; width: auto; margin: 0; color: #ef4444; border-color: rgba(239, 68, 68, 0.35); cursor: pointer;">
+                                        Delete
+                                    </button>
+                                </form>
+                            </div>
                         </td>
                     </tr>
                 @empty
@@ -426,7 +466,62 @@
     </div>
 </div>
 
+{{-- EDIT RECIPE PORTION YIELD MODAL --}}
+<div id="edit-recipe-modal" style="display: none; position: fixed; inset: 0; z-index: 1000; background: rgba(2, 6, 23, 0.72); align-items: center; justify-content: center; padding: 1rem;">
+    <div class="glass-panel" style="width: 100%; max-width: 520px; background: var(--card-bg, #0f172a); border: 1px solid var(--card-border); border-radius: 14px; padding: 1.5rem;">
+        <div style="display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid var(--card-border); padding-bottom: 0.75rem; margin-bottom: 1rem;">
+            <h3 style="font-size: 1.1rem; font-weight: 700; margin: 0;">Edit Recipe Portion Yield</h3>
+            <button type="button" onclick="closeEditRecipeModal()" class="btn-secondary" style="padding: 0.25rem 0.6rem; font-size: 0.8rem; width: auto; margin: 0;">&times; Close</button>
+        </div>
+        <form id="edit-recipe-form" method="POST" style="display: flex; flex-direction: column; gap: 0.85rem;">
+            @csrf
+            <div>
+                <label class="form-label" style="font-size: 0.8rem;">Menu Dish *</label>
+                <select id="er-menu-item" name="menu_item_id" class="form-input" required>
+                    @foreach($menuItems as $dish)
+                        <option value="{{ $dish->id }}">{{ $dish->name }}</option>
+                    @endforeach
+                </select>
+            </div>
+            <div>
+                <label class="form-label" style="font-size: 0.8rem;">Ingredient *</label>
+                <select id="er-ingredient" name="ingredient_id" class="form-input" required>
+                    @foreach($ingredients as $ingOpt)
+                        <option value="{{ $ingOpt->id }}">{{ $ingOpt->name }} ({{ $ingOpt->unit }})</option>
+                    @endforeach
+                </select>
+            </div>
+            <div class="grid-2" style="gap: 0.75rem;">
+                <div>
+                    <label class="form-label" style="font-size: 0.8rem;">Batch Qty *</label>
+                    <input id="er-qty" type="number" step="0.001" min="0.001" name="quantity_required" class="form-input" required>
+                </div>
+                <div>
+                    <label class="form-label" style="font-size: 0.8rem;">Serves (Yield Portions) *</label>
+                    <input id="er-yield" type="number" step="1" min="1" name="yield_portions" class="form-input" required>
+                </div>
+            </div>
+            <div style="display: flex; justify-content: flex-end; gap: 0.5rem; margin-top: 0.25rem;">
+                <button type="button" onclick="closeEditRecipeModal()" class="btn-secondary" style="width: auto; margin: 0;">Cancel</button>
+                <button type="submit" class="btn-primary" style="width: auto; margin: 0;">Save Yield</button>
+            </div>
+        </form>
+    </div>
+</div>
+
 <script>
+function openEditRecipeModal(btn) {
+    const data = JSON.parse(btn?.dataset?.recipe || '{}');
+    document.getElementById('edit-recipe-form').action = data.update_url || '#';
+    document.getElementById('er-menu-item').value = data.menu_item_id || '';
+    document.getElementById('er-ingredient').value = data.ingredient_id || '';
+    document.getElementById('er-qty').value = data.quantity_required ?? '';
+    document.getElementById('er-yield').value = data.yield_portions ?? 1;
+    document.getElementById('edit-recipe-modal').style.display = 'flex';
+}
+function closeEditRecipeModal() {
+    document.getElementById('edit-recipe-modal').style.display = 'none';
+}
 function openEditIngredientModal(btn) {
     const data = JSON.parse(btn?.dataset?.ing || '{}');
     document.getElementById('edit-ingredient-form').action = data.update_url || '#';

@@ -285,5 +285,44 @@ class AdminAnalyticsHolidaysAndAppViewTest extends TestCase
             'qty' => 5,
             'safety_pct' => 20,
         ]);
+
+        $dish = MenuItem::create([
+            'tenant_id' => $tenant->id,
+            'name' => 'Goat Combo',
+            'price_ugx' => 35000,
+            'station' => 'kitchen',
+            'is_available' => true,
+        ]);
+
+        $recipe = MenuRecipe::create([
+            'tenant_id' => $tenant->id,
+            'menu_item_id' => $dish->id,
+            'ingredient_id' => $ing->id,
+            'quantity_required' => 300,
+            'yield_portions' => 1,
+        ]);
+
+        $this->actingAs($admin)
+            ->post(route('restaurant.perishable.recipes.update', $recipe), [
+                'menu_item_id' => $dish->id,
+                'ingredient_id' => $ing->id,
+                'quantity_required' => 2.5,
+                'yield_portions' => 5,
+            ])
+            ->assertRedirect();
+
+        $recipe->refresh();
+        $this->assertEquals(2.5, (float) $recipe->quantity_required);
+        $this->assertSame(5, (int) $recipe->yield_portions);
+
+        $this->actingAs($admin)
+            ->post(route('restaurant.perishable.recipes.delete', $recipe))
+            ->assertRedirect();
+        $this->assertDatabaseMissing('menu_recipes', ['id' => $recipe->id]);
+
+        $this->actingAs($admin)
+            ->post(route('restaurant.perishable.ingredients.delete', $ing))
+            ->assertRedirect();
+        $this->assertDatabaseMissing('ingredients', ['id' => $ing->id]);
     }
 }

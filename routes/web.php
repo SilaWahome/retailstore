@@ -347,6 +347,9 @@ Route::middleware(['auth', CheckSubscription::class])->group(function () {
             Route::post('/perishable/suppliers', [RestaurantPerishableController::class, 'storeSupplier'])->name('perishable.suppliers.store');
             Route::post('/perishable/par-levels', [RestaurantPerishableController::class, 'storeParLevel'])->name('perishable.par-levels.store');
             Route::post('/perishable/ingredients/{ingredient}', [RestaurantPerishableController::class, 'updateIngredient'])->name('perishable.ingredients.update');
+            Route::post('/perishable/ingredients/{ingredient}/delete', [RestaurantPerishableController::class, 'destroyIngredient'])->name('perishable.ingredients.delete');
+            Route::post('/perishable/recipes/{recipe}', [RestaurantPerishableController::class, 'updateRecipe'])->name('perishable.recipes.update');
+            Route::post('/perishable/recipes/{recipe}/delete', [RestaurantPerishableController::class, 'destroyRecipe'])->name('perishable.recipes.delete');
             Route::post('/perishable/deliveries', [RestaurantPerishableController::class, 'storeDelivery'])->name('perishable.deliveries.store');
             Route::post('/perishable/requisitions', [RestaurantPerishableController::class, 'storeRequisition'])->name('perishable.requisitions.store');
             Route::post('/perishable/waste', [RestaurantPerishableController::class, 'storeWasteLog'])->name('perishable.waste.store');

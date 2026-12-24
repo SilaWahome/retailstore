@@ -175,6 +175,59 @@ class RestaurantPerishableController extends Controller
         return back()->with('success', "Ingredient \"{$ingredient->name}\" updated.");
     }
 
+    public function destroyIngredient(Ingredient $ingredient)
+    {
+        $tenantId = auth()->user()->tenant_id;
+        if ((int) $ingredient->tenant_id !== (int) $tenantId) {
+            abort(403);
+        }
+
+        $name = $ingredient->name;
+        DB::transaction(function () use ($ingredient, $tenantId) {
+            MenuRecipe::where('tenant_id', $tenantId)->where('ingredient_id', $ingredient->id)->delete();
+            ParLevel::where('tenant_id', $tenantId)->where('ingredient_id', $ingredient->id)->delete();
+            $ingredient->delete();
+        });
+
+        return back()->with('success', "Ingredient \"{$name}\" deleted.");
+    }
+
+    public function updateRecipe(Request $request, MenuRecipe $recipe)
+    {
+        $tenantId = auth()->user()->tenant_id;
+        if ((int) $recipe->tenant_id !== (int) $tenantId) {
+            abort(403);
+        }
+
+        $data = $request->validate([
+            'menu_item_id' => ['required', Rule::exists('menu_items', 'id')->where(fn ($q) => $q->where('tenant_id', $tenantId))],
+            'ingredient_id' => ['required', Rule::exists('ingredients', 'id')->where(fn ($q) => $q->where('tenant_id', $tenantId))],
+            'quantity_required' => 'required|numeric|min:0.001|max:999999',
+            'yield_portions' => 'required|integer|min:1|max:10000',
+        ]);
+
+        $recipe->update([
+            'menu_item_id' => (int) $data['menu_item_id'],
+            'ingredient_id' => (int) $data['ingredient_id'],
+            'quantity_required' => round((float) $data['quantity_required'], 3),
+            'yield_portions' => (int) $data['yield_portions'],
+        ]);
+
+        return back()->with('success', 'Recipe portion yield updated.');
+    }
+
+    public function destroyRecipe(MenuRecipe $recipe)
+    {
+        $tenantId = auth()->user()->tenant_id;
+        if ((int) $recipe->tenant_id !== (int) $tenantId) {
+            abort(403);
+        }
+
+        $recipe->delete();
+
+        return back()->with('success', 'Recipe yield deleted.');
+    }
+
     public function storeDelivery(Request $request)
     {
         $user = auth()->user();
