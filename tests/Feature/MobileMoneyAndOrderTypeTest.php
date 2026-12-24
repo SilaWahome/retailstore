@@ -153,5 +153,15 @@ class MobileMoneyAndOrderTypeTest extends TestCase
             ->assertSee('POS System by Luxenetworks')
             ->assertSee('Takeaway')
             ->assertSee('Dine In');
+
+        $this->actingAs($admin)
+            ->get(route('receipt.simulator'))
+            ->assertOk()
+            ->assertSee('4432754')
+            ->assertSee('*185*9#')
+            ->assertSee('POS System by Luxenetworks')
+            ->assertSee('sim-order-type', false)
+            ->assertSee('sim-mm-provider', false)
+            ->assertSee('sim-tx-id', false);
     }
 }

@@ -28,7 +28,9 @@ class SettingController extends Controller
         $tenant = auth()->user()->tenant;
         $currencies = Currency::where('tenant_id', auth()->user()->tenant_id)->get();
         $baseCurrency = $currencies->where('is_base', true)->first() ?: $currencies->first();
-        return view('settings.receipt_simulator', compact('tenant', 'baseCurrency'));
+        $servers = \App\Models\User::tenantServerNames($tenant?->id);
+        $sampleReceiptNumber = \App\Models\Sale::formatReceiptNumber($tenant, 85);
+        return view('settings.receipt_simulator', compact('tenant', 'baseCurrency', 'servers', 'sampleReceiptNumber'));
     }
 
     public function update(Request $request)
