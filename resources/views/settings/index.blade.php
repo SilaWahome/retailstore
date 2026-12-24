@@ -78,6 +78,11 @@
                     <label class="form-label" for="tax_rate">Default Sales Tax Rate (%)</label>
                     <input class="form-input" type="number" step="0.01" min="0" max="100" id="tax_rate" name="tax_rate" value="{{ old('tax_rate', $tenant->tax_rate) }}" placeholder="e.g. 18.00">
                 </div>
+                <div class="form-group">
+                    <label class="form-label" for="min_commission_sales">Min Sales for Server Commission ({{ $baseCurrency->symbol ?? 'UGX' }})</label>
+                    <input class="form-input" type="number" step="100" min="0" id="min_commission_sales" name="min_commission_sales" value="{{ old('min_commission_sales', $tenant->effectiveMinCommissionSales()) }}" placeholder="300000">
+                    <span style="font-size: 0.72rem; color: var(--text-muted);">Servers qualify for commission once their tickets reach this amount (default: 300,000).</span>
+                </div>
             </div>
 
             <div class="grid-3" style="display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 0.75rem;">

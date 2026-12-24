@@ -371,13 +371,20 @@ class MobileAttendanceApiController extends Controller
                 ? (float) $profile->commission_rate_percent
                 : 0.0;
 
+            $minCommSales = $user->tenant
+                ? $user->tenant->effectiveMinCommissionSales()
+                : \App\Models\Tenant::DEFAULT_MIN_COMMISSION_SALES;
+            $qualifies = $monthRevenue >= $minCommSales;
+
             $ticketsSummary = [
                 'today_count' => $todayCount,
                 'today_revenue' => $todayRevenue,
                 'month_count' => $monthCount,
                 'month_revenue' => $monthRevenue,
                 'commission_rate' => $commRate,
-                'month_commission' => round($monthRevenue * ($commRate / 100), 2),
+                'min_commission_sales' => $minCommSales,
+                'qualifies_for_commission' => $qualifies,
+                'month_commission' => $qualifies ? round($monthRevenue * ($commRate / 100), 2) : 0.0,
                 'currency_symbol' => $currencySymbol,
             ];
         }

@@ -77,7 +77,11 @@ class PayrollCalculatorService
         $effectiveHourly = $hourlyRate > 0 ? $hourlyRate : ($baseSalary > 0 ? $baseSalary / $stdHours : 0);
         $overtimePay = round($overtimeHours * $effectiveHourly * $otMult, 2);
 
-        $commissionPay = in_array($payType, ['commission', 'hybrid'], true)
+        $minCommissionSales = array_key_exists('min_commission_sales', $policy)
+            ? max(0.0, (float) $policy['min_commission_sales'])
+            : \App\Models\Tenant::DEFAULT_MIN_COMMISSION_SALES;
+
+        $commissionPay = (in_array($payType, ['commission', 'hybrid'], true) && $salesVolume >= $minCommissionSales)
             ? round($salesVolume * ($commPct / 100), 2)
             : 0.0;
 

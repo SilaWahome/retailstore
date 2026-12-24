@@ -339,6 +339,10 @@ class PayrollController extends Controller
 
         $policy = PayrollPolicy::forTenant($tenantId);
         $policySnapshot = $policy->toArray();
+        $tenantModel = \App\Models\Tenant::find($tenantId);
+        $policySnapshot['min_commission_sales'] = $tenantModel
+            ? $tenantModel->effectiveMinCommissionSales()
+            : \App\Models\Tenant::DEFAULT_MIN_COMMISSION_SALES;
         if ($this->canApproveOrConfigure($user)) {
             if (!empty($data['tax_calculation_mode'])) {
                 $policySnapshot['tax_calculation_mode'] = $data['tax_calculation_mode'];

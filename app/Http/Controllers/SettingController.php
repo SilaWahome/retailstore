@@ -45,6 +45,7 @@ class SettingController extends Controller
             'phone' => 'nullable|string|max:20',
             'location' => 'nullable|string|max:191',
             'tax_rate' => 'nullable|numeric|min:0|max:100',
+            'min_commission_sales' => 'nullable|numeric|min:0',
             'opening_time' => 'nullable|date_format:H:i',
             'closing_time' => 'nullable|date_format:H:i',
             'off_day' => 'nullable|in:none,monday,tuesday,wednesday,thursday,friday,saturday,sunday',
@@ -68,6 +69,9 @@ class SettingController extends Controller
             'phone' => $request->phone,
             'location' => $request->location,
             'tax_rate' => (float)$request->tax_rate,
+            'min_commission_sales' => $request->filled('min_commission_sales')
+                ? round((float) $request->input('min_commission_sales'), 2)
+                : $tenant->effectiveMinCommissionSales(),
             'opening_time' => $request->opening_time ?: null,
             'closing_time' => $request->closing_time ?: null,
             'off_day' => ($request->off_day && $request->off_day !== 'none') ? strtolower($request->off_day) : null,

@@ -6,6 +6,7 @@ use App\Models\EmployeePayrollProfile;
 use App\Models\FingerprintTemplate;
 use App\Models\RestaurantOrder;
 use App\Models\Sale;
+use App\Models\Tenant;
 use App\Models\User;
 use Carbon\Carbon;
 use Illuminate\Database\Eloquent\Builder;
@@ -316,10 +317,17 @@ class ServerAttribution
             $buckets[$bucketKey]['total_revenue'] += (float) $sale->total;
         }
 
+        $tenant = Tenant::find($tenantId);
+        $minCommSales = $tenant ? $tenant->effectiveMinCommissionSales() : Tenant::DEFAULT_MIN_COMMISSION_SALES;
+
         return collect($buckets)
-            ->map(function (array $row) {
+            ->map(function (array $row) use ($minCommSales) {
                 $row['total_revenue'] = round($row['total_revenue'], 2);
-                $row['commission_earned'] = round($row['total_revenue'] * ($row['commission_rate'] / 100), 2);
+                $row['qualifies_for_commission'] = $row['total_revenue'] >= $minCommSales;
+                $row['min_commission_sales'] = $minCommSales;
+                $row['commission_earned'] = $row['qualifies_for_commission']
+                    ? round($row['total_revenue'] * ($row['commission_rate'] / 100), 2)
+                    : 0.0;
                 return (object) $row;
             })
             ->sortByDesc('total_revenue')

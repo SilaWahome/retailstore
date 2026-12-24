@@ -23,6 +23,7 @@ class Tenant extends Model
         'billing_cycle',
         'pending_bill_ugx',
         'tax_rate',
+        'min_commission_sales',
         'opening_time',
         'closing_time',
         'off_day',
@@ -38,9 +39,19 @@ class Tenant extends Model
         'monthly_fee_usd' => 'decimal:2',
         'selected_modules' => 'array',
         'pending_bill_ugx' => 'decimal:2',
+        'min_commission_sales' => 'decimal:2',
         'role_permissions' => 'array',
         'mobile_app_config' => 'array',
     ];
+
+    public const DEFAULT_MIN_COMMISSION_SALES = 300000.00;
+
+    public function effectiveMinCommissionSales(): float
+    {
+        return $this->min_commission_sales !== null
+            ? max(0.0, (float) $this->min_commission_sales)
+            : self::DEFAULT_MIN_COMMISSION_SALES;
+    }
 
     public const DEFAULT_MOBILE_APP_CONFIG = [
         'owner_show_daily_sales' => true,
