@@ -304,11 +304,15 @@
                     <th>Shelf Life</th>
                     <th>7d POS Depleted</th>
                     <th>Par Levels</th>
+                    <th>Action</th>
                 </tr>
             </thead>
             <tbody>
                 @forelse($ingredients as $ing)
-                    @php $dep = $depletionSummary->get($ing->id); @endphp
+                    @php
+                        $dep = $depletionSummary->get($ing->id);
+                        $firstPar = $ing->parLevels->first();
+                    @endphp
                     <tr>
                         <td style="font-weight: 700;">{{ $ing->name }}</td>
                         <td>{{ $ing->unit }}</td>
@@ -322,12 +326,123 @@
                                 <span style="color: var(--text-muted); font-size: 0.8rem;">-</span>
                             @endforelse
                         </td>
+                        <td>
+                            <button type="button"
+                                    class="btn-secondary"
+                                    style="padding: 0.3rem 0.65rem; font-size: 0.78rem; width: auto; margin: 0; cursor: pointer;"
+                                    data-ing="{{ json_encode([
+                                        'update_url' => route('restaurant.perishable.ingredients.update', $ing),
+                                        'name' => $ing->name,
+                                        'unit' => $ing->unit,
+                                        'stock_qty' => (float) $ing->stock_qty,
+                                        'cost_per_unit' => (float) $ing->cost_per_unit,
+                                        'shelf_life_hrs' => $ing->shelf_life_hrs,
+                                        'supplier_id' => $ing->supplier_id,
+                                        'par_outlet' => $firstPar?->outlet ?? 'kitchen',
+                                        'par_qty' => $firstPar ? (float) $firstPar->qty : '',
+                                        'par_safety_pct' => $firstPar ? (float) $firstPar->safety_pct : 10,
+                                    ]) }}"
+                                    onclick="openEditIngredientModal(this)">
+                                Edit
+                            </button>
+                        </td>
                     </tr>
                 @empty
-                    <tr><td colspan="6" style="text-align: center; padding: 1.5rem; color: var(--text-muted);">No ingredients configured.</td></tr>
+                    <tr><td colspan="7" style="text-align: center; padding: 1.5rem; color: var(--text-muted);">No ingredients configured.</td></tr>
                 @endforelse
             </tbody>
         </table>
     </div>
 </div>
+
+{{-- EDIT INGREDIENT & PAR LEVEL MODAL --}}
+<div id="edit-ingredient-modal" style="display: none; position: fixed; inset: 0; z-index: 1000; background: rgba(2, 6, 23, 0.72); align-items: center; justify-content: center; padding: 1rem;">
+    <div class="glass-panel" style="width: 100%; max-width: 560px; background: var(--card-bg, #0f172a); border: 1px solid var(--card-border); border-radius: 14px; padding: 1.5rem;">
+        <div style="display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid var(--card-border); padding-bottom: 0.75rem; margin-bottom: 1rem;">
+            <h3 style="font-size: 1.1rem; font-weight: 700; margin: 0;">Edit Ingredient &amp; Par Level</h3>
+            <button type="button" onclick="closeEditIngredientModal()" class="btn-secondary" style="padding: 0.25rem 0.6rem; font-size: 0.8rem; width: auto; margin: 0;">&times; Close</button>
+        </div>
+        <form id="edit-ingredient-form" method="POST" style="display: flex; flex-direction: column; gap: 0.85rem;">
+            @csrf
+            <div class="grid-2" style="gap: 0.75rem;">
+                <div>
+                    <label class="form-label" style="font-size: 0.8rem;">Ingredient Name *</label>
+                    <input id="ei-name" type="text" name="name" class="form-input" required>
+                </div>
+                <div>
+                    <label class="form-label" style="font-size: 0.8rem;">Unit *</label>
+                    <input id="ei-unit" type="text" name="unit" class="form-input" required placeholder="kg, g, ml, pcs">
+                </div>
+            </div>
+            <div class="grid-3" style="gap: 0.75rem;">
+                <div>
+                    <label class="form-label" style="font-size: 0.8rem;">On Hand Qty *</label>
+                    <input id="ei-stock" type="number" step="0.001" name="stock_qty" class="form-input" required>
+                </div>
+                <div>
+                    <label class="form-label" style="font-size: 0.8rem;">Cost / Unit</label>
+                    <input id="ei-cost" type="number" step="0.01" min="0" name="cost_per_unit" class="form-input">
+                </div>
+                <div>
+                    <label class="form-label" style="font-size: 0.8rem;">Shelf Life (hrs)</label>
+                    <input id="ei-shelf" type="number" min="1" name="shelf_life_hrs" class="form-input" placeholder="Blank = non-perishable">
+                </div>
+            </div>
+            <div>
+                <label class="form-label" style="font-size: 0.8rem;">Supplier (Optional)</label>
+                <select id="ei-supplier" name="supplier_id" class="form-input">
+                    <option value="">-- None --</option>
+                    @foreach($suppliers as $sup)
+                        <option value="{{ $sup->id }}">{{ $sup->name }}</option>
+                    @endforeach
+                </select>
+            </div>
+            <div style="border-top: 1px solid var(--card-border); padding-top: 0.75rem;">
+                <div style="font-size: 0.82rem; font-weight: 700; margin-bottom: 0.45rem;">Update Outlet Par Level (Optional)</div>
+                <div class="grid-3" style="gap: 0.75rem;">
+                    <div>
+                        <label class="form-label" style="font-size: 0.78rem;">Outlet</label>
+                        <select id="ei-par-outlet" name="par_outlet" class="form-input">
+                            <option value="kitchen">Kitchen</option>
+                            <option value="bar">Bar</option>
+                            <option value="pastry">Pastry</option>
+                        </select>
+                    </div>
+                    <div>
+                        <label class="form-label" style="font-size: 0.78rem;">Par Qty</label>
+                        <input id="ei-par-qty" type="number" step="0.01" min="0.001" name="par_qty" class="form-input" placeholder="e.g. 5">
+                    </div>
+                    <div>
+                        <label class="form-label" style="font-size: 0.78rem;">Safety %</label>
+                        <input id="ei-par-safety" type="number" step="1" min="0" max="200" name="par_safety_pct" class="form-input" value="10">
+                    </div>
+                </div>
+            </div>
+            <div style="display: flex; justify-content: flex-end; gap: 0.5rem; margin-top: 0.25rem;">
+                <button type="button" onclick="closeEditIngredientModal()" class="btn-secondary" style="width: auto; margin: 0;">Cancel</button>
+                <button type="submit" class="btn-primary" style="width: auto; margin: 0;">Save Changes</button>
+            </div>
+        </form>
+    </div>
+</div>
+
+<script>
+function openEditIngredientModal(btn) {
+    const data = JSON.parse(btn?.dataset?.ing || '{}');
+    document.getElementById('edit-ingredient-form').action = data.update_url || '#';
+    document.getElementById('ei-name').value = data.name || '';
+    document.getElementById('ei-unit').value = data.unit || 'kg';
+    document.getElementById('ei-stock').value = data.stock_qty ?? 0;
+    document.getElementById('ei-cost').value = data.cost_per_unit ?? 0;
+    document.getElementById('ei-shelf').value = data.shelf_life_hrs || '';
+    document.getElementById('ei-supplier').value = data.supplier_id || '';
+    document.getElementById('ei-par-outlet').value = data.par_outlet || 'kitchen';
+    document.getElementById('ei-par-qty').value = data.par_qty ?? '';
+    document.getElementById('ei-par-safety').value = data.par_safety_pct ?? 10;
+    document.getElementById('edit-ingredient-modal').style.display = 'flex';
+}
+function closeEditIngredientModal() {
+    document.getElementById('edit-ingredient-modal').style.display = 'none';
+}
+</script>
 @endsection

@@ -346,6 +346,7 @@ Route::middleware(['auth', CheckSubscription::class])->group(function () {
             Route::get('/perishable', [RestaurantPerishableController::class, 'index'])->name('perishable.index');
             Route::post('/perishable/suppliers', [RestaurantPerishableController::class, 'storeSupplier'])->name('perishable.suppliers.store');
             Route::post('/perishable/par-levels', [RestaurantPerishableController::class, 'storeParLevel'])->name('perishable.par-levels.store');
+            Route::post('/perishable/ingredients/{ingredient}', [RestaurantPerishableController::class, 'updateIngredient'])->name('perishable.ingredients.update');
             Route::post('/perishable/deliveries', [RestaurantPerishableController::class, 'storeDelivery'])->name('perishable.deliveries.store');
             Route::post('/perishable/requisitions', [RestaurantPerishableController::class, 'storeRequisition'])->name('perishable.requisitions.store');
             Route::post('/perishable/waste', [RestaurantPerishableController::class, 'storeWasteLog'])->name('perishable.waste.store');

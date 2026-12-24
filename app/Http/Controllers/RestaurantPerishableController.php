@@ -130,6 +130,51 @@ class RestaurantPerishableController extends Controller
         return back()->with('success', 'Par level updated.');
     }
 
+    public function updateIngredient(Request $request, Ingredient $ingredient)
+    {
+        $tenantId = auth()->user()->tenant_id;
+        if ((int) $ingredient->tenant_id !== (int) $tenantId) {
+            abort(403);
+        }
+
+        $data = $request->validate([
+            'name' => 'required|string|max:150',
+            'unit' => 'required|string|max:30',
+            'stock_qty' => 'required|numeric|min:-999999|max:999999',
+            'cost_per_unit' => 'nullable|numeric|min:0',
+            'shelf_life_hrs' => 'nullable|integer|min:1|max:8760',
+            'supplier_id' => ['nullable', Rule::exists('suppliers', 'id')->where(fn ($q) => $q->where('tenant_id', $tenantId))],
+            'par_outlet' => 'nullable|in:kitchen,bar,pastry',
+            'par_qty' => 'nullable|numeric|min:0.001',
+            'par_safety_pct' => 'nullable|numeric|min:0|max:200',
+        ]);
+
+        $ingredient->update([
+            'name' => trim($data['name']),
+            'unit' => trim($data['unit']),
+            'stock_qty' => round((float) $data['stock_qty'], 3),
+            'cost_per_unit' => isset($data['cost_per_unit']) ? round((float) $data['cost_per_unit'], 2) : $ingredient->cost_per_unit,
+            'shelf_life_hrs' => $request->filled('shelf_life_hrs') ? (int) $data['shelf_life_hrs'] : null,
+            'supplier_id' => $request->filled('supplier_id') ? (int) $data['supplier_id'] : null,
+        ]);
+
+        if (!empty($data['par_outlet']) && !empty($data['par_qty'])) {
+            ParLevel::updateOrCreate(
+                [
+                    'tenant_id' => $tenantId,
+                    'ingredient_id' => $ingredient->id,
+                    'outlet' => $data['par_outlet'],
+                ],
+                [
+                    'qty' => round((float) $data['par_qty'], 2),
+                    'safety_pct' => round((float) ($data['par_safety_pct'] ?? 10), 2),
+                ]
+            );
+        }
+
+        return back()->with('success', "Ingredient \"{$ingredient->name}\" updated.");
+    }
+
     public function storeDelivery(Request $request)
     {
         $user = auth()->user();

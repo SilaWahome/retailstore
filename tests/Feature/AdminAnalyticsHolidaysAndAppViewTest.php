@@ -233,4 +233,57 @@ class AdminAnalyticsHolidaysAndAppViewTest extends TestCase
             ->assertJsonPath('app_config.owner_show_balance_sheet', false)
             ->assertJsonPath('app_config.staff_show_attendance_logs', false);
     }
+
+    public function test_admin_can_edit_ingredient_stock_shelf_life_and_par_level(): void
+    {
+        $tenant = Tenant::create([
+            'name' => 'Kitchen Ops',
+            'business_type' => 'restaurant',
+            'subscription_status' => 'active',
+            'selected_modules' => ['core_pos', 'restaurant'],
+        ]);
+
+        $admin = User::factory()->create([
+            'tenant_id' => $tenant->id,
+            'role' => 'admin',
+        ]);
+
+        $ing = Ingredient::create([
+            'tenant_id' => $tenant->id,
+            'name' => 'chicken',
+            'unit' => 'kg',
+            'stock_qty' => -0.14,
+            'cost_per_unit' => 15000,
+        ]);
+
+        $this->actingAs($admin)
+            ->get(route('restaurant.perishable.index'))
+            ->assertOk()
+            ->assertSee('id="edit-ingredient-modal"', false);
+
+        $this->actingAs($admin)
+            ->post(route('restaurant.perishable.ingredients.update', $ing), [
+                'name' => 'Chicken Breast',
+                'unit' => 'kg',
+                'stock_qty' => 4.5,
+                'cost_per_unit' => 16000,
+                'shelf_life_hrs' => 48,
+                'par_outlet' => 'kitchen',
+                'par_qty' => 5,
+                'par_safety_pct' => 20,
+            ])
+            ->assertRedirect();
+
+        $ing->refresh();
+        $this->assertSame('Chicken Breast', $ing->name);
+        $this->assertEquals(4.5, (float) $ing->stock_qty);
+        $this->assertSame(48, (int) $ing->shelf_life_hrs);
+        $this->assertDatabaseHas('par_levels', [
+            'tenant_id' => $tenant->id,
+            'ingredient_id' => $ing->id,
+            'outlet' => 'kitchen',
+            'qty' => 5,
+            'safety_pct' => 20,
+        ]);
+    }
 }
