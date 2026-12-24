@@ -798,8 +798,27 @@ class RestaurantController extends Controller
             'payment_method' => 'required|in:cash,mobile_money,card,split',
             'paid_amount_ugx' => 'required|numeric|min:0',
             'payment_reference' => 'nullable|string|max:120',
+            'customer_name' => 'nullable|string|max:120',
+            'mobile_money_provider' => 'nullable|in:MTN,Airtel',
+            'order_type' => 'nullable|in:dine_in,takeaway',
             'release_table' => 'nullable|boolean',
         ]);
+
+        if ($request->payment_method === 'mobile_money') {
+            $missing = [];
+            if (empty(trim((string) $request->input('mobile_money_provider')))) {
+                $missing['mobile_money_provider'] = 'Select MTN or Airtel for Mobile Money payment.';
+            }
+            if (empty(trim((string) $request->input('customer_name')))) {
+                $missing['customer_name'] = 'Customer Name(s) is required for Mobile Money payment.';
+            }
+            if (empty(trim((string) $request->input('payment_reference')))) {
+                $missing['payment_reference'] = 'Transaction Number is required for Mobile Money payment.';
+            }
+            if (!empty($missing)) {
+                throw \Illuminate\Validation\ValidationException::withMessages($missing);
+            }
+        }
 
         $changeAmount = 0.0;
 
@@ -828,19 +847,35 @@ class RestaurantController extends Controller
             $isFullyPaid = $newPaid >= (float) $lockedOrder->total_amount_ugx;
             $changeAmount = max(0, round($newPaid - (float) $lockedOrder->total_amount_ugx, 2));
             $paymentRef = trim((string) ($request->input('payment_reference') ?? '')) ?: null;
+            $customerName = trim((string) ($request->input('customer_name') ?? '')) ?: null;
+            $mmProvider = $request->payment_method === 'mobile_money'
+                ? ($request->input('mobile_money_provider') ?: null)
+                : null;
+            $orderType = $request->input('order_type') ?: ($lockedOrder->order_type ?: 'dine_in');
 
             $lockedOrder->update([
                 'paid_amount_ugx' => $newPaid,
                 'change_amount_ugx' => $changeAmount,
                 'payment_method' => $request->payment_method,
+                'mobile_money_provider' => $mmProvider ?? $lockedOrder->mobile_money_provider,
                 'payment_reference' => $paymentRef ?? $lockedOrder->payment_reference,
+                'customer_name' => $customerName ?? $lockedOrder->customer_name,
+                'order_type' => $orderType,
                 'payment_status' => $isFullyPaid ? 'paid' : 'partial',
                 'status' => $isFullyPaid ? 'paid' : $lockedOrder->status,
                 'closed_at' => $isFullyPaid ? now() : null,
             ]);
 
             if ($isFullyPaid) {
-                $this->recordOrderAsSale($lockedOrder, $request->payment_method, $newPaid, $paymentRef ?? $lockedOrder->payment_reference);
+                $this->recordOrderAsSale(
+                    $lockedOrder,
+                    $request->payment_method,
+                    $newPaid,
+                    $paymentRef ?? $lockedOrder->payment_reference,
+                    $customerName ?? $lockedOrder->customer_name,
+                    $orderType,
+                    $mmProvider ?? $lockedOrder->mobile_money_provider
+                );
             }
 
             if ($isFullyPaid && $lockedOrder->table && (int) $lockedOrder->table->current_order_id === (int) $lockedOrder->id) {
@@ -1057,7 +1092,9 @@ class RestaurantController extends Controller
         string $paymentMethod,
         float $amountPaid,
         ?string $paymentReference = null,
-        ?string $customerLabel = null
+        ?string $customerLabel = null,
+        ?string $orderType = null,
+        ?string $mobileMoneyProvider = null
     ): void {
         $order->loadMissing(['items.menuItem.category', 'table', 'server']);
         $baseCurrency = Currency::where('tenant_id', $order->tenant_id)->where('is_base', true)->first();
@@ -1069,7 +1106,11 @@ class RestaurantController extends Controller
             ?? auth()->id();
 
         $customerName = $customerLabel
-            ?: ($order->table ? ('Table ' . $order->table->table_number) : ('Restaurant Order #' . $order->id));
+            ?: ($order->customer_name ?: ($order->table ? ('Table ' . $order->table->table_number) : ('Restaurant Order #' . $order->id)));
+
+        $effectiveOrderType = in_array($orderType, ['dine_in', 'takeaway'], true)
+            ? $orderType
+            : (in_array($order->order_type, ['dine_in', 'takeaway'], true) ? $order->order_type : 'dine_in');
 
         $sale = Sale::create([
             'tenant_id' => $order->tenant_id,
@@ -1078,6 +1119,7 @@ class RestaurantController extends Controller
             'served_by_user_id' => $servedByUserId,
             'served_by_name' => $servedByName,
             'customer_name' => $customerName,
+            'order_type' => $effectiveOrderType,
             'subtotal' => $order->subtotal_ugx,
             'discount' => $order->discount_ugx ?? 0,
             'tax' => $order->tax_ugx,
@@ -1087,6 +1129,7 @@ class RestaurantController extends Controller
             'amount_paid' => $amountPaid,
             'change_amount' => max(0, $amountPaid - $total),
             'payment_method' => $paymentMethod,
+            'mobile_money_provider' => $mobileMoneyProvider ?? $order->mobile_money_provider,
             'payment_reference' => $paymentReference,
             'payment_status' => 'paid',
         ]);

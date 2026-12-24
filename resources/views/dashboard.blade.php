@@ -102,6 +102,31 @@
     @endcan
 </div>
 
+<!-- Dine-In vs Takeaway Analytics Card -->
+@php
+    $ot = $orderTypeStats ?? ['dine_in_count' => 0, 'dine_in_total' => 0, 'dine_in_pct' => 0, 'takeaway_count' => 0, 'takeaway_total' => 0, 'takeaway_pct' => 0];
+@endphp
+<div class="glass-panel panel-body" style="margin-bottom: 2rem; border-left: 5px solid var(--accent-emerald);">
+    <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 0.75rem; margin-bottom: 0.85rem;">
+        <div>
+            <h3 style="font-size: 1.05rem; font-weight: 700; color: var(--text-main); margin: 0;">Dine-In vs Takeaway Orders</h3>
+            <p style="font-size: 0.8rem; color: var(--text-muted); margin: 0.2rem 0 0 0;">Live order split comparing seated Dine-In service against Takeaway orders.</p>
+        </div>
+        <div style="display: flex; gap: 0.75rem; flex-wrap: wrap; font-size: 0.82rem;">
+            <span style="padding: 0.3rem 0.7rem; border-radius: 999px; background: rgba(16, 185, 129, 0.14); color: #34d399; font-weight: 700;">
+                Dine In: {{ $ot['dine_in_count'] }} ({{ $ot['dine_in_pct'] }}%) &bull; {{ $baseCurrency->symbol }}{{ number_format($ot['dine_in_total'], 2) }}
+            </span>
+            <span style="padding: 0.3rem 0.7rem; border-radius: 999px; background: rgba(245, 158, 11, 0.14); color: #fbbf24; font-weight: 700;">
+                Takeaway: {{ $ot['takeaway_count'] }} ({{ $ot['takeaway_pct'] }}%) &bull; {{ $baseCurrency->symbol }}{{ number_format($ot['takeaway_total'], 2) }}
+            </span>
+        </div>
+    </div>
+    <div style="width: 100%; height: 12px; border-radius: 999px; background: rgba(148, 163, 184, 0.18); overflow: hidden; display: flex;">
+        <div style="width: {{ $ot['dine_in_pct'] }}%; background: #10b981; transition: width 0.3s ease;" title="Dine In {{ $ot['dine_in_pct'] }}%"></div>
+        <div style="width: {{ $ot['takeaway_pct'] }}%; background: #f59e0b; transition: width 0.3s ease;" title="Takeaway {{ $ot['takeaway_pct'] }}%"></div>
+    </div>
+</div>
+
 <!-- Visual Analytics Charts Grid -->
 <div class="grid-2" style="margin-bottom: 2rem; gap: 1.5rem; display: grid; grid-template-columns: 2fr 1fr;">
     <!-- Sales Revenue Line Trend -->

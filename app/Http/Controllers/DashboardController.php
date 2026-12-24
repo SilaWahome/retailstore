@@ -192,6 +192,25 @@ class DashboardController extends Controller
 
         $yieldCorrelation = YieldCorrelationAnalyzer::analyze($tenantId, $activeBranchId);
 
+        // Dine-In vs Takeaway breakdown
+        $dineInQuery = (clone $salesQuery)->where(function ($q) {
+            $q->where('order_type', 'dine_in')->orWhereNull('order_type');
+        });
+        $takeawayQuery = (clone $salesQuery)->where('order_type', 'takeaway');
+        $dineInCount = (int) (clone $dineInQuery)->count();
+        $dineInTotal = (float) (clone $dineInQuery)->sum('total');
+        $takeawayCount = (int) (clone $takeawayQuery)->count();
+        $takeawayTotal = (float) (clone $takeawayQuery)->sum('total');
+        $orderTypeTotalCount = max(1, $dineInCount + $takeawayCount);
+        $orderTypeStats = [
+            'dine_in_count' => $dineInCount,
+            'dine_in_total' => round($dineInTotal, 2),
+            'dine_in_pct' => ($dineInCount + $takeawayCount) > 0 ? round(($dineInCount / $orderTypeTotalCount) * 100, 1) : 0.0,
+            'takeaway_count' => $takeawayCount,
+            'takeaway_total' => round($takeawayTotal, 2),
+            'takeaway_pct' => ($dineInCount + $takeawayCount) > 0 ? round(($takeawayCount / $orderTypeTotalCount) * 100, 1) : 0.0,
+        ];
+
         $categorySalesQuery = DB::table('sale_items')
             ->join('products', 'sale_items.product_id', '=', 'products.id')
             ->join('sales', 'sale_items.sale_id', '=', 'sales.id')
@@ -233,6 +252,7 @@ class DashboardController extends Controller
             'peakTrendIndex',
             'peakTrendPoint',
             'yieldCorrelation',
+            'orderTypeStats',
             'categorySales'
         ));
     }

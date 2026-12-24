@@ -193,6 +193,20 @@
             </div>
 
             <div class="form-group" style="margin-top: 0.5rem;">
+                <label class="form-label">Order Type</label>
+                <div style="display: grid; grid-template-columns: repeat(2, 1fr); gap: 0.45rem; margin-bottom: 0.5rem;">
+                    <label style="display: flex; align-items: center; justify-content: center; gap: 0.35rem; padding: 0.48rem 0.6rem; border-radius: 6px; border: 1px solid var(--card-border); background: rgba(16, 185, 129, 0.12); cursor: pointer; font-size: 0.82rem; font-weight: 700;">
+                        <input type="radio" name="order_type" value="dine_in" checked style="accent-color: #10b981;">
+                        <span>Dine In</span>
+                    </label>
+                    <label style="display: flex; align-items: center; justify-content: center; gap: 0.35rem; padding: 0.48rem 0.6rem; border-radius: 6px; border: 1px solid var(--card-border); background: rgba(245, 158, 11, 0.12); cursor: pointer; font-size: 0.82rem; font-weight: 700;">
+                        <input type="radio" name="order_type" value="takeaway" style="accent-color: #f59e0b;">
+                        <span>Takeaway</span>
+                    </label>
+                </div>
+            </div>
+
+            <div class="form-group" style="margin-top: 0.25rem;">
                 <label class="form-label" for="payment_method">Payment Method</label>
                 
                 {{-- Quick Payment Method Selector Tabs --}}
@@ -232,6 +246,13 @@
                             <strong style="color: #f87171; font-size: 0.85rem;">Airtel Money (*185#)</strong>
                         </label>
                     </div>
+                </div>
+                <div style="background: rgba(239,68,68,0.08); border: 1px solid rgba(239,68,68,0.25); border-radius: 6px; padding: 0.45rem 0.7rem; font-size: 0.78rem; color: #fca5a5; margin-bottom: 0.6rem;">
+                    <strong>Airtel Merchant ID: 4432754</strong> &bull; How to pay: <strong>*185*9#</strong>
+                </div>
+                <div class="form-group" style="margin-bottom: 0.6rem;">
+                    <label class="form-label" for="payment_reference" style="font-size: 0.8rem;">Transaction Number (Mobile Money)</label>
+                    <input type="text" name="payment_reference" id="payment-reference-input" class="form-input" placeholder="e.g. MP261224.1124.A12345" style="padding: 0.55rem; font-size: 0.85rem;">
                 </div>
                 <div style="font-size: 0.78rem; color: var(--text-muted); margin-bottom: 0.6rem;">
                     💡 Prompt will be sent directly to <strong>Customer Phone</strong> entered above. Format: 07XXXXXXXX or 256XXXXXXXXX.
@@ -1744,7 +1765,10 @@
                             <div style="display: flex; justify-content: space-between;"><span>Date & Time:</span><span>${escapeReceiptHtml(dateStr)}</span></div>
                             <div style="display: flex; justify-content: space-between;"><span>Server:</span><span>${escapeReceiptHtml(cashierName)}</span></div>
                             ${sale.served_by_name ? `<div style="display: flex; justify-content: space-between;"><span>Served By:</span><strong>${escapeReceiptHtml(sale.served_by_name)}</strong></div>` : ''}
+                            <div style="display: flex; justify-content: space-between;"><span>Order Type:</span><strong style="text-transform: uppercase;">${escapeReceiptHtml(sale.order_type === 'takeaway' ? 'TAKEAWAY' : 'DINE IN')}</strong></div>
                             <div style="display: flex; justify-content: space-between;"><span>Customer:</span><span>${escapeReceiptHtml(customerName)}</span></div>
+                            ${sale.mobile_money_provider ? `<div style="display: flex; justify-content: space-between;"><span>Network:</span><strong>${escapeReceiptHtml(sale.mobile_money_provider)}</strong></div>` : ''}
+                            ${sale.payment_reference ? `<div style="display: flex; justify-content: space-between;"><span>Transaction No:</span><strong>${escapeReceiptHtml(sale.payment_reference)}</strong></div>` : ''}
                             ${sale.customer_phone ? `<div style="display: flex; justify-content: space-between;"><span>Phone:</span><span>${escapeReceiptHtml(sale.customer_phone)}</span></div>` : ''}
                         </div>
 
@@ -1783,9 +1807,14 @@
                         </div>
 
                         <!-- Receipt Footer Message -->
-                        <div style="text-align: center; margin-top: 1.25rem; border-top: 1px solid #ddd; padding-top: 0.75rem; font-size: 0.75rem; color: #666666;">
+                        <div style="text-align: center; margin-top: 1.25rem; border-top: 1px dashed #999; padding-top: 0.6rem; font-size: 0.75rem; color: #111;">
+                            <p style="margin: 0; font-weight: 800;">Airtel Merchant ID: 4432754</p>
+                            <p style="margin: 0.15rem 0 0 0; font-weight: 700;">How to pay: *185*9#</p>
+                        </div>
+                        <div style="text-align: center; margin-top: 0.6rem; border-top: 1px solid #ddd; padding-top: 0.6rem; font-size: 0.75rem; color: #666666;">
                             <p style="margin: 0; font-weight: 600;">Thank you for your business!</p>
                             <p style="margin: 0.2rem 0 0 0;">Please keep this receipt for records.</p>
+                            <p style="margin: 0.35rem 0 0 0; font-weight: 700; color: #333;">POS System by Luxenetworks</p>
                         </div>
 
                         <!-- Action Buttons -->
@@ -2096,9 +2125,14 @@
         </div>
 
         <!-- Receipt Footer Message -->
-        <div style="text-align: center; margin-top: 1.5rem; border-top: 1px solid #ddd; padding-top: 0.75rem; font-size: 0.75rem; color: #666666;">
+        <div style="text-align: center; margin-top: 1.25rem; border-top: 1px dashed #999; padding-top: 0.6rem; font-size: 0.75rem; color: #111;">
+            <p style="margin: 0; font-weight: 800;">Airtel Merchant ID: 4432754</p>
+            <p style="margin: 0.15rem 0 0 0; font-weight: 700;">How to pay: *185*9#</p>
+        </div>
+        <div style="text-align: center; margin-top: 0.6rem; border-top: 1px solid #ddd; padding-top: 0.6rem; font-size: 0.75rem; color: #666666;">
             <p style="margin: 0; font-weight: 600;">Thank you for shopping with us!</p>
             <p style="margin: 0.2rem 0 0 0;">Please keep this receipt for returns/exchanges.</p>
+            <p style="margin: 0.35rem 0 0 0; font-weight: 700; color: #333;">POS System by Luxenetworks</p>
         </div>
 
         <!-- Action Buttons (Hidden when printing) -->

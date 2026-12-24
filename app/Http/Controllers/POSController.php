@@ -136,6 +136,8 @@ class POSController extends Controller
             'customer_phone' => 'nullable|string|max:50',
             'served_by_name' => 'nullable|string|max:150',
             'mobile_network' => 'nullable|string|in:MTN,Airtel',
+            'payment_reference' => 'nullable|string|max:120',
+            'order_type' => 'nullable|string|in:dine_in,takeaway',
             'discount' => 'nullable|numeric|min:0',
             'tax_rate' => 'nullable|numeric|min:0',
             'payment_method' => 'required|string',
@@ -331,6 +333,7 @@ class POSController extends Controller
                     'served_by_name' => $servedByName ?? $editingSale->served_by_name,
                     'customer_name' => $request->customer_name,
                     'customer_phone' => $request->customer_phone,
+                    'order_type' => $request->input('order_type') ?: ($editingSale->order_type ?: 'dine_in'),
                     'subtotal' => $subtotalBase,
                     'discount' => $discountBase,
                     'tax' => $taxBase,
@@ -340,6 +343,8 @@ class POSController extends Controller
                     'amount_paid' => $amountPaid,
                     'change_amount' => $changePaymentCurrency,
                     'payment_method' => $request->payment_method,
+                    'mobile_money_provider' => $request->payment_method === 'mobile' ? ($request->input('mobile_network') ?: $editingSale->mobile_money_provider) : null,
+                    'payment_reference' => $request->filled('payment_reference') ? trim((string) $request->input('payment_reference')) : $editingSale->payment_reference,
                     'payment_status' => $paymentStatus,
                 ]);
                 $sale = $editingSale;
@@ -352,6 +357,7 @@ class POSController extends Controller
                     'served_by_name' => $servedByName,
                     'customer_name' => $request->customer_name,
                     'customer_phone' => $request->customer_phone,
+                    'order_type' => $request->input('order_type') ?: 'dine_in',
                     'subtotal' => $subtotalBase,
                     'discount' => $discountBase,
                     'tax' => $taxBase,
@@ -361,6 +367,8 @@ class POSController extends Controller
                     'amount_paid' => $amountPaid,
                     'change_amount' => $changePaymentCurrency,
                     'payment_method' => $request->payment_method,
+                    'mobile_money_provider' => $request->payment_method === 'mobile' ? ($request->input('mobile_network') ?: null) : null,
+                    'payment_reference' => $request->filled('payment_reference') ? trim((string) $request->input('payment_reference')) : null,
                     'payment_status' => $paymentStatus,
                 ]);
             }

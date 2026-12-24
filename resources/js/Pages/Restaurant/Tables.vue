@@ -662,8 +662,14 @@
                             <div class="text-center border-b border-dashed border-slate-300 pb-2">
                                 <div class="font-extrabold text-sm uppercase">{{ page.props.auth?.tenant?.name || 'Luxeshop' }}</div>
                                 <div class="text-[11px] text-slate-500">{{ receiptPreviewOrder.receipt_number || ('Order #' + receiptPreviewOrder.id) }} • Table {{ receiptPreviewOrder.table?.table_number || activeTable?.table_number }}</div>
+                                <div class="text-[11px] font-bold text-slate-800 uppercase">
+                                    Type: {{ (settledReceiptOrder?.order_type || orderType) === 'takeaway' ? 'Takeaway' : 'Dine In' }}
+                                </div>
                                 <div class="text-[11px] text-slate-600 font-semibold">
                                     Served By: {{ receiptPreviewOrder.served_by_name || receiptPreviewOrder.server?.name || selectedServerName || user?.name || 'Staff' }}
+                                </div>
+                                <div v-if="(settledReceiptOrder?.customer_name || mmCustomerName).trim()" class="text-[11px] text-slate-700 font-semibold">
+                                    Customer: {{ (settledReceiptOrder?.customer_name || mmCustomerName).trim() }}
                                 </div>
                             </div>
 
@@ -704,7 +710,7 @@
                                 </div>
                                 <div class="flex justify-between text-slate-600 pt-1">
                                     <span>Method</span>
-                                    <strong class="uppercase">{{ (settledReceiptOrder?.payment_method || settleMethod).replace('_', ' ') }}</strong>
+                                    <strong class="uppercase">{{ (settledReceiptOrder?.payment_method || settleMethod).replace('_', ' ') }}{{ (settledReceiptOrder?.mobile_money_provider || (settleMethod === 'mobile_money' ? mobileMoneyProvider : '')) ? ` (${settledReceiptOrder?.mobile_money_provider || mobileMoneyProvider})` : '' }}</strong>
                                 </div>
                                 <div v-if="(settledReceiptOrder?.payment_reference || paymentReference).trim()" class="flex justify-between text-slate-700">
                                     <span>Transaction ID</span>
@@ -722,6 +728,12 @@
                                     <span>{{ formatUgx(settledReceiptOrder ? settledReceiptOrder.change_amount_ugx : cashChangeUgx) }}</span>
                                 </div>
                             </div>
+
+                            <div class="border-t border-dashed border-slate-400 pt-2 mt-2 text-center text-[10.5px] text-slate-800 space-y-0.5">
+                                <div class="font-extrabold">Airtel Merchant ID: 4432754</div>
+                                <div>How to pay: <strong>*185*9#</strong></div>
+                                <div class="pt-1 font-bold text-slate-700">POS System by Luxenetworks</div>
+                            </div>
                         </div>
                     </div>
 
@@ -731,6 +743,28 @@
                             <div class="bg-slate-900 text-white p-3.5 rounded-xl flex justify-between items-center">
                                 <span class="text-xs font-bold uppercase tracking-wide text-slate-300">Amount Due</span>
                                 <span class="text-xl font-extrabold">{{ formatUgx(chargeTotalDue) }}</span>
+                            </div>
+
+                            <div>
+                                <label class="block text-xs font-bold text-slate-600 mb-1.5">Order Type</label>
+                                <div class="grid grid-cols-2 gap-2">
+                                    <button
+                                        type="button"
+                                        @click="orderType = 'dine_in'; settleError = ''"
+                                        class="py-2 rounded-xl border font-bold text-xs transition"
+                                        :class="orderType === 'dine_in' ? 'border-emerald-600 bg-emerald-600 text-white' : 'border-slate-200 text-slate-700 hover:bg-slate-50'"
+                                    >
+                                        Dine In
+                                    </button>
+                                    <button
+                                        type="button"
+                                        @click="orderType = 'takeaway'; settleError = ''"
+                                        class="py-2 rounded-xl border font-bold text-xs transition"
+                                        :class="orderType === 'takeaway' ? 'border-amber-500 bg-amber-500 text-white' : 'border-slate-200 text-slate-700 hover:bg-slate-50'"
+                                    >
+                                        Takeaway
+                                    </button>
+                                </div>
                             </div>
 
                             <div>
@@ -798,15 +832,60 @@
                                 </div>
                             </div>
 
-                            <!-- MOBILE MONEY / CARD TRANSACTION ID -->
-                            <div v-if="settleMethod === 'mobile_money' || settleMethod === 'card'" class="space-y-1.5">
-                                <label class="block text-xs font-bold text-slate-700">
-                                    {{ settleMethod === 'mobile_money' ? 'Mobile Money Transaction ID' : 'Card Reference / Approval Code (Optional)' }}
-                                </label>
+                            <!-- MOBILE MONEY: PROVIDER + CUSTOMER NAME + TRANSACTION ID -->
+                            <div v-if="settleMethod === 'mobile_money'" class="space-y-3 p-3 rounded-xl bg-slate-50 border border-slate-200">
+                                <div>
+                                    <label class="block text-xs font-bold text-slate-700 mb-1.5">Mobile Money Network *</label>
+                                    <div class="grid grid-cols-2 gap-2">
+                                        <button
+                                            type="button"
+                                            @click="mobileMoneyProvider = 'MTN'; settleError = ''"
+                                            class="py-2.5 rounded-xl border-2 font-extrabold text-xs transition"
+                                            :class="mobileMoneyProvider === 'MTN' ? 'border-yellow-500 bg-yellow-400 text-slate-900' : 'border-yellow-200 bg-yellow-50 text-yellow-800 hover:bg-yellow-100'"
+                                        >
+                                            MTN MoMo
+                                        </button>
+                                        <button
+                                            type="button"
+                                            @click="mobileMoneyProvider = 'Airtel'; settleError = ''"
+                                            class="py-2.5 rounded-xl border-2 font-extrabold text-xs transition"
+                                            :class="mobileMoneyProvider === 'Airtel' ? 'border-red-600 bg-red-600 text-white' : 'border-red-200 bg-red-50 text-red-700 hover:bg-red-100'"
+                                        >
+                                            Airtel Money
+                                        </button>
+                                    </div>
+                                </div>
+                                <div v-if="mobileMoneyProvider === 'Airtel'" class="p-2.5 rounded-lg bg-red-50 border border-red-200 text-[11px] text-red-900">
+                                    <strong>Airtel Merchant ID: 4432754</strong> &bull; How to pay: <strong>*185*9#</strong>
+                                </div>
+                                <div>
+                                    <label class="block text-xs font-bold text-slate-700 mb-1">Customer Name(s) *</label>
+                                    <input
+                                        v-model="mmCustomerName"
+                                        type="text"
+                                        placeholder="e.g. John Mukasa"
+                                        class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 focus:border-slate-900 focus:outline-none text-sm font-semibold bg-white"
+                                    />
+                                </div>
+                                <div>
+                                    <label class="block text-xs font-bold text-slate-700 mb-1">Transaction Number *</label>
+                                    <input
+                                        v-model="paymentReference"
+                                        type="text"
+                                        placeholder="e.g. MP261224.1124.A12345"
+                                        class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 focus:border-slate-900 focus:outline-none text-sm font-semibold bg-white"
+                                    />
+                                </div>
+                                <p class="text-[11px] text-slate-500">Provider, customer name, and transaction number are saved on the receipt.</p>
+                            </div>
+
+                            <!-- CARD REFERENCE -->
+                            <div v-if="settleMethod === 'card'" class="space-y-1.5">
+                                <label class="block text-xs font-bold text-slate-700">Card Reference / Approval Code (Optional)</label>
                                 <input
                                     v-model="paymentReference"
                                     type="text"
-                                    :placeholder="settleMethod === 'mobile_money' ? 'e.g. MP261209.1124.A12345' : 'e.g. AUTH-98214'"
+                                    placeholder="e.g. AUTH-98214"
                                     class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 focus:border-slate-900 focus:outline-none text-sm font-semibold"
                                 />
                                 <p class="text-[11px] text-slate-500">Saved on the receipt and sales record.</p>
@@ -854,7 +933,7 @@
                                 <button
                                     type="button"
                                     @click="submitSettle"
-                                    :disabled="isSubmitting || (settleMethod === 'room_folio' && !selectedRoomId) || (settleMethod === 'cash' && cashShortfallUgx > 0)"
+                                    :disabled="isSubmitting || (settleMethod === 'room_folio' && !selectedRoomId) || (settleMethod === 'cash' && cashShortfallUgx > 0) || (settleMethod === 'mobile_money' && (!mobileMoneyProvider || !mmCustomerName.trim() || !paymentReference.trim()))"
                                     class="w-full py-3.5 rounded-xl bg-emerald-600 text-white font-extrabold text-sm hover:bg-emerald-700 disabled:opacity-50"
                                 >
                                     {{ isSubmitting ? 'Processing...' : (settleMethod === 'room_folio' ? 'Post Charge to Room Folio' : 'Confirm Payment & Issue Receipt') }}
@@ -1179,6 +1258,9 @@ const itemNotes = ref('');
 
 const showSettleModal = ref(false);
 const settleMethod = ref('cash');
+const orderType = ref('dine_in');
+const mobileMoneyProvider = ref('');
+const mmCustomerName = ref('');
 const selectedRoomId = ref('');
 const cashOfferedUgx = ref(0);
 const paymentReference = ref('');
@@ -1193,6 +1275,9 @@ const cashShortfallUgx = computed(() => Math.max(0, chargeTotalDue.value - Numbe
 const openChargeModal = () => {
     if (!activeOrder.value) return;
     settleMethod.value = 'cash';
+    orderType.value = activeOrder.value.order_type || 'dine_in';
+    mobileMoneyProvider.value = activeOrder.value.mobile_money_provider || '';
+    mmCustomerName.value = activeOrder.value.customer_name || '';
     cashOfferedUgx.value = Math.round(Number(activeOrder.value.total_amount_ugx || 0));
     paymentReference.value = '';
     settledReceiptOrder.value = null;
@@ -1750,9 +1835,11 @@ const printReceiptIframe = (order) => {
         <div style="font-size:8.5pt;margin-bottom:6px;">
             <div style="display:flex;justify-content:space-between;"><span>Receipt No:</span><strong>${escapeReceiptHtml(order.receipt_number || ('#' + order.id))}</strong></div>
             <div style="display:flex;justify-content:space-between;"><span>Table:</span><strong>T-${tableNum}</strong></div>
+            <div style="display:flex;justify-content:space-between;"><span>Order Type:</span><strong style="text-transform:uppercase;">${escapeReceiptHtml((order.order_type || orderType.value) === 'takeaway' ? 'TAKEAWAY' : 'DINE IN')}</strong></div>
             <div style="display:flex;justify-content:space-between;"><span>Date & Time:</span><span>${dateStr}</span></div>
             <div style="display:flex;justify-content:space-between;"><span>Served By:</span><strong>${escapeReceiptHtml(order.served_by_name || order.server?.name || u.name || 'Staff')}</strong></div>
-            ${order.payment_method ? `<div style="display:flex;justify-content:space-between;"><span>Method:</span><strong style="text-transform:uppercase;">${escapeReceiptHtml(String(order.payment_method).replace('_', ' '))}</strong></div>` : ''}
+            ${order.customer_name ? `<div style="display:flex;justify-content:space-between;"><span>Customer:</span><strong>${escapeReceiptHtml(order.customer_name)}</strong></div>` : ''}
+            ${order.payment_method ? `<div style="display:flex;justify-content:space-between;"><span>Method:</span><strong style="text-transform:uppercase;">${escapeReceiptHtml(String(order.payment_method).replace('_', ' '))}${order.mobile_money_provider ? ' (' + escapeReceiptHtml(order.mobile_money_provider) + ')' : ''}</strong></div>` : ''}
             ${order.payment_reference ? `<div style="display:flex;justify-content:space-between;"><span>Transaction ID:</span><strong>${escapeReceiptHtml(order.payment_reference)}</strong></div>` : ''}
         </div>
         <table>
@@ -1777,9 +1864,14 @@ const printReceiptIframe = (order) => {
             </div>
             ${changeDisplay > 0 ? `<div style="display:flex;justify-content:space-between;font-weight:800;padding-top:2px;"><span>Change:</span><span>${escapeReceiptHtml(formatUgx(changeDisplay))}</span></div>` : ''}
         </div>
-        <div style="text-align:center;margin-top:8px;border-top:1.5px solid #000;padding-top:5px;font-size:8pt;color:#000;">
-            <p style="font-weight:900;">Thank you for your business!</p>
-            <p>Please keep this receipt for records.</p>
+        <div style="text-align:center;margin-top:8px;border-top:1.5px dashed #000;padding-top:5px;font-size:8pt;color:#000;">
+            <p style="font-weight:900;margin:0;">Airtel Merchant ID: 4432754</p>
+            <p style="font-weight:700;margin:2px 0 0 0;">How to pay: *185*9#</p>
+        </div>
+        <div style="text-align:center;margin-top:6px;border-top:1.5px solid #000;padding-top:5px;font-size:8pt;color:#000;">
+            <p style="font-weight:900;margin:0;">Thank you for your business!</p>
+            <p style="margin:2px 0 0 0;">Please keep this receipt for records.</p>
+            <p style="font-weight:800;margin:4px 0 0 0;">POS System by Luxenetworks</p>
         </div>`;
 
     printIsolatedThermalHtml(`Receipt #${order.id}`, receiptBodyHtml, () => {
@@ -1792,6 +1884,20 @@ const submitSettle = async () => {
     if (settleMethod.value === 'cash' && cashShortfallUgx.value > 0) {
         settleError.value = 'Amount offered must be at least the total due.';
         return;
+    }
+    if (settleMethod.value === 'mobile_money') {
+        if (!mobileMoneyProvider.value) {
+            settleError.value = 'Please click MTN or Airtel.';
+            return;
+        }
+        if (!mmCustomerName.value.trim()) {
+            settleError.value = 'Please enter the Customer Name(s).';
+            return;
+        }
+        if (!paymentReference.value.trim()) {
+            settleError.value = 'Please enter the Mobile Money Transaction Number.';
+            return;
+        }
     }
 
     isSubmitting.value = true;
@@ -1813,6 +1919,9 @@ const submitSettle = async () => {
                 : Number(chargeTotalDue.value || 0);
             const { data } = await axios.post(`/restaurant/orders/${activeOrder.value.id}/settle`, {
                 payment_method: settleMethod.value,
+                order_type: orderType.value,
+                mobile_money_provider: settleMethod.value === 'mobile_money' ? mobileMoneyProvider.value : null,
+                customer_name: settleMethod.value === 'mobile_money' ? mmCustomerName.value.trim() : (mmCustomerName.value.trim() || null),
                 paid_amount_ugx: offered,
                 payment_reference: paymentReference.value.trim() || null,
                 release_table: true,
