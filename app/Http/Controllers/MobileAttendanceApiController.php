@@ -501,6 +501,7 @@ class MobileAttendanceApiController extends Controller
             'tickets_summary' => $ticketsSummary,
             'attendance_logs' => $attendanceLogs,
             'owner_summary' => $ownerSummary,
+            'app_config' => $user->tenant ? $user->tenant->mobileAppConfig() : \App\Models\Tenant::DEFAULT_MOBILE_APP_CONFIG,
         ];
     }
 }

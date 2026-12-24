@@ -226,6 +226,8 @@ Route::middleware(['auth', CheckSubscription::class])->group(function () {
     Route::post('/attendance/biometrics/branches/{branch}/geofence', [BiometricAttendanceController::class, 'updateBranchGeofence'])->name('attendance.biometrics.geofence');
     Route::get('/attendance/biometrics/export-attendance', [BiometricAttendanceController::class, 'exportAttendanceCsv'])->name('attendance.biometrics.export_attendance');
     Route::get('/attendance/biometrics/export-attendance-pdf', [BiometricAttendanceController::class, 'exportAttendancePdf'])->name('attendance.biometrics.export_attendance_pdf');
+    Route::post('/attendance/biometrics/holidays', [BiometricAttendanceController::class, 'storePublicHoliday'])->name('attendance.biometrics.holidays.store');
+    Route::post('/attendance/biometrics/holidays/{holiday}/delete', [BiometricAttendanceController::class, 'destroyPublicHoliday'])->name('attendance.biometrics.holidays.delete');
     Route::get('/attendance/biometrics/export-scans', [BiometricAttendanceController::class, 'exportScanLogsCsv'])->name('attendance.biometrics.export_scans');
     Route::post('/attendance/qr-scan', [BiometricAttendanceController::class, 'qrScan'])->name('attendance.qr_scan');
 
@@ -242,6 +244,7 @@ Route::middleware(['auth', CheckSubscription::class])->group(function () {
         Route::get('/settings', [SettingController::class, 'index'])->name('settings.index');
         Route::post('/settings', [SettingController::class, 'update'])->name('settings.update');
         Route::post('/settings/role-permissions', [SettingController::class, 'updateRolePermissions'])->name('settings.role-permissions.update');
+        Route::post('/settings/mobile-app-config', [SettingController::class, 'updateMobileAppConfig'])->name('settings.mobile-app.update');
         Route::post('/settings/business-mode', [SettingController::class, 'switchBusinessMode'])->name('settings.business-mode');
         Route::get('/receipt-simulator', [SettingController::class, 'receiptSimulator'])->name('receipt.simulator');
         Route::match(['get', 'post'], '/settings/currency', [SettingController::class, 'addCurrency'])->name('settings.add-currency');

@@ -245,4 +245,21 @@ class SettingController extends Controller
 
         return redirect()->route('settings.index')->with('success', 'Role permissions updated.');
     }
+
+    public function updateMobileAppConfig(Request $request)
+    {
+        $tenant = auth()->user()->tenant;
+
+        $keys = array_keys(Tenant::DEFAULT_MOBILE_APP_CONFIG);
+        $config = [];
+        foreach ($keys as $key) {
+            $config[$key] = $request->boolean($key);
+        }
+
+        $tenant->update([
+            'mobile_app_config' => $config,
+        ]);
+
+        return redirect()->route('settings.index')->with('success', 'Mobile app view visibility settings updated.');
+    }
 }

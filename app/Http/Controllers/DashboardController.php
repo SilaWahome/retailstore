@@ -15,6 +15,7 @@ use App\Models\InventoryLog;
 use App\Support\FinancialAccounting;
 use App\Support\ReportPdfBuilder;
 use App\Support\ServerAttribution;
+use App\Support\YieldCorrelationAnalyzer;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Crypt;
@@ -155,14 +156,41 @@ class DashboardController extends Controller
             ]);
         }
 
+        $peakTrendIndex = null;
+        $peakTrendPoint = null;
+        $maxTrendVal = 0.0;
+        foreach ($salesTrend as $idx => $pt) {
+            if ((float) $pt['total'] > $maxTrendVal) {
+                $maxTrendVal = (float) $pt['total'];
+                $peakTrendIndex = $idx;
+                $peakTrendPoint = $pt;
+            }
+        }
+
         if ($request->wantsJson()) {
             return response()->json([
                 'trendRange' => $trendRange,
                 'trendLabel' => $trendMeta['label'],
                 'trendSubtitle' => $trendMeta['subtitle'],
                 'salesTrend' => $salesTrend,
+                'peakTrendIndex' => $peakTrendIndex,
+                'peakTrendPoint' => $peakTrendPoint,
             ]);
         }
+
+        // Peak Sales Day of Week across recorded sales
+        $weekdayTotals = [];
+        foreach ((clone $salesQuery)->get(['created_at', 'total']) as $sRow) {
+            $dayName = Carbon::parse($sRow->created_at)->format('l');
+            if (!isset($weekdayTotals[$dayName])) {
+                $weekdayTotals[$dayName] = ['day' => $dayName, 'total' => 0.0, 'count' => 0];
+            }
+            $weekdayTotals[$dayName]['total'] += (float) $sRow->total;
+            $weekdayTotals[$dayName]['count']++;
+        }
+        $peakWeekday = collect($weekdayTotals)->sortByDesc('total')->first();
+
+        $yieldCorrelation = YieldCorrelationAnalyzer::analyze($tenantId, $activeBranchId);
 
         $categorySalesQuery = DB::table('sale_items')
             ->join('products', 'sale_items.product_id', '=', 'products.id')
@@ -201,6 +229,10 @@ class DashboardController extends Controller
             'trendRange',
             'trendOptions',
             'trendMeta',
+            'peakWeekday',
+            'peakTrendIndex',
+            'peakTrendPoint',
+            'yieldCorrelation',
             'categorySales'
         ));
     }

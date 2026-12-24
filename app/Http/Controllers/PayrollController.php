@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Models\Attendance;
+use App\Models\PublicHoliday;
 use App\Models\Branch;
 use App\Models\EmployeePayrollProfile;
 use App\Models\PayrollAuditLog;
@@ -408,18 +409,25 @@ class PayrollController extends Controller
                     ->whereBetween('date', [$periodStart->toDateString(), $periodEnd->toDateString()])
                     ->get();
 
+                $holidaysByDate = PublicHoliday::withoutGlobalScopes()
+                    ->where('tenant_id', $tenantId)
+                    ->whereBetween('holiday_date', [$periodStart->toDateString(), $periodEnd->toDateString()])
+                    ->get()
+                    ->keyBy(fn ($h) => $h->holiday_date->toDateString());
+
                 $hoursWorked = 0.0;
+                $overtimeHours = 0.0;
+                $holidayHours = 0.0;
                 $lateDays = 0;
                 foreach ($attRecords as $att) {
                     if ($att->status === 'late') {
                         $lateDays++;
                     }
-                    if ($att->hours_worked !== null) {
-                        $hoursWorked += (float) $att->hours_worked;
-                    } elseif ($att->check_in && $att->check_out) {
-                        $inAt = Carbon::parse($att->date . ' ' . $att->check_in);
-                        $outAt = Carbon::parse($att->date . ' ' . $att->check_out);
-                        $hoursWorked += round(max(0, $inAt->diffInMinutes($outAt)) / 60, 2);
+                    $ot = Attendance::calculateOvertimeBreakdown($att, $holidaysByDate);
+                    $hoursWorked += $ot['hours_worked'];
+                    $overtimeHours += $ot['overtime_hours'];
+                    if ($ot['is_public_holiday']) {
+                        $holidayHours += $ot['hours_worked'];
                     }
                 }
 
@@ -447,7 +455,7 @@ class PayrollController extends Controller
                     'payment_destination' => $profile->paymentDestinationLabel(),
                     'profile_snapshot' => $profile->toArray(),
                     'hours_worked' => round($hoursWorked, 2),
-                    'overtime_hours' => 0,
+                    'overtime_hours' => round($overtimeHours, 2),
                     'late_days' => $lateDays,
                     'unpaid_leave_days' => 0,
                     'sales_volume' => round($salesVolume, 2),
@@ -467,6 +475,7 @@ class PayrollController extends Controller
                         'attendance' => [
                             'attendances_count' => $attRecords->count(),
                             'off_days_count' => $offDaysCount,
+                            'holiday_hours' => round($holidayHours, 2),
                         ],
                     ],
                 ]);

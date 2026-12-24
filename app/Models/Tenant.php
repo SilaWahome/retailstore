@@ -27,6 +27,7 @@ class Tenant extends Model
         'closing_time',
         'off_day',
         'role_permissions',
+        'mobile_app_config',
         'subscription_status',
         'subscription_package',
         'subscription_ends_at',
@@ -38,7 +39,26 @@ class Tenant extends Model
         'selected_modules' => 'array',
         'pending_bill_ugx' => 'decimal:2',
         'role_permissions' => 'array',
+        'mobile_app_config' => 'array',
     ];
+
+    public const DEFAULT_MOBILE_APP_CONFIG = [
+        'owner_show_daily_sales' => true,
+        'owner_show_monthly_sales' => true,
+        'owner_show_expenses' => true,
+        'owner_show_balance_sheet' => true,
+        'owner_show_staff_clockins' => true,
+        'owner_show_staff_tickets' => true,
+        'owner_show_login_scans' => true,
+        'staff_show_tickets' => true,
+        'staff_show_attendance_logs' => true,
+    ];
+
+    public function mobileAppConfig(): array
+    {
+        $saved = is_array($this->mobile_app_config) ? $this->mobile_app_config : [];
+        return array_merge(self::DEFAULT_MOBILE_APP_CONFIG, $saved);
+    }
 
     public const DEFAULT_ROLE_PERMISSIONS = [
         'manager' => [

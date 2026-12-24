@@ -363,4 +363,66 @@
         </form>
     </div>
 </div>
+
+<!-- Mobile App View & Visibility Manager -->
+@php $appCfg = $tenant ? $tenant->mobileAppConfig() : \App\Models\Tenant::DEFAULT_MOBILE_APP_CONFIG; @endphp
+<div class="glass-panel" style="max-width: 1000px; margin: 2rem auto 0 auto; overflow: hidden;">
+    <div class="panel-body" style="border-bottom: 1px solid var(--card-border);">
+        <h2 style="font-size: 1.2rem; font-weight: 700;">Mobile App View &amp; Visibility Manager</h2>
+        <p style="font-size: 0.85rem; color: var(--text-muted); margin-top: 0.25rem;">
+            Control which sections Admins (Owner View) and Staff see inside the LuxeShop Android app. Changes apply on next app refresh or sign-in.
+        </p>
+    </div>
+    <div class="panel-body">
+        <form action="{{ route('settings.mobile-app.update') }}" method="POST" style="display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 1.25rem;">
+            @csrf
+            <div style="display: flex; flex-direction: column; gap: 0.6rem;">
+                <h3 style="font-size: 0.95rem; font-weight: 700; color: var(--primary);">Admin / Owner App Views</h3>
+                <label style="display: flex; align-items: center; gap: 0.5rem; font-size: 0.85rem;">
+                    <input type="checkbox" name="owner_show_daily_sales" value="1" {{ ($appCfg['owner_show_daily_sales'] ?? true) ? 'checked' : '' }}>
+                    Show Today's Sales KPI
+                </label>
+                <label style="display: flex; align-items: center; gap: 0.5rem; font-size: 0.85rem;">
+                    <input type="checkbox" name="owner_show_monthly_sales" value="1" {{ ($appCfg['owner_show_monthly_sales'] ?? true) ? 'checked' : '' }}>
+                    Show This Month's Sales KPI
+                </label>
+                <label style="display: flex; align-items: center; gap: 0.5rem; font-size: 0.85rem;">
+                    <input type="checkbox" name="owner_show_expenses" value="1" {{ ($appCfg['owner_show_expenses'] ?? true) ? 'checked' : '' }}>
+                    Show Expenses Summary &amp; Recent Expenses
+                </label>
+                <label style="display: flex; align-items: center; gap: 0.5rem; font-size: 0.85rem;">
+                    <input type="checkbox" name="owner_show_balance_sheet" value="1" {{ ($appCfg['owner_show_balance_sheet'] ?? true) ? 'checked' : '' }}>
+                    Show Balance Sheet (Assets, Liabilities, Equity)
+                </label>
+                <label style="display: flex; align-items: center; gap: 0.5rem; font-size: 0.85rem;">
+                    <input type="checkbox" name="owner_show_staff_clockins" value="1" {{ ($appCfg['owner_show_staff_clockins'] ?? true) ? 'checked' : '' }}>
+                    Show Today's Staff Clock-Ins
+                </label>
+                <label style="display: flex; align-items: center; gap: 0.5rem; font-size: 0.85rem;">
+                    <input type="checkbox" name="owner_show_staff_tickets" value="1" {{ ($appCfg['owner_show_staff_tickets'] ?? true) ? 'checked' : '' }}>
+                    Show Staff Tickets &amp; Commission (Month)
+                </label>
+                <label style="display: flex; align-items: center; gap: 0.5rem; font-size: 0.85rem;">
+                    <input type="checkbox" name="owner_show_login_scans" value="1" {{ ($appCfg['owner_show_login_scans'] ?? true) ? 'checked' : '' }}>
+                    Show Recent QR &amp; Login Scans
+                </label>
+            </div>
+
+            <div style="display: flex; flex-direction: column; gap: 0.6rem;">
+                <h3 style="font-size: 0.95rem; font-weight: 700; color: var(--accent-emerald);">Staff App Views</h3>
+                <label style="display: flex; align-items: center; gap: 0.5rem; font-size: 0.85rem;">
+                    <input type="checkbox" name="staff_show_tickets" value="1" {{ ($appCfg['staff_show_tickets'] ?? true) ? 'checked' : '' }}>
+                    Show My Tickets &amp; Commission Tab
+                </label>
+                <label style="display: flex; align-items: center; gap: 0.5rem; font-size: 0.85rem;">
+                    <input type="checkbox" name="staff_show_attendance_logs" value="1" {{ ($appCfg['staff_show_attendance_logs'] ?? true) ? 'checked' : '' }}>
+                    Show My Attendance Logs Tab
+                </label>
+                <div style="margin-top: 0.75rem;">
+                    <button type="submit" class="btn-primary">Save Mobile App Views</button>
+                </div>
+            </div>
+        </form>
+    </div>
+</div>
 @endsection

@@ -6,6 +6,7 @@ use App\Models\Attendance;
 use App\Models\AttendanceScanLog;
 use App\Models\Branch;
 use App\Models\FingerprintTemplate;
+use App\Models\PublicHoliday;
 use App\Models\Tenant;
 use App\Models\User;
 use App\Services\AfisService;
@@ -74,6 +75,12 @@ class BiometricAttendanceController extends Controller
         $tenants = $isSuperadmin ? Tenant::orderBy('name')->get(['id', 'name']) : collect();
         $googleMapsApiKey = config('services.google_maps.api_key');
 
+        $publicHolidaysQuery = PublicHoliday::withoutGlobalScopes()->orderByDesc('holiday_date');
+        if ($tenantId) {
+            $publicHolidaysQuery->where('tenant_id', $tenantId);
+        }
+        $publicHolidays = $publicHolidaysQuery->get();
+
         return view('attendance.biometrics', compact(
             'templates',
             'branches',
@@ -84,7 +91,8 @@ class BiometricAttendanceController extends Controller
             'tenantId',
             'isSuperadmin',
             'canAdminBiometrics',
-            'googleMapsApiKey'
+            'googleMapsApiKey',
+            'publicHolidays'
         ));
     }
 
@@ -705,12 +713,28 @@ class BiometricAttendanceController extends Controller
         if ($request->filled('branch_id')) {
             $query->where('branch_id', (int) $request->input('branch_id'));
         }
-        if ($request->filled('seller_id')) {
-            $query->where('user_id', (int) $request->input('seller_id'));
+        $staffFilterId = $request->input('user_id') ?: $request->input('seller_id');
+        if (!empty($staffFilterId)) {
+            $query->where('user_id', (int) $staffFilterId);
+            $staffUser = User::withoutGlobalScopes()->find((int) $staffFilterId);
+            if ($staffUser) {
+                $periodLabel .= ' — Staff: ' . $staffUser->name;
+            }
         }
 
         $rows = $query->get();
         $tenant = $tenantId ? Tenant::find($tenantId) : null;
+
+        $holidaysByDate = $tenantId
+            ? PublicHoliday::withoutGlobalScopes()->where('tenant_id', $tenantId)->get()->keyBy(fn ($h) => $h->holiday_date->toDateString())
+            : collect();
+
+        foreach ($rows as $att) {
+            $ot = Attendance::calculateOvertimeBreakdown($att, $holidaysByDate);
+            $att->computed_overtime_hours = $ot['overtime_hours'];
+            $att->is_public_holiday = $ot['is_public_holiday'];
+            $att->holiday_name = $ot['holiday_name'];
+        }
 
         $pdfBytes = AttendancePdfBuilder::build($rows, [
             'business_name' => $tenant?->name ?? 'All Businesses (Superadmin)',
@@ -796,5 +820,54 @@ class BiometricAttendanceController extends Controller
         }
 
         return $str;
+    }
+
+    public function storePublicHoliday(Request $request)
+    {
+        $user = auth()->user();
+        if (!in_array($user->role, ['superadmin', 'admin', 'manager'], true)) {
+            abort(403);
+        }
+
+        $tenantId = $user->role === 'superadmin'
+            ? (int) ($request->input('tenant_id') ?: $user->tenant_id)
+            : (int) $user->tenant_id;
+
+        if (!$tenantId) {
+            return back()->withErrors(['error' => 'Select a business/tenant before declaring a public holiday.']);
+        }
+
+        $data = $request->validate([
+            'name' => 'required|string|max:150',
+            'holiday_date' => 'required|date',
+            'overtime_multiplier' => 'required|numeric|min:1|max:5',
+            'notes' => 'nullable|string|max:255',
+        ]);
+
+        PublicHoliday::withoutGlobalScopes()->updateOrCreate(
+            ['tenant_id' => $tenantId, 'holiday_date' => Carbon::parse($data['holiday_date'])->toDateString()],
+            [
+                'name' => trim($data['name']),
+                'overtime_multiplier' => round((float) $data['overtime_multiplier'], 2),
+                'notes' => $data['notes'] ?? null,
+            ]
+        );
+
+        return back()->with('success', "Public holiday \"{$data['name']}\" saved and linked to biometric overtime & payroll.");
+    }
+
+    public function destroyPublicHoliday(PublicHoliday $holiday)
+    {
+        $user = auth()->user();
+        if (!in_array($user->role, ['superadmin', 'admin', 'manager'], true)) {
+            abort(403);
+        }
+        if ($user->role !== 'superadmin' && (int) $holiday->tenant_id !== (int) $user->tenant_id) {
+            abort(403);
+        }
+
+        $holiday->delete();
+
+        return back()->with('success', 'Public holiday removed.');
     }
 }

@@ -360,6 +360,79 @@
     </div>
 </div>
 
+{{-- 4.5 Public Holidays & Overtime Rules --}}
+<div class="glass-panel" style="margin-bottom: 2rem; overflow: hidden; border-top: 3px solid var(--primary);">
+    <div class="panel-body" style="border-bottom: 1px solid var(--card-border); display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 0.75rem;">
+        <div>
+            <h2 style="font-size: 1.15rem; font-weight: 700; margin: 0;">Public Holidays &amp; Biometric Overtime Rules</h2>
+            <p style="font-size: 0.8rem; color: var(--text-muted); margin-top: 0.2rem;">
+                Any staff member who clocks in on a declared public holiday automatically earns multiplied overtime hours in biometric PDF reports and payroll runs.
+            </p>
+        </div>
+    </div>
+    <div class="panel-body">
+        <form method="POST" action="{{ route('attendance.biometrics.holidays.store') }}" style="display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 0.65rem; align-items: end; margin-bottom: 1rem;">
+            @csrf
+            @if($tenantId)
+                <input type="hidden" name="tenant_id" value="{{ $tenantId }}">
+            @endif
+            <div>
+                <label class="form-label" style="font-size: 0.78rem;">Holiday Name *</label>
+                <input type="text" name="name" class="form-input" required placeholder="e.g. Christmas Day">
+            </div>
+            <div>
+                <label class="form-label" style="font-size: 0.78rem;">Date *</label>
+                <input type="date" name="holiday_date" class="form-input" required>
+            </div>
+            <div>
+                <label class="form-label" style="font-size: 0.78rem;">Overtime Multiplier *</label>
+                <input type="number" step="0.25" min="1" max="5" name="overtime_multiplier" class="form-input" value="2.0" required>
+            </div>
+            <div>
+                <label class="form-label" style="font-size: 0.78rem;">Notes (Optional)</label>
+                <input type="text" name="notes" class="form-input" placeholder="e.g. Double pay">
+            </div>
+            <div>
+                <button type="submit" class="btn-primary" style="width: 100%; padding: 0.6rem 0.9rem; font-size: 0.82rem;">+ Declare Holiday</button>
+            </div>
+        </form>
+
+        <div class="custom-table-container" style="max-height: 220px; overflow-y: auto;">
+            <table class="custom-table">
+                <thead>
+                    <tr>
+                        <th>Date</th>
+                        <th>Holiday Name</th>
+                        <th>Overtime Multiplier</th>
+                        <th>Notes</th>
+                        <th>Action</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @forelse(($publicHolidays ?? []) as $holiday)
+                        <tr>
+                            <td><strong>{{ $holiday->holiday_date?->format('Y-m-d') }}</strong></td>
+                            <td>{{ $holiday->name }}</td>
+                            <td><span style="font-weight: 700; color: var(--primary);">{{ number_format((float) $holiday->overtime_multiplier, 2) }}x</span></td>
+                            <td style="font-size: 0.8rem; color: var(--text-muted);">{{ $holiday->notes ?? '—' }}</td>
+                            <td>
+                                <form method="POST" action="{{ route('attendance.biometrics.holidays.delete', $holiday) }}" style="margin: 0;">
+                                    @csrf
+                                    <button type="submit" class="btn-secondary" style="padding: 0.25rem 0.55rem; font-size: 0.75rem; color: #ef4444; border-color: rgba(239, 68, 68, 0.3);">Remove</button>
+                                </form>
+                            </td>
+                        </tr>
+                    @empty
+                        <tr>
+                            <td colspan="5" style="text-align: center; color: var(--text-muted); padding: 1rem;">No public holidays declared yet.</td>
+                        </tr>
+                    @endforelse
+                </tbody>
+            </table>
+        </div>
+    </div>
+</div>
+
 {{-- 5. Daily Attendance & Hours in Office --}}
 <div class="glass-panel" style="margin-bottom: 2rem; overflow: hidden;">
     <div class="panel-body" style="border-bottom: 1px solid var(--card-border); display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 0.75rem;">
@@ -368,6 +441,12 @@
             @if($tenantId)
                 <input type="hidden" name="tenant_id" value="{{ $tenantId }}">
             @endif
+            <select name="user_id" class="form-input" title="Filter by Staff" style="padding: 0.35rem 0.55rem; font-size: 0.78rem; width: auto; min-width: 150px;">
+                <option value="">All Staff Members</option>
+                @foreach($staffUsers as $staff)
+                    <option value="{{ $staff->id }}">{{ $staff->name }}</option>
+                @endforeach
+            </select>
             <input type="date" name="date_from" class="form-input" title="From Date" style="padding: 0.35rem 0.55rem; font-size: 0.78rem; width: auto;">
             <span style="font-size: 0.75rem; color: var(--text-muted);">to</span>
             <input type="date" name="date_to" class="form-input" title="To Date" style="padding: 0.35rem 0.55rem; font-size: 0.78rem; width: auto;">

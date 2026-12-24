@@ -47,7 +47,23 @@
     </div>
 </div>
 
-<div class="grid-3" style="margin-bottom: 2rem;">
+<div class="grid-4" style="margin-bottom: 2rem; display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 1.25rem;">
+    <!-- Peak Sales Day -->
+    <div class="glass-panel panel-body" style="border-left: 5px solid #f59e0b; display: flex; align-items: center; justify-content: space-between;">
+        <div>
+            <p style="color: var(--text-muted); font-size: 0.85rem; font-weight: 500; margin-bottom: 0.25rem;">Peak Sales Day</p>
+            @if(!empty($peakWeekday))
+                <h2 style="font-size: 1.5rem; font-weight: 800; color: #fbbf24;">{{ $peakWeekday['day'] }}</h2>
+                <span style="font-size: 0.75rem; color: var(--text-muted);">
+                    {{ $baseCurrency->symbol }}{{ number_format($peakWeekday['total'], 2) }} across {{ $peakWeekday['count'] }} sale(s)
+                </span>
+            @else
+                <h2 style="font-size: 1.5rem; font-weight: 800; color: var(--text-muted);">No Sales Yet</h2>
+                <span style="font-size: 0.75rem; color: var(--text-muted);">Peak day highlights automatically</span>
+            @endif
+        </div>
+    </div>
+
     <!-- Outstanding Customer Debts -->
     <div class="glass-panel panel-body" style="border-left: 5px solid var(--accent-amber); display: flex; align-items: center; justify-content: space-between;">
         <div>
@@ -94,6 +110,9 @@
             <div>
                 <h3 id="sales-trend-title" style="font-size: 1.05rem; font-weight: 700; color: var(--text-main);">Sales Revenue Trend ({{ $trendMeta['label'] ?? 'Last 15 Days' }})</h3>
                 <span id="sales-trend-subtitle" style="font-size: 0.75rem; color: var(--text-muted);">{{ $trendMeta['subtitle'] ?? 'Daily cumulative volume' }}</span>
+                <span id="sales-trend-peak-badge" style="margin-left: 0.5rem; font-size: 0.72rem; font-weight: 700; padding: 0.14rem 0.5rem; border-radius: 999px; background: rgba(245, 158, 11, 0.16); color: #fbbf24; border: 1px solid rgba(245, 158, 11, 0.35); {{ !empty($peakTrendPoint) ? '' : 'display:none;' }}">
+                    Peak: {{ $peakTrendPoint['date'] ?? '' }} ({{ $baseCurrency->symbol }}{{ number_format($peakTrendPoint['total'] ?? 0, 2) }})
+                </span>
             </div>
             <select id="trend-range-select" class="form-input" style="width: auto; padding: 0.35rem 0.65rem; font-size: 0.8rem; font-weight: 600;" aria-label="Sales Trend Range">
                 @foreach(($trendOptions ?? []) as $optKey => $opt)
@@ -116,6 +135,94 @@
         </div>
     </div>
 </div>
+
+<!-- Admin Yield & Margin Correlation Panel -->
+@can('view-financials')
+@php
+    $ycSummary = $yieldCorrelation['summary'] ?? ['total_raw_spend' => 0, 'total_linked_revenue' => 0, 'overall_margin_pct' => 0, 'flagged_count' => 0];
+    $ycRows = $yieldCorrelation['ingredientRows'] ?? [];
+    $ycExpRows = $yieldCorrelation['expenseVsSalesRows'] ?? [];
+@endphp
+<div class="glass-panel" style="margin-bottom: 2rem; overflow: hidden; border-top: 3px solid var(--primary);">
+    <div class="panel-body" style="border-bottom: 1px solid var(--card-border); display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 0.75rem;">
+        <div>
+            <h2 style="font-size: 1.15rem; font-weight: 700; color: var(--text-main);">Yield, Expense &amp; Margin Correlation (Last 30 Days)</h2>
+            <p style="color: var(--text-muted); font-size: 0.82rem; margin-top: 0.2rem;">
+                Compares raw ingredient spend (e.g., Meat, Goat, Produce) against expected portions, POS portions sold, and actual revenue to flag leakage or margin squeeze.
+            </p>
+        </div>
+        <div style="display: flex; gap: 0.75rem; flex-wrap: wrap; font-size: 0.8rem;">
+            <span style="padding: 0.3rem 0.65rem; border-radius: 999px; background: rgba(99, 102, 241, 0.14); color: #a5b4fc; font-weight: 700;">
+                Raw Spend: {{ $baseCurrency->symbol }}{{ number_format($ycSummary['total_raw_spend'], 2) }}
+            </span>
+            <span style="padding: 0.3rem 0.65rem; border-radius: 999px; background: rgba(16, 185, 129, 0.14); color: #34d399; font-weight: 700;">
+                Linked Revenue: {{ $baseCurrency->symbol }}{{ number_format($ycSummary['total_linked_revenue'], 2) }} ({{ $ycSummary['overall_margin_pct'] }}% margin)
+            </span>
+            @if($ycSummary['flagged_count'] > 0)
+                <span style="padding: 0.3rem 0.65rem; border-radius: 999px; background: rgba(239, 68, 68, 0.16); color: #fca5a5; font-weight: 700;">
+                    {{ $ycSummary['flagged_count'] }} Flagged Item(s)
+                </span>
+            @endif
+        </div>
+    </div>
+
+    <div class="custom-table-container" style="max-height: 300px; overflow-y: auto;">
+        <table class="custom-table">
+            <thead>
+                <tr>
+                    <th>Ingredient / Input</th>
+                    <th>Linked Dishes</th>
+                    <th>Raw Qty In (30d)</th>
+                    <th>Raw Spend</th>
+                    <th>Expected Portions</th>
+                    <th>Portions Sold</th>
+                    <th>Linked Revenue</th>
+                    <th>Margin / Verdict</th>
+                </tr>
+            </thead>
+            <tbody>
+                @forelse($ycRows as $row)
+                    <tr>
+                        <td><strong>{{ $row['ingredient_name'] }}</strong></td>
+                        <td style="font-size: 0.8rem; color: var(--text-muted);">{{ $row['linked_dishes'] }}</td>
+                        <td>{{ number_format($row['raw_qty_in'], 2) }} {{ $row['unit'] }}</td>
+                        <td>{{ $baseCurrency->symbol }}{{ number_format($row['raw_cost_ugx'], 2) }}</td>
+                        <td>{{ number_format($row['expected_portions'], 1) }}</td>
+                        <td><strong>{{ number_format($row['actual_portions_sold'], 1) }}</strong></td>
+                        <td style="font-weight: 700; color: var(--accent-emerald);">{{ $baseCurrency->symbol }}{{ number_format($row['revenue_ugx'], 2) }}</td>
+                        <td>
+                            @php
+                                $badgeBg = $row['status'] === 'leakage' ? 'rgba(239, 68, 68, 0.16)' : ($row['status'] === 'squeeze' ? 'rgba(245, 158, 11, 0.16)' : ($row['status'] === 'healthy' ? 'rgba(16, 185, 129, 0.16)' : 'rgba(148, 163, 184, 0.15)'));
+                                $badgeCol = $row['status'] === 'leakage' ? '#fca5a5' : ($row['status'] === 'squeeze' ? '#fbbf24' : ($row['status'] === 'healthy' ? '#34d399' : '#94a3b8'));
+                            @endphp
+                            <span style="font-size: 0.74rem; font-weight: 700; padding: 0.2rem 0.55rem; border-radius: 999px; background: {{ $badgeBg }}; color: {{ $badgeCol }};">
+                                {{ $row['verdict_label'] }} ({{ $row['margin_pct'] }}%)
+                            </span>
+                        </td>
+                    </tr>
+                @empty
+                    <tr>
+                        <td colspan="8" style="text-align: center; color: var(--text-muted); padding: 1.25rem;">
+                            Link ingredients to menu recipes in <strong>Menu, Modifiers &amp; BOM</strong> and log deliveries or expenses to track portion-to-money correlation.
+                        </td>
+                    </tr>
+                @endforelse
+            </tbody>
+        </table>
+    </div>
+
+    @if(!empty($ycExpRows))
+        <div class="panel-body" style="border-top: 1px solid var(--card-border); display: flex; gap: 0.6rem; flex-wrap: wrap; align-items: center;">
+            <span style="font-size: 0.78rem; font-weight: 700; color: var(--text-muted);">30-Day Expense vs Sales Share ({{ $baseCurrency->symbol }}{{ number_format($yieldCorrelation['totalSales30d'] ?? 0, 2) }} sales):</span>
+            @foreach($ycExpRows as $expRow)
+                <span style="font-size: 0.76rem; padding: 0.25rem 0.6rem; border-radius: 8px; border: 1px solid var(--card-border); background: rgba(255,255,255,0.03);">
+                    <strong>{{ $expRow['category'] }}</strong>: {{ $baseCurrency->symbol }}{{ number_format($expRow['expense_amount'], 0) }} ({{ $expRow['share_of_revenue_pct'] }}% of rev)
+                </span>
+            @endforeach
+        </div>
+    @endif
+</div>
+@endcan
 
 <!-- Low Stock Alerts -->
 @if($lowStockProducts->isNotEmpty())
@@ -408,6 +515,11 @@
     document.addEventListener('DOMContentLoaded', () => {
         // 1. Sales Trend Line Chart
         const salesTrendRaw = @json($salesTrend);
+        let peakIdx = @json($peakTrendIndex);
+        const currencySymbol = @json($baseCurrency->symbol);
+        const buildPointColors = (items, pIdx) => items.map((_, idx) => idx === pIdx ? '#f59e0b' : '#6366f1');
+        const buildPointRadii = (items, pIdx) => items.map((_, idx) => idx === pIdx ? 7 : 4);
+
         const labels = salesTrendRaw.map(item => item.date);
         const data = salesTrendRaw.map(item => parseFloat(item.total));
 
@@ -424,8 +536,10 @@
                     borderWidth: 3,
                     fill: true,
                     tension: 0.35,
-                    pointBackgroundColor: '#6366f1',
-                    pointRadius: 4
+                    pointBackgroundColor: buildPointColors(salesTrendRaw, peakIdx),
+                    pointBorderColor: buildPointColors(salesTrendRaw, peakIdx),
+                    pointRadius: buildPointRadii(salesTrendRaw, peakIdx),
+                    pointHoverRadius: 8
                 }]
             },
             options: {
@@ -450,6 +564,7 @@
         const trendSelect = document.getElementById('trend-range-select');
         const trendTitleEl = document.getElementById('sales-trend-title');
         const trendSubtitleEl = document.getElementById('sales-trend-subtitle');
+        const trendPeakBadge = document.getElementById('sales-trend-peak-badge');
         trendSelect?.addEventListener('change', async () => {
             const range = trendSelect.value;
             try {
@@ -459,14 +574,26 @@
                 if (!res.ok) return;
                 const payload = await res.json();
                 const items = Array.isArray(payload.salesTrend) ? payload.salesTrend : [];
+                const nextPeakIdx = payload.peakTrendIndex ?? null;
                 salesTrendChart.data.labels = items.map(i => i.date);
                 salesTrendChart.data.datasets[0].data = items.map(i => parseFloat(i.total || 0));
+                salesTrendChart.data.datasets[0].pointBackgroundColor = buildPointColors(items, nextPeakIdx);
+                salesTrendChart.data.datasets[0].pointBorderColor = buildPointColors(items, nextPeakIdx);
+                salesTrendChart.data.datasets[0].pointRadius = buildPointRadii(items, nextPeakIdx);
                 salesTrendChart.update();
                 if (trendTitleEl && payload.trendLabel) {
                     trendTitleEl.textContent = `Sales Revenue Trend (${payload.trendLabel})`;
                 }
                 if (trendSubtitleEl && payload.trendSubtitle) {
                     trendSubtitleEl.textContent = payload.trendSubtitle;
+                }
+                if (trendPeakBadge) {
+                    if (payload.peakTrendPoint) {
+                        trendPeakBadge.style.display = 'inline-block';
+                        trendPeakBadge.textContent = `Peak: ${payload.peakTrendPoint.date} (${currencySymbol}${Number(payload.peakTrendPoint.total || 0).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })})`;
+                    } else {
+                        trendPeakBadge.style.display = 'none';
+                    }
                 }
             } catch (e) {}
         });

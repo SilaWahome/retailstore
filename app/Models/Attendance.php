@@ -149,4 +149,56 @@ class Attendance extends Model
 
         return $closedCount;
     }
+
+    /**
+     * Compute overtime hours for an attendance record, factoring in declared public holidays
+     * and hours worked beyond standard office hours.
+     *
+     * @return array{hours_worked: float, overtime_hours: float, is_public_holiday: bool, holiday_name: ?string, multiplier: float}
+     */
+    public static function calculateOvertimeBreakdown(self $att, ?\Illuminate\Support\Collection $holidaysByDate = null): array
+    {
+        $hours = $att->hours_worked !== null ? (float) $att->hours_worked : 0.0;
+        if ($hours <= 0 && $att->check_in && $att->check_out) {
+            $inAt = Carbon::parse($att->date . ' ' . $att->check_in);
+            $outAt = Carbon::parse($att->date . ' ' . $att->check_out);
+            $hours = round(max(0, $inAt->diffInMinutes($outAt)) / 60, 2);
+        }
+
+        $dateStr = $att->date instanceof Carbon ? $att->date->toDateString() : (string) $att->date;
+
+        $holiday = $holidaysByDate
+            ? $holidaysByDate->get($dateStr)
+            : PublicHoliday::withoutGlobalScopes()
+                ->where('tenant_id', $att->tenant_id)
+                ->whereDate('holiday_date', $dateStr)
+                ->first();
+
+        if ($holiday) {
+            $mult = max(1.0, (float) $holiday->overtime_multiplier);
+            return [
+                'hours_worked' => round($hours, 2),
+                'overtime_hours' => round($hours * $mult, 2),
+                'is_public_holiday' => true,
+                'holiday_name' => $holiday->name,
+                'multiplier' => $mult,
+            ];
+        }
+
+        $open = self::officeOpenTime($att->tenant_id);
+        $close = self::officeCloseTime($att->tenant_id);
+        $openAt = Carbon::parse($dateStr . ' ' . (strlen($open) === 5 ? $open . ':00' : $open));
+        $closeAt = Carbon::parse($dateStr . ' ' . (strlen($close) === 5 ? $close . ':00' : $close));
+        $standardShiftHours = max(1.0, round($openAt->diffInMinutes($closeAt) / 60, 2));
+
+        $extraHours = max(0.0, round($hours - $standardShiftHours, 2));
+
+        return [
+            'hours_worked' => round($hours, 2),
+            'overtime_hours' => $extraHours,
+            'is_public_holiday' => false,
+            'holiday_name' => null,
+            'multiplier' => 1.0,
+        ];
+    }
 }

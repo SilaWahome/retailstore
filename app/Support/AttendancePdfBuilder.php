@@ -113,10 +113,16 @@ class AttendancePdfBuilder
                 }
 
                 $hoursStr = $att->hours_worked !== null ? number_format((float) $att->hours_worked, 2) . 'h' : '-';
+                if (!empty($att->computed_overtime_hours) && (float) $att->computed_overtime_hours > 0) {
+                    $hoursStr .= ' (+' . number_format((float) $att->computed_overtime_hours, 1) . ' OT)';
+                }
                 $rawStatus = strtolower((string) ($att->status ?? 'present'));
                 if ($rawStatus === 'premise_verified') {
                     $statusLabel = 'AWAITING FP';
                     $statusColor = [0.71, 0.33, 0.04];
+                } elseif (!empty($att->is_public_holiday)) {
+                    $statusLabel = 'HOLIDAY';
+                    $statusColor = [0.43, 0.25, 0.78];
                 } elseif ($rawStatus === 'late') {
                     $statusLabel = 'LATE';
                     $statusColor = [0.75, 0.12, 0.16];
