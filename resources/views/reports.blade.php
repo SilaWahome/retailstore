@@ -162,6 +162,19 @@
             </select>
         </div>
 
+        <!-- Filter by Food / Item Sold -->
+        <div class="form-group" style="margin-bottom: 0;">
+            <label class="form-label" for="product_id">Food / Item Sold</label>
+            <select name="product_id" id="product_id" class="form-input" style="padding: 0.6rem; font-size: 0.9rem;">
+                <option value="">All Items / Food</option>
+                @foreach(($filterProducts ?? []) as $fp)
+                    <option value="{{ $fp->id }}" {{ (string) request('product_id') === (string) $fp->id ? 'selected' : '' }}>
+                        {{ $fp->name }}
+                    </option>
+                @endforeach
+            </select>
+        </div>
+
         <!-- Track by Receipt Number -->
         <div class="form-group" style="margin-bottom: 0;">
             <label class="form-label" for="receipt_search">Track Receipt #</label>
@@ -261,6 +274,7 @@
                             <th>Sale ID</th>
                             <th>Date & Time</th>
                             <th>Ticket Owner / Served By</th>
+                            <th>Food / Items Sold</th>
                             <th>Customer Name</th>
                             <th>Payment Method</th>
                             <th>Total Revenue</th>
@@ -292,6 +306,23 @@
                                     <strong>{{ $ticketOwner }}</strong>
                                     @if(mb_strtolower(trim($ticketOwner)) !== mb_strtolower(trim($rungBy)))
                                         <div style="font-size: 0.72rem; color: var(--text-muted);">Rung by: {{ $rungBy }}</div>
+                                    @endif
+                                </td>
+                                <td style="max-width: 240px;">
+                                    @if($sale->items && $sale->items->isNotEmpty())
+                                        <div style="display: flex; flex-direction: column; gap: 0.18rem; font-size: 0.78rem;">
+                                            @foreach($sale->items as $sItem)
+                                                <div>
+                                                    <strong>{{ rtrim(rtrim(number_format((float) $sItem->quantity, 2), '0'), '.') }}x</strong>
+                                                    {{ $sItem->product?->name ?? ('Item #' . $sItem->product_id) }}
+                                                    @if($sItem->portion_label)
+                                                        <span style="color: var(--text-muted); font-size: 0.72rem;">({{ $sItem->portion_label }})</span>
+                                                    @endif
+                                                </div>
+                                            @endforeach
+                                        </div>
+                                    @else
+                                        <span style="color: var(--text-muted); font-size: 0.78rem;">—</span>
                                     @endif
                                 </td>
                                 <td>{{ $sale->customer_name ?: 'Walk-in Customer' }}</td>
@@ -344,13 +375,13 @@
                                 @endif
                             </tr>
                         @empty
-                            <tr><td colspan="{{ in_array(auth()->user()->role, ['admin', 'manager'], true) ? 7 : 6 }}" style="text-align: center; color: var(--text-muted); padding: 2rem;">No sales records matching selection filters.</td></tr>
+                            <tr><td colspan="{{ in_array(auth()->user()->role, ['admin', 'manager'], true) ? 8 : 7 }}" style="text-align: center; color: var(--text-muted); padding: 2rem;">No sales records matching selection filters.</td></tr>
                         @endforelse
                     </tbody>
                     @if($sales->isNotEmpty())
                         <tfoot>
                             <tr style="font-weight: 700; border-top: 2px solid var(--card-border);">
-                                <td colspan="5" style="text-align: right; padding: 1rem;">Total Sales Revenue:</td>
+                                <td colspan="6" style="text-align: right; padding: 1rem;">Total Sales Revenue:</td>
                                 <td style="color: var(--primary-hover); padding: 1rem;">{{ $baseCurrency->symbol }}{{ number_format($sumSales, 2) }}</td>
                                 @if(in_array(auth()->user()->role, ['admin', 'manager'], true))
                                     <td></td>

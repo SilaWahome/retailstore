@@ -430,6 +430,8 @@ class DashboardController extends Controller
         $sellers = User::orderBy('name')->get();
         $serverNames = ServerAttribution::allServerNamesForTenant($tenantId);
         $categories = Product::select('category')->distinct()->orderBy('category')->pluck('category');
+        $filterProducts = Product::where('tenant_id', $tenantId)->orderBy('name')->get(['id', 'name', 'category']);
+        $productIdFilter = $request->filled('product_id') ? (int) $request->product_id : null;
 
         $sellerIdFilter = $request->filled('seller_id') ? (int) $request->seller_id : null;
         $filterSellerUser = $sellerIdFilter
@@ -493,6 +495,11 @@ class DashboardController extends Controller
                 if (ctype_digit($numericId)) {
                     $q->orWhere('id', (int) $numericId);
                 }
+            });
+        }
+        if ($productIdFilter) {
+            $salesQuery->whereHas('items', function ($q) use ($productIdFilter) {
+                $q->where('product_id', $productIdFilter);
             });
         }
         $sales = $salesQuery->orderByDesc('created_at')->get();
@@ -754,7 +761,7 @@ class DashboardController extends Controller
         $formalBalanceSheet = FinancialAccounting::balanceSheet($tenantId);
 
         return view('reports', compact(
-            'baseCurrency', 'reportItems', 'sellers', 'serverNames', 'categories', 'sales', 'expenses', 
+            'baseCurrency', 'reportItems', 'sellers', 'serverNames', 'categories', 'filterProducts', 'sales', 'expenses', 
             'inventorySales', 'balanceSheet', 'purchases', 'attendances', 
             'payroll', 'taxReport', 'staffSalesReport', 'inventory', 'debtorsSales',
             'tplaReport', 'formalBalanceSheet'
